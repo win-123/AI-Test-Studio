@@ -1,0 +1,270 @@
+/** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
+import { randomUUID } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
+import type {} from '@deepseek-ai/dsh-storage-domain'
+import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-credentials'
+import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
+import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
+import type { ExecutionEvent, ExecutionInput, TestScenario } from '@ai-test-studio/domain'
+import { apiTestStudioDomain } from './domain-store.js'
+import type { StoredEnvironment, StoredRun, StoredSecret } from './domain-store.js'
+
+export const name = 'ai-test-studio'
+export const inject = ['connection', 'credentials', 'storageDomain']
+
+const MAX_REQUEST_BYTES = 1024 * 1024
+const SECRET_PREFIX = 'secret-'
+const SENSITIVE_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
+const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
+
+type JsonRecord = Record<string, unknown>
+
+function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
+function redactText(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body)
+    const visit = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(visit)
+      if (!isRecord(value)) return value
+      const output: JsonRecord = Object.create(null) as JsonRecord
+      for (const [key, item] of Object.entries(value)) output[key] = SENSITIVE_FIELD.test(key) ? '[REDACTED]' : visit(item)
+      return output
+    }
+    return JSON.stringify(visit(parsed), null, 2)
+  } catch {
+    return body.replace(/((?:access_token|refresh_token|api_key|client_secret|password|passwd|secret|token)\s*[=:]\s*)[^&\s,;]+/ig, '$1[REDACTED]')
+  }
+}
+function redactEvent(event: ExecutionEvent): JsonRecord {
+  const data = isRecord(event.data) ? { ...event.data } : undefined
+  if (data && typeof data.responseBody === 'string') data.responseBody = redactText(data.responseBody)
+  if (data && isRecord(data.responseHeaders)) {
+    const headers: JsonRecord = Object.create(null) as JsonRecord
+    for (const [key, value] of Object.entries(data.responseHeaders)) headers[key] = SENSITIVE_FIELD.test(key) ? '[REDACTED]' : value
+    data.responseHeaders = headers
+  }
+  if (data && Array.isArray(data.assertions)) {
+    data.assertions = data.assertions.map(item => {
+      if (!isRecord(item)) return item
+      const finalPath = typeof item.path === 'string' ? item.path.split(/[.[]/).filter(Boolean).at(-1)?.replace(/\]$/, '') : ''
+      return finalPath && SENSITIVE_FIELD.test(finalPath) ? { ...item, actual: '[REDACTED]', ...(item.expected !== undefined ? { expected: '[REDACTED]' } : {}) } : item
+    })
+  }
+  const message = event.message?.replace(/(https?:\/\/[^\s?]+)\?[^\s]*/g, '$1?[REDACTED_QUERY]')
+  return { ...event, ...(message ? { message } : {}), ...(data ? { data } : {}) }
+}
+function hostPolicy(): ReplayPolicy {
+  return {
+    allowedOrigins: (process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean),
+    allowHttp: process.env.AI_TEST_STUDIO_ALLOW_HTTP === 'true',
+    timeoutMs: 15_000,
+    maxResponseBytes: 2 * 1024 * 1024,
+    maxRedirects: 2,
+  }
+}
+async function readJson(request: Request): Promise<unknown> {
+  if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') throw new Error('Expected application/json.')
+  const length = Number(request.headers.get('content-length') ?? 0)
+  if (Number.isFinite(length) && length > MAX_REQUEST_BYTES) throw new Error('Request body too large.')
+  const text = await request.text()
+  if (new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) throw new Error('Request body too large.')
+  return JSON.parse(text) as unknown
+}
+function validStep(value: unknown): value is ApiReplayStep {
+  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length > 128 || typeof value.method !== 'string' || !METHODS.has(value.method.toUpperCase()) || typeof value.url !== 'string' || value.url.length > 8192) return false
+  try { new URL(value.url.replace(/\$\{baseUrl\}/g, 'https://workflow-placeholder.invalid')) } catch { return false }
+  if (value.body !== undefined && (typeof value.body !== 'string' || value.body.length > MAX_REQUEST_BYTES)) return false
+  if (value.expectedStatus !== undefined && (!Number.isInteger(value.expectedStatus) || Number(value.expectedStatus) < 100 || Number(value.expectedStatus) > 599)) return false
+  if (value.headers !== undefined) {
+    if (!isRecord(value.headers) || Object.keys(value.headers).length > 80) return false
+    for (const [key, item] of Object.entries(value.headers)) {
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(key)) return false
+      if (typeof item === 'string') { if (item.length > 16_384) return false }
+      else if (!isRecord(item) || typeof item.$secret !== 'string' || item.$secret.length > 128) return false
+    }
+  }
+  return true
+}
+function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
+
+export async function apply(ctx: Context): Promise<void> {
+  const domain = await ctx.storageDomain.open(apiTestStudioDomain)
+  const environments = domain.table('environments')
+  const secrets = domain.table('secrets')
+  const executions = domain.table('executions')
+  ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
+  const register = (path: string, methods: readonly ConnectionFetchMethod[], fetch: (request: Request) => Promise<Response>) =>
+    ctx.connection.fetch.register({ path, methods, requestBody: 'buffered', fetch })
+
+  ctx.effect(() => register('/api/test-studio/replay', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!validStep(value)) return jsonError('Invalid replay request schema.')
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length) return jsonError('Replay is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
+      const headers: Record<string, string> = Object.create(null) as Record<string, string>
+      for (const [key, item] of Object.entries(value.headers ?? {})) {
+        if (typeof item === 'string') headers[key] = item
+        else {
+          const secret = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${item.$secret}`))
+          if (!secret || secret.kind !== 'api-key' || typeof secret.key !== 'string') return jsonError(`Secret is not configured: ${item.$secret}`, 422)
+          headers[key] = secret.key
+        }
+      }
+      const replay: ReplayRequest = { id: value.id, method: value.method, url: value.url, headers, ...(value.body !== undefined ? { body: value.body } : {}), ...(value.expectedStatus !== undefined ? { expectedStatus: value.expectedStatus } : {}) }
+      const controller = new AbortController()
+      const abort = () => controller.abort(request.signal.reason)
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      try {
+        const result = await replayHttpRequest(replay, policy, controller.signal)
+        return Response.json({ ...result, bodyText: redactText(result.bodyText) }, { headers: { 'cache-control': 'no-store' } })
+      } finally { request.signal.removeEventListener('abort', abort) }
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Replay failed.', 422) }
+  }), 'ai-test-studio: single API replay')
+
+  ctx.effect(() => register('/api/test-studio/state', ['GET'], async () => {
+    try {
+      const history = [...executions.entries()].map(([, run]) => {
+        const { events: _events, ...summary } = run
+        return summary
+      }).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 50)
+      return Response.json({ environments: [...environments.entries()].map(([, value]) => value), secrets: [...secrets.entries()].map(([, value]) => value), history }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read AI Test Studio workspace state.', 500) }
+  }), 'ai-test-studio: workspace state')
+
+  ctx.effect(() => register('/api/test-studio/environments', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(value.id) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 120 || typeof value.baseUrl !== 'string' || value.baseUrl.length > 2048 || !isRecord(value.variables ?? {})) return jsonError('Invalid environment schema.')
+      if (value.baseUrl) { const url = new URL(value.baseUrl); if (url.username || url.password || url.search || url.hash) return jsonError('Base URL must not contain credentials, query or fragment.') }
+      const variables = (value.variables ?? {}) as Record<string, unknown>
+      const safeVariables: StoredEnvironment['variables'] = Object.create(null) as StoredEnvironment['variables']
+      for (const [key, item] of Object.entries(variables)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,80}$/.test(key) || ['__proto__', 'prototype', 'constructor'].includes(key)) return jsonError(`Invalid environment variable name: ${key}`)
+        if (typeof item === 'string' && item.length <= 4096) safeVariables[key] = item
+        else if (isRecord(item) && typeof item.$secret === 'string' && /^[a-z0-9-]{1,80}$/.test(item.$secret)) safeVariables[key] = { $secret: item.$secret }
+        else return jsonError(`Invalid environment variable: ${key}`)
+      }
+      const environment: StoredEnvironment = { id: value.id, name: value.name.trim(), baseUrl: value.baseUrl, variables: safeVariables, updatedAt: new Date().toISOString() }
+      await environments.put(environment.id, environment)
+      return Response.json({ environment }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save environment.') }
+  }), 'ai-test-studio: environment management')
+
+  ctx.effect(() => register('/api/test-studio/environments/delete', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Environment id is required.')
+      await environments.delete(value.id)
+      return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete environment.') }
+  }), 'ai-test-studio: environment deletion')
+
+  ctx.effect(() => register('/api/test-studio/secrets', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 120 || typeof value.value !== 'string' || !value.value || value.value.length > 16_384) return jsonError('Secret name and value are required.')
+      const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `s-${randomUUID()}`
+      const key = credentialKey(name, `${SECRET_PREFIX}${id}`)
+      await ctx.credentials.modifyRecord(key, () => Promise.resolve({ kind: 'api-key', key: value.value as string }))
+      const secret: StoredSecret = { id, name: value.name.trim(), updatedAt: new Date().toISOString() }
+      await secrets.put(id, secret)
+      return Response.json({ secret }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save secret.') }
+  }), 'ai-test-studio: secure secret storage')
+
+  ctx.effect(() => register('/api/test-studio/secrets/delete', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.id)) return jsonError('Valid secret id is required.')
+      await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${value.id}`), () => Promise.resolve(undefined))
+      await secrets.delete(value.id)
+      return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete secret.') }
+  }), 'ai-test-studio: secret deletion')
+
+  ctx.effect(() => register('/api/test-studio/history', ['GET'], async request => {
+    try {
+      const id = new URL(request.url).searchParams.get('id')
+      if (!id) return jsonError('Execution id is required.')
+      const run = executions.get(id)
+      if (!run) return jsonError('Execution history was not found.', 404)
+      return Response.json({ run: { ...run, events: undefined }, events: run.events ?? [] }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read execution history.', 500) }
+  }), 'ai-test-studio: execution history detail')
+
+  ctx.effect(() => register('/api/test-studio/workflow', ['POST'], async request => {
+    const startedAt = new Date().toISOString()
+    const started = Date.now()
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
+      const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
+      if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
+      const suppliedVariables = isRecord(value.variables) ? value.variables : {}
+      for (const [key, item] of Object.entries(suppliedVariables)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,80}$/.test(key) || ['__proto__', 'prototype', 'constructor'].includes(key)) return jsonError(`Invalid workflow variable name: ${key}`)
+        if (typeof item !== 'string' && !(isRecord(item) && typeof item.$secret === 'string' && /^[a-z0-9-]{1,80}$/.test(item.$secret))) return jsonError(`Invalid workflow variable: ${key}`)
+      }
+      const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
+      if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
+      const executionId = `api-${randomUUID()}`
+      const scenario = {
+        id: executionId, projectId: 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
+        description: '', scenarioType: 'api', tags: [], preconditions: [], steps: [], inputs: variables,
+        assertions: [], testDataRefs: [], assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
+        createdAt: startedAt, updatedAt: startedAt,
+      } as TestScenario
+      const input: ExecutionInput = { executionId, projectId: 'local', scenario, workspaceRoot: process.cwd(), environment: {}, options: { apiRequests: value.steps } }
+      const executor = new ApiReplayExecutor({
+        getPolicy: () => Promise.resolve(hostPolicy()),
+        resolveSecret: async reference => {
+          if (!/^[a-z0-9-]{1,80}$/.test(reference)) throw new Error('Invalid secret reference.')
+          const record = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${reference}`))
+          if (!record || record.kind !== 'api-key' || typeof record.key !== 'string') throw new Error(`Secret is not configured: ${reference}`)
+          return record.key
+        },
+      })
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length) return jsonError('Workflow execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
+      const validation = await executor.validate(input)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
+      const controller = new AbortController()
+      const abort = () => controller.abort(request.signal.reason)
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      const events: JsonRecord[] = []
+      try {
+        const prepared = await executor.prepare(input, controller.signal)
+        for await (const event of executor.execute(prepared, controller.signal)) events.push(redactEvent(event))
+      } finally { request.signal.removeEventListener('abort', abort) }
+      const terminal = [...events].reverse().find(event => event.type === 'finished' || event.type === 'error')
+      const summary = isRecord(terminal?.data) ? terminal.data : {}
+      const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
+      const run: StoredRun = {
+        id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
+        total: typeof summary.total === 'number' ? summary.total : value.steps.length,
+        passed: typeof summary.passed === 'number' ? summary.passed : 0,
+        failed: typeof summary.failed === 'number' ? summary.failed : value.steps.length,
+        message: typeof terminal?.message === 'string' ? terminal.message.slice(0, 2000) : 'Workflow finished',
+        events: JSON.parse(JSON.stringify(events.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 150).map(event => {
+          if (isRecord(event.data) && typeof event.data.responseBody === 'string' && event.data.responseBody.length > 4_096) {
+            return { ...event, data: { ...event.data, responseBody: `${event.data.responseBody.slice(0, 4_096)}\n[TRUNCATED]` } }
+          }
+          return event
+        }))) as StoredRun['events'],
+      }
+      // Domain records are schema-validated and durable before this route succeeds.
+      const durableRun = JSON.parse(JSON.stringify(run)) as StoredRun
+      await executions.put(durableRun.id, durableRun)
+      const oldRuns = [...executions.entries()].map(([id, item]) => ({ id, startedAt: item.startedAt }))
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(50)
+      for (const old of oldRuns) await executions.delete(old.id)
+      const { events: storedEvents = [], ...runSummary } = run
+      return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Workflow execution failed.', 422) }
+  }), 'ai-test-studio: API workflow execution')
+}

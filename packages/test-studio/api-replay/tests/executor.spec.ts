@@ -1,0 +1,30 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ApiReplayExecutor } from '../src/executor.js'
+import type { ExecutionInput } from '@ai-test-studio/domain'
+
+function input(options: Record<string, unknown>, inputs: Record<string, unknown> = {}): ExecutionInput {
+  return {
+    executionId: 'run-1', projectId: 'project-1', workspaceRoot: '/tmp', environment: {}, options,
+    scenario: {
+      id: 'scenario-1', projectId: 'project-1', requirementIds: [], title: 'workflow', description: '',
+      scenarioType: 'api', tags: [], preconditions: [], steps: [], inputs, assertions: [], testDataRefs: [],
+      assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
+      createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(),
+    },
+  }
+}
+
+describe('ApiReplayExecutor', () => {
+  it('resolves secret references in environment variables inside Host before interpolation', async () => {
+    const resolveSecret = vi.fn(async (reference: string, _input: ExecutionInput) => reference === 'token-id' ? 'secret-token-value' : '')
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: [] }), resolveSecret,
+    })
+    const value = input({ apiRequests: [{ id: 'step-1', method: 'GET', url: 'https://example.com/items', headers: { authorization: 'Bearer ${apiToken}' } }] }, { apiToken: { $secret: 'token-id' } })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(resolveSecret).toHaveBeenCalledWith('token-id', value)
+    expect(events.some(event => JSON.stringify(event).includes('secret-token-value'))).toBe(false)
+  })
+})
