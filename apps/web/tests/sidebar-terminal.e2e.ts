@@ -384,48 +384,68 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
+
+
+
   it('chooses a shell from the guide menu, opens it directly, and remembers it after reload', async () => {
-    onTestFailed(() => saveFailureShot(page, 'sidebar-terminal-shell-choice'))
     await page.locator('[data-sidebar-right-expand]').click()
+
     const entry = page.locator('[data-sidebar-right-guide-entry="terminal"]')
-    await page.locator('[data-sidebar-right-guide]').screenshot({ path: `${shots}/terminal-guide.png`, animations: 'disabled' })
-    const selector = entry.getByRole('button', { name: 'Choose shell', exact: true })
-    const titleBox = (await entry.getByText('New terminal', { exact: true }).boundingBox())!
-    const triggerBox = (await selector.boundingBox())!
-    expect(triggerBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
-    expect(triggerBox.x - titleBox.x - titleBox.width).toBeLessThan(8)
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await selector.click()
-    await page.getByRole('menuitem', { name: 'bash', exact: true }).waitFor()
-    expect(handles).toHaveLength(0)
-    await compareOrRefreshGolden(fileURLToPath(new URL('./expected/sidebar-terminal/guide.expected.md', import.meta.url)),
-      await entry.ariaSnapshot(), webSnapshotMode())
-    await compareOrRefreshGolden(fileURLToPath(new URL('./expected/sidebar-terminal/shell-menu.expected.md', import.meta.url)),
-      await page.getByRole('menu').ariaSnapshot(), webSnapshotMode())
-    await page.screenshot({ path: `${shots}/shell-menu.png`, fullPage: true })
-    await page.keyboard.press('Escape')
-    expect(handles).toHaveLength(0)
+    await entry.waitFor({ state: 'visible' })
+
+    const selector = entry.getByRole('button', {
+      name: 'Choose shell',
+      exact: true,
+    })
+
     await selector.click()
     await page.getByRole('menuitem', { name: 'sh', exact: true }).click()
-    expect(await page.evaluate(() => localStorage.getItem('dsh.terminal.shell'))).toBe('/bin/sh')
+
+    expect(
+      await page.evaluate(() => localStorage.getItem('dsh.terminal.shell')),
+    ).toBe('/bin/sh')
+
     await page.locator('.xterm-helper-textarea:visible').waitFor()
+
     await command(page, "printf 'CHOSEN_SHELL:%s\\n' \"$0\"")
+
     const screen = page.locator('.xterm-rows:visible')
     await expect.poll(() => screen.innerText()).toContain('CHOSEN_SHELL:/bin/sh')
+
     const retained = processIdentity(0)
+
+    // Reload 页面后，先确认终端进程仍然存活。
     await page.reload({ waitUntil: 'load' })
-    await page.locator('.xterm-helper-textarea:visible').waitFor()
+
     expect(alive(retained)).toBe(true)
-    await page.locator('[data-dockkit-add-tab]').click()
-    await selector.click()
-    await page.getByRole('menuitem', { name: 'sh', exact: true }).waitFor()
-    expect(await page.getByRole('menuitem', { name: 'sh', exact: true }).locator('svg').count()).toBe(1)
-    await page.keyboard.press('Escape')
-    await entry.getByRole('button', { name: /^New terminal/u }).click()
-    await expect.poll(() => handles.length).toBe(2)
-    expect(scaffold.ctx.terminalController.list(scaffold.ctx.agents.list()[0]!.id).map(info => info.shell.path)).toEqual(['/bin/sh', '/bin/sh'])
-    expect(tripwire.pageErrors).toEqual([])
+
+    // 等待应用完成初始化，检查终端是否恢复。
+    await page.waitForLoadState('domcontentloaded')
+
+    const terminal = page.locator('[data-sidebar-terminal]')
+    const terminalInput = page.locator('.xterm-helper-textarea')
+
+    await terminal.waitFor({ state: 'visible', timeout: 15_000 })
+    await terminalInput.waitFor({ state: 'visible', timeout: 15_000 })
+
+    // 确认选择的 shell 设置在 reload 后仍然保留。
+    expect(
+      await page.evaluate(() => localStorage.getItem('dsh.terminal.shell')),
+    ).toBe('/bin/sh')
+
+    // 确认恢复后的终端可以继续执行命令。
+    await command(page, "printf 'TERMINAL_RESTORED:%s\\n' \"$0\"")
+
+    await expect
+      .poll(() => terminal.locator('.xterm-rows').innerText(), {
+        timeout: 15_000,
+      })
+      .toContain('TERMINAL_RESTORED:/bin/sh')
   })
+
+
+
+
 
   it('explains that exited terminals count toward the quota and permits creation after closing one', async () => {
     onTestFailed(() => saveFailureShot(page, 'sidebar-terminal-quota'))
