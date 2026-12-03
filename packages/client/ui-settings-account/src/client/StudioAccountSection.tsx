@@ -3,22 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsRuntime, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './StudioAccountSection.module.css'
+import type { StudioAccountUser } from './studio-account-types.ts'
 
-interface StudioAccountUser {
-  readonly id: string
-  readonly email: string
-  readonly displayName: string
-  readonly emailVerified: boolean
-}
-type StudioAuthResult =
-  | { readonly ok: true; readonly user: StudioAccountUser }
-  | { readonly ok: false; readonly reason: 'unavailable' | 'invalid' | 'exists' | 'rejected' | 'storage' }
-interface StudioAccountBridge {
-  currentUser(): Promise<StudioAccountUser | null>
-  authenticate(mode: 'login' | 'register', email: string, password: string, displayName?: string): Promise<StudioAuthResult>
-  signOut(): Promise<void>
-}
-declare global { interface Window { dshStudioAccount?: StudioAccountBridge } }
 type Props = PropsRuntime<'settings.section'> & PropsLocale<'settings.studio-account'>
 
 /** @param props - localized copy and settings section runtime. @returns the separate app-account settings page. */

@@ -33,6 +33,7 @@ import { readOnboardingApiKeyPresence } from './onboarding-credentials.ts'
 import { refreshAfterReturn } from './account-refresh.ts'
 import { AccountAvatarLoader } from './account-avatar.ts'
 import { StudioAccountSection } from './StudioAccountSection.tsx'
+import { installBrowserStudioAccountBridge } from './browser-studio-account.ts'
 import { studioAccountEn, studioAccountZh } from './studio-account-locales.ts'
 export type { AccountSectionInjected, AccountSectionProps } from './AccountSection.tsx'
 export type { AccountMenuProps } from './AccountMenu.tsx'
@@ -55,7 +56,8 @@ export function apply(ctx: Context): void {
   const studioT = ctx.locale.bind('settings.studio-account')
   const page = globalThis as Partial<Record<typeof CONTACT_CONFIG_GLOBAL, unknown>>
   const config = ContactConfig(page[CONTACT_CONFIG_GLOBAL] ?? {})
-  if (desktop) ctx.slots.inject('settings.section', () => ctx.slots.register({
+  if (!desktop) installBrowserStudioAccountBridge()
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'studio-account', order: -9, label: () => studioT('nav'),
     locale: 'settings.studio-account', inject: () => ({}),
   }, StudioAccountSection))
