@@ -1,77 +1,212 @@
-# DeepSeek Harness
+# AI-Test-Studio
 
-English | [中文](README.zh.md)
+**An AI-powered development, testing, and agent workspace.**
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+AI-Test-Studio is an independent AI application designed to bring AI-powered development, agent workflows, tools, and extensible capabilities together in one workspace.
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
+It provides Web and Desktop experiences, supports multiple AI model providers, and includes an independent application account system.
 
-Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+**Bring your own model. Build your own workflow. Work with AI on your terms.**
 
-## Developer preview
+[简体中文](README.zh.md)
 
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+---
 
-Review the [safety notice](SAFETY.md) before running the project.
+## Features
 
-## Run
+### AI-powered development workspace
 
-### Run from `npm`
+- An integrated workspace for AI-assisted development and agent workflows.
+- Extensible capabilities through plugins and modular components.
+- Tools for working with projects, files, terminals, and development tasks.
+- Web and Desktop application experiences.
 
-Install `Node.js`, then run:
+### Multiple AI model providers
 
-```sh
-npx @deepseek-ai/dsh web
+AI-Test-Studio follows a Bring Your Own Key (BYOK) model.
+
+- Configure your own DeepSeek API Key.
+- Configure OpenAI API credentials.
+- Support other compatible model providers according to their integration capabilities.
+- Manage model configurations independently of your AI-Test-Studio application account.
+
+AI-Test-Studio does not automatically provide model credits or include model API usage in its application accounts. Model API usage is subject to the provider and credentials configured by the user.
+
+### Independent AI-Test-Studio accounts
+
+AI-Test-Studio includes its own application identity system.
+
+- Register and sign in using an email address and password.
+- Access the application as a guest without creating an account.
+- Manage the AI-Test-Studio application session independently.
+- Keep application account credentials separate from model API credentials.
+
+An AI-Test-Studio account identifies the application user. It is not a model provider account, does not grant model credits, and does not proxy model API requests.
+
+Signing in or signing out of an AI-Test-Studio account is designed not to erase the user's locally configured model API credentials.
+
+### Extensible architecture
+
+The project uses a modular architecture to support extensible agent capabilities, tools, and workflows.
+
+---
+
+## Applications
+
+### Web
+
+Start the Web development environment:
+
+```bash
+pnpm dev:web
 ```
 
-The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
+### Desktop
 
-### Run from source
+Start the Desktop development environment:
 
-To run from a repository checkout:
+```bash
+pnpm dev:desktop
+```
 
-```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
+For additional Desktop development information, see [apps/desktop](apps/desktop/README.md).
+
+---
+
+## Getting Started
+
+### Requirements
+
+- Node.js (use the version specified by the repository configuration, if available).
+- pnpm.
+- Git.
+
+### Clone the repository
+
+```bash
+git clone https://github.com/win-123/AI-Test-Studio.git
+cd AI-Test-Studio
+```
+
+### Install dependencies
+
+```bash
 pnpm install
-pnpm run build
-pnpm dsh web
 ```
 
-`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
+### Start the Web application
 
-## Community and support
+```bash
+pnpm dev:web
+```
 
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
+### Start the Desktop application
 
-## Contributing
+```bash
+pnpm dev:desktop
+```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+---
+
+## Model Configuration
+
+AI-Test-Studio does not require users to use a single specific model provider.
+
+To use AI features:
+
+1. Open the model or provider settings in the application.
+2. Select a supported model provider.
+3. Enter your own API endpoint and API Key where required.
+4. Select the model you want to use.
+5. Save the configuration and start working.
+
+API Key availability, billing, rate limits, and model access are controlled by the corresponding model provider.
+
+**Important:** Your AI-Test-Studio application account and your model provider credentials are separate identities.
+
+---
+
+## AI-Test-Studio Account Service
+
+The independent account service is located in:
+
+`services/account-service/`
+
+It provides application-level registration, authentication, session refresh, current-user information, and logout functionality.
+
+The service is designed to manage AI-Test-Studio application identities only.
+
+It does not:
+
+- Provide AI model credits.
+- Proxy requests to model providers.
+- Store users' model API Keys.
+- Replace the original authentication mechanisms of upstream components.
+
+For local setup, environment configuration, API endpoints, and deployment instructions, see:
+
+[Account Service Documentation](services/account-service/README.zh.md)
+
+---
+
+## Project Structure
+
+| Directory | Description |
+|---|---|
+| `apps/desktop/` | Desktop application |
+| `apps/` | Application packages |
+| `packages/` | Shared libraries and modular capabilities |
+| `services/account-service/` | AI-Test-Studio independent account service |
+| `docs/` | Development and architecture documentation |
+| `native/` | Native integrations and supporting components |
+| `python/` | Python-related components |
+
+---
 
 ## Development
 
-Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
+For development information, see:
 
-`pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
+- [Development Guide](docs/development.md)
+- [Architecture Documentation](docs/architecture.md)
+- [Desktop Documentation](apps/desktop/README.md)
+- [Agent Instructions](AGENTS.md)
 
-For agents, follow [AGENTS.md](AGENTS.md).
+For repository-specific development instructions, follow the applicable documentation in the relevant package or application directory.
 
-## Citation
+---
 
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
+## Upstream Project and Acknowledgements
+
+AI-Test-Studio is independently developed from the open-source [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) codebase.
+
+We acknowledge the upstream project's architecture, engineering work, and open-source contributions.
+
+DeepSeek Harness is an upstream technical foundation, not the product identity of AI-Test-Studio.
+
+Upstream-derived components and third-party dependencies remain subject to their respective licenses and notices.
+
+---
+
+## Contributing
+
+Contributions, bug reports, and feature suggestions are welcome.
+
+Before submitting changes:
+
+1. Review the relevant development documentation.
+2. Check the existing project conventions.
+3. Run the appropriate tests for the code you changed.
+4. Provide a clear description of your changes.
+
+---
 
 ## License
 
-[MIT](LICENSE)
+This repository includes the [MIT License](LICENSE).
 
 Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
+**AI-Test-Studio — Your AI workspace, your models, your workflow.**

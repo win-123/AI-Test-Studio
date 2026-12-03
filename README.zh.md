@@ -1,100 +1,222 @@
-# DeepSeek Harness
+# AI-Test-Studio
 
-[English](README.md) | 中文
+**面向 AI 开发、软件测试与智能 Agent 工作流的一体化工作台。**
 
-DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
+AI-Test-Studio 是一个独立的 AI 应用，旨在将 AI 辅助开发、智能 Agent、开发工具和可扩展能力整合到统一的工作空间中。
 
-它构建于**一切皆插件**的架构之上，由 [Cordis](https://github.com/cordiverse/cordis) 驱动，其设计参见论文 [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512)。
+项目提供 Web 和 Desktop 两种应用形态，支持多种 AI 模型服务，并拥有独立的应用账号体系。
 
-文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+**自选模型，自主配置，让 AI 成为你的开发伙伴。**
 
-## 开发者预览
+[English](README.md)
 
-DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
+---
 
-运行本项目前，请阅读[安全说明](SAFETY.zh.md)。
+## 产品功能
 
-<a id="run"></a>
+### AI 智能开发工作台
 
-## 运行
+- 提供 AI 辅助开发和 Agent 工作流。
+- 通过插件和模块化组件扩展应用能力。
+- 支持项目、文件、终端及开发任务相关工具。
+- 提供 Web 和 Desktop 两种使用方式。
 
-### 通过 `npm` 运行
+### 多模型服务接入
 
-安装 `Node.js`，然后运行：
+AI-Test-Studio 采用 BYOK（Bring Your Own Key，自带 API Key）模式。
 
-```sh
-npx @deepseek-ai/dsh web
+- 用户可以自行配置 DeepSeek API Key。
+- 用户可以自行配置 OpenAI API 凭据。
+- 根据集成能力支持其他兼容模型服务。
+- 模型配置与 AI-Test-Studio 应用账号独立管理。
+
+AI-Test-Studio 不会因为用户注册了应用账号就自动提供模型额度，也不会将模型 API 使用费用包含在应用账号中。模型调用、费用、速率限制和访问权限由用户所配置的模型服务商决定。
+
+### AI-Test-Studio 独立账号体系
+
+AI-Test-Studio 拥有自己的应用账号系统。
+
+- 支持使用邮箱和密码注册、登录。
+- 支持游客模式，无需注册即可使用应用。
+- 独立管理 AI-Test-Studio 应用登录状态。
+- 应用账号凭据与模型 API Key 分开保存。
+
+AI-Test-Studio 账号用于标识应用用户，不是模型服务商账号，不提供模型额度，也不代理模型 API 请求。
+
+用户登录或退出 AI-Test-Studio 账号时，设计上不会清除用户本地配置的模型 API Key。
+
+### 可扩展架构
+
+项目采用模块化架构，支持扩展 Agent 能力、开发工具、插件和工作流。
+
+---
+
+## 应用版本
+
+### Web 版本
+
+启动 Web 开发环境：
+
+```bash
+pnpm dev:web
 ```
 
-该命令默认会在 `http://127.0.0.1:3080` 启动 Web UI，本机启动时还会用默认浏览器打开页面。通过 SSH 启动时只打印宿主机 URL，因为本地转发地址由 SSH 客户端或编辑器持有。传入 `--no-open` 可仅运行服务器而不打开浏览器。详见 [Web UI 指南](docs/user/guide/index.zh.md)。
+### Desktop 桌面版本
 
-<a id="run-from-source"></a>
+启动桌面端开发环境：
 
-### 从源码运行
+```bash
+pnpm dev:desktop
+```
 
-如需从仓库源码运行：
+桌面端更多开发说明请查看：
 
-```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
+[apps/desktop](apps/desktop/README.zh.md)
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- Node.js（如果项目配置指定了版本，请使用指定版本）。
+- pnpm。
+- Git。
+
+### 克隆项目
+
+```bash
+git clone https://github.com/win-123/AI-Test-Studio.git
+cd AI-Test-Studio
+```
+
+### 安装依赖
+
+```bash
 pnpm install
-pnpm run build
-pnpm dsh web
 ```
 
-`pnpm run build` 会准备仓库产物。`pnpm dsh web` 会直接使用这些已构建产物，不会重新构建。
+### 启动 Web 版本
 
-## 社区与支持
+```bash
+pnpm dev:web
+```
 
-- 通过 [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions) 提交反馈或 bug 报告。
-- 为你的插件仓库添加 [`dsh-plugin`](https://github.com/topics/dsh-plugin) 话题，便于被发现。
-- 欢迎加入 DeepSeek Harness 企微群！扫描下方二维码填写入群问卷，小助手会定期发送入群邀请。
+### 启动 Desktop 版本
 
-<table>
-  <thead>
-    <tr>
-      <th align="center">入群问卷</th>
-      <th align="center">微信公众号</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center"><a href="https://trtgsjkv6r.feishu.cn/share/base/form/shrcnIt5twSVdLGD52KJBckGCgg"><img src="https://cdn.deepseek.com/harness/readme/community-wecom-survey.png" alt="DeepSeek Harness 入群问卷二维码" width="180" height="180"></a></td>
-      <td align="center"><img src="https://cdn.deepseek.com/harness/readme/community-wechat-official-account.png" alt="DeepSeek Harness 团队微信公众号二维码" width="180" height="180"></td>
-    </tr>
-  </tbody>
-</table>
+```bash
+pnpm dev:desktop
+```
+
+---
+
+## 模型配置
+
+AI-Test-Studio 不要求用户使用某一家特定模型服务商。
+
+使用 AI 功能时：
+
+1. 打开应用中的模型或服务商设置。
+2. 选择支持的模型服务商。
+3. 按要求填写自己的 API 地址和 API Key。
+4. 选择需要使用的模型。
+5. 保存配置并开始使用。
+
+API Key、模型权限、调用费用及速率限制均由对应模型服务商管理。
+
+**重要说明：AI-Test-Studio 应用账号与模型服务商凭据是两套独立身份。**
+
+---
+
+## AI-Test-Studio 独立账号服务
+
+独立账号服务位于：
+
+`services/account-service/`
+
+该服务负责 AI-Test-Studio 应用级账号和会话管理，包括：
+
+- 用户注册。
+- 邮箱和密码登录。
+- 登录会话刷新。
+- 当前用户信息查询。
+- 用户退出登录。
+
+该服务仅负责 AI-Test-Studio 应用身份管理。
+
+它不负责：
+
+- 发放 AI 模型使用额度。
+- 代理用户向模型服务商发送请求。
+- 保存用户的模型 API Key。
+- 替换上游组件原有的身份认证机制。
+
+本地配置、API 接口和部署说明请查看：
+
+[账号服务文档](services/account-service/README.zh.md)
+
+---
+
+## 项目目录
+
+| 目录 | 说明 |
+|---|---|
+| `apps/desktop/` | Desktop 桌面应用 |
+| `apps/` | 应用程序相关模块 |
+| `packages/` | 共享库和模块化能力 |
+| `services/account-service/` | AI-Test-Studio 独立账号服务 |
+| `docs/` | 开发文档与架构文档 |
+| `native/` | 原生集成及相关组件 |
+| `python/` | Python 相关组件 |
+
+---
+
+## 开发文档
+
+更多开发资料：
+
+- [开发指南](docs/development.md)
+- [架构文档](docs/architecture.md)
+- [桌面端开发文档](apps/desktop/README.zh.md)
+- [Agent 开发说明](AGENTS.md)
+
+开发时请同时遵循对应应用和模块目录中的开发说明。
+
+---
+
+## 上游项目与致谢
+
+AI-Test-Studio 基于开源项目 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的代码基础独立开发。
+
+感谢上游项目在架构设计、工程实现和开源社区方面所作出的贡献。
+
+DeepSeek Harness 是 AI-Test-Studio 的上游技术基础，而不是 AI-Test-Studio 的产品名称。
+
+源自上游项目的组件及第三方依赖仍遵循各自适用的许可证和声明。
+
+---
 
 ## 参与贡献
 
-参见 [CONTRIBUTING.md](CONTRIBUTING.zh.md)。
+欢迎提交代码贡献、问题反馈和功能建议。
 
-## 开发
+提交代码前，请：
 
-请先阅读[开发指南](docs/development.zh.md)与[架构文档](docs/architecture.zh.md)。
+1. 阅读相关开发文档。
+2. 遵循项目现有代码规范。
+3. 对修改内容执行相应测试。
+4. 清晰说明修改内容和目的。
 
-`pnpm run dev:web` 会在一个终端里完成构建、启动，并在源码修改时重建 client bundle；`make help` 列出 Web 与 Desktop 对应的 Make target。完整表格见开发指南的「应用命令」一节。
+---
 
-面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
+## 开源许可
 
-## 引用
+本仓库包含 [MIT License](LICENSE)。
 
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
+第三方依赖及其许可证信息请查看：
 
-## 许可证
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
-[MIT](LICENSE)
+---
 
-第三方依赖及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-
-### AI-Test-Studio 自有账号服务
-
-独立邮箱账号服务位于 [`services/account-service`](services/account-service/README.zh.md)。桌面端欢迎页和工作区设置均已接入 AI-Test-Studio 注册、登录、查看当前账号、切换账号和退出登录；它与 DeepSeek Harness 登录和模型供应商 API Key 分离。
+**AI-Test-Studio —— 你的 AI 工作台，你的模型，你的工作流。**
