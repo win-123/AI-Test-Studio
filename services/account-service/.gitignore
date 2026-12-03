@@ -1,0 +1,4 @@
+
+# Local recovery backups
+.env.backup.*
+src/server.mjs.backup.*
