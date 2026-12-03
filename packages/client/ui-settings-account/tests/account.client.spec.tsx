@@ -151,6 +151,37 @@ it.each([en, zh].flatMap(copy => ([false, true, 'unknown'] as const).map(running
   expect(screen.queryByRole('menu')).toBeNull()
 })
 
+
+it('opens the independent AI-Test-Studio account settings from the sidebar menu', async () => {
+  const openSettings = vi.fn()
+  const operations = operationsOf({ status: 'signed-out', attempt: null })
+  operations.studioAccountLabel = 'AI-Test-Studio'
+
+  const { AccountMenu } = await import('../src/client/AccountMenu.tsx')
+  render(<AccountMenu {...({} as GlobalStandardProps)} {...operations} settingsOpen={false}
+    useAccount={selector => selector(operations.hooks.account.getSnapshot())}
+    useTheme={selector => selector(operations.hooks.theme.getSnapshot())}
+    wide openOnboarding={() => {}} openSettings={openSettings}
+    t={key => en[key as AccountKey]} />)
+
+  fireEvent.click(screen.getByRole('button', { name: en.menu }))
+
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+    'AI-Test-Studio',
+    en.settings,
+    en.contactUs,
+    en.signIn,
+  ])
+
+  fireEvent.click(screen.getByRole('menuitem', { name: 'AI-Test-Studio' }))
+
+  expect(openSettings).toHaveBeenCalledOnce()
+  expect(openSettings).toHaveBeenCalledWith('studio-account')
+  expect(screen.queryByRole('menu')).toBeNull()
+})
+
+
+
 it.each([en, zh])('updates the Settings menu keycaps and accessible combination from its owner', async (copy) => {
   const operations = mount({ status: 'signed-out', attempt: null }, copy)
   cleanup()

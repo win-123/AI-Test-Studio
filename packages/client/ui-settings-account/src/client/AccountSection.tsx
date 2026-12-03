@@ -38,6 +38,10 @@ export interface AccountSnapshot {
 export interface AccountSectionInjected {
   /** @param snapshot - picture attempt whose rendered image failed; superseded attempts are ignored. */
   avatarFailed: (snapshot: AccountAvatarSnapshot) => void
+
+  /** Browser-only label for the independent AI-Test-Studio account entry. */
+  studioAccountLabel?: string
+
   /** Subscribe to live credential-expiry notifications.
    * @param listener - callback after the current credential is removed.
    * @returns listener cleanup.
