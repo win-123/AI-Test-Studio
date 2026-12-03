@@ -80,10 +80,10 @@ body {
   display: grid;
   flex: 1;
   min-height: 0;
-  grid-template-rows: 40px minmax(0, 1fr) 104px;
+  grid-template-rows: 40px minmax(0, 1fr) 190px;
   justify-items: center;
   align-items: center;
-  padding: 24px 48px 76px;
+  padding: 20px 48px 28px;
 }
 
 .welcome > .tagline,
@@ -266,6 +266,13 @@ body {
   position: relative;
   width: 100%;
 }
+
+.studio-form { gap: 22px; }
+.studio-form .key-field { display: grid; gap: 10px; }
+.studio-form .key-error { position: static; margin: 0; }
+#entry-actions { gap: 10px; }
+#entry-actions .back { top: calc(100% + 2px); }
+#studio-actions { gap: 10px; }
 
 /* Text inputs match :focus-visible after pointer focus too; their border carries focus. */
 .key-field input {

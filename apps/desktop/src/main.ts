@@ -49,6 +49,7 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
+import { DesktopStudioAccount } from './studio-account.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
@@ -492,6 +493,7 @@ async function main(): Promise<void> {
   const browserGuests = new DesktopBrowserGuests(() => hostUrl)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
+  const studioAccount = new DesktopStudioAccount(app.getPath('userData'))
   let reportedLaunch = false
   let analyticsEnabled = false
   const track = async <K extends keyof ProductEventMap>(eventName: K, attributes: ProductEventMap[K]): Promise<void> => {
@@ -952,6 +954,22 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
     assertProductSender(event)
     return (await readWelcomeState()).hasApiKey
+  })
+  ipcMain.handle(DESKTOP_IPC.studioAccountCurrentUser, (event) => {
+    assertProductSender(event)
+    return studioAccount.currentUser()
+  })
+  ipcMain.handle(DESKTOP_IPC.studioAccountAuthenticate, (event, mode: unknown, email: unknown, password: unknown, displayName: unknown) => {
+    assertProductSender(event)
+    if ((mode !== 'login' && mode !== 'register') || typeof email !== 'string' || typeof password !== 'string'
+      || (displayName !== undefined && typeof displayName !== 'string')) {
+      throw new Error('desktop studio account: invalid authentication request')
+    }
+    return studioAccount.authenticate(mode, email, password, typeof displayName === 'string' ? displayName : '')
+  })
+  ipcMain.handle(DESKTOP_IPC.studioAccountSignOut, async (event) => {
+    assertProductSender(event)
+    await studioAccount.signOut()
   })
   ipcMain.on(DESKTOP_IPC.onboardingActive, (event, active: unknown) => {
     const window = mainWindow
@@ -1414,6 +1432,9 @@ async function main(): Promise<void> {
       welcomeWindow = await openWelcomeWindow(locale, {
         analytics: track,
         analyticsEnabled: () => Promise.resolve(analyticsEnabled),
+        studioAuthenticate: (mode, email, password, displayName) => studioAccount.authenticate(mode, email, password, displayName),
+        studioCurrentUser: () => studioAccount.currentUser(),
+        studioSignOut: () => studioAccount.signOut(),
         takeNotice: () => {
           const notice = pendingWelcomeNotice
           pendingWelcomeNotice = undefined

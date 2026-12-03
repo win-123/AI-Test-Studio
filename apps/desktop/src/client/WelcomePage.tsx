@@ -6,7 +6,7 @@ import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/src/StateDot.tsx
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { WelcomeApi } from '../welcome-api.ts'
 
-type Page = 'entry' | 'key' | 'account'
+type Page = 'entry' | 'key' | 'account' | 'studio'
 
 /**
  * Render the standalone welcome flow using shell-owned operations and localized copy.
@@ -27,6 +27,12 @@ export function Welcome({ api }: { api: WelcomeApi }) {
   const [copyFeedback, setCopyFeedback] = useState<{ status: 'idle' | 'busy' | 'copied' | 'failed' }>({ status: 'idle' })
   const copyState = copyFeedback.status
   const [draft, setDraft] = useState('')
+  const [studioMode, setStudioMode] = useState<'login' | 'register'>('login')
+  const [studioEmail, setStudioEmail] = useState('')
+  const [studioPassword, setStudioPassword] = useState('')
+  const [studioName, setStudioName] = useState('')
+  const [studioError, setStudioError] = useState('')
+  const [studioBusy, setStudioBusy] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
@@ -125,6 +131,34 @@ export function Welcome({ api }: { api: WelcomeApi }) {
       if (mounted.current) setBusy(false)
     }
   }
+  async function authenticateStudio(event: FormEvent) {
+    event.preventDefault()
+    if (studioBusy) return
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(studioEmail.trim()) || studioPassword.length < 12) {
+      setStudioError(api.id === 'zh-CN' ? '请输入有效邮箱，密码至少 12 位。' : 'Enter a valid email and a password of at least 12 characters.')
+      return
+    }
+    setStudioBusy(true)
+    setStudioError('')
+    try {
+      const result = await api.studioAuthenticate(studioMode, studioEmail.trim(), studioPassword, studioName.trim())
+      if (!mounted.current) return
+      if (!result.ok) {
+        const zh: Record<string, string> = { unavailable: '账号服务暂时不可用，请检查服务地址和网络。', invalid: '邮箱或密码不符合要求。', exists: '该邮箱已注册，请直接登录。', rejected: '邮箱或密码错误。', storage: '无法安全保存登录状态，请检查系统钥匙串。' }
+        const en: Record<string, string> = { unavailable: 'Account service is unavailable. Check the service URL and network.', invalid: 'Email or password does not meet the requirements.', exists: 'This email is already registered. Please sign in.', rejected: 'Email or password is incorrect.', storage: 'Could not securely save the session. Check system keychain access.' }
+
+        setStudioError(
+          (api.id === 'zh-CN' ? zh : en)[result.reason]
+    ?? (api.id === 'zh-CN' ? '账号操作失败，请稍后重试。' : 'Account operation failed. Please try again.'),
+        )
+        return
+      }
+      setStudioPassword('')
+      await api.skip()
+    } catch {
+      if (mounted.current) setStudioError(api.id === 'zh-CN' ? '登录失败，请稍后重试。' : 'Sign-in failed. Please try again.')
+    } finally { if (mounted.current) setStudioBusy(false) }
+  }
   async function start() {
     navigate('account')
     setStarting(true)
@@ -170,7 +204,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
   const title = phase === 'initializing' ? m.welcomeAuthStarting
     : waiting ? m.welcomeAuthWaiting : phase === 'expired' ? m.welcomeAuthExpired
       : phase === 'failed' ? m.welcomeAuthFailed : m.welcomeAuthExchanging
-  const heading = page === 'entry' ? 'welcome-heading' : page === 'key' ? 'key-title' : 'auth-status'
+  const heading = page === 'entry' ? 'welcome-heading' : page === 'key' ? 'key-title' : page === 'studio' ? 'studio-title' : 'auth-status'
 
   return <>
     {expiryNotice && <Toast text={m.welcomeSessionExpired} onDone={() => { setExpiryNotice(false) }} />}
@@ -181,6 +215,15 @@ export function Welcome({ api }: { api: WelcomeApi }) {
         <h1 id="welcome-heading"><span>{m.welcomeTaglineBefore}</span><em>{m.welcomeTaglineBrand}</em><span>{m.welcomeTaglineAfter}</span></h1>
         <p id="welcome-description">{m.welcomeDescription}</p>
       </div>
+      <form id="studio-form" className="key-form studio-form" hidden={page !== 'studio'} noValidate onSubmit={(event) => { void authenticateStudio(event) }} aria-busy={studioBusy}>
+        <header className="key-heading"><h1 id="studio-title">{studioMode === 'login' ? (api.id === 'zh-CN' ? 'AI-Test-Studio 登录' : 'Sign in to AI-Test-Studio') : (api.id === 'zh-CN' ? '创建 AI-Test-Studio 账号' : 'Create an AI-Test-Studio account')}</h1><p>{api.id === 'zh-CN' ? '这是独立于 DeepSeek Harness 的应用账号，不会提供或绑定模型 API Key。' : 'This app identity is separate from DeepSeek Harness and does not provide or bind model API keys.'}</p></header>
+        <div className="key-field">
+          {studioMode === 'register' && <input aria-label={api.id === 'zh-CN' ? '显示名称' : 'Display name'} autoComplete="name" placeholder={api.id === 'zh-CN' ? '显示名称（可选）' : 'Display name (optional)'} value={studioName} disabled={studioBusy} onChange={(event) => { setStudioName(event.target.value); setStudioError('') }} />}
+          <input aria-label="Email" type="email" autoComplete="email" placeholder={api.id === 'zh-CN' ? '邮箱地址' : 'Email address'} value={studioEmail} disabled={studioBusy} onChange={(event) => { setStudioEmail(event.target.value); setStudioError('') }} />
+          <input aria-label={api.id === 'zh-CN' ? '密码' : 'Password'} type="password" autoComplete={studioMode === 'login' ? 'current-password' : 'new-password'} placeholder={api.id === 'zh-CN' ? '密码（至少 12 位）' : 'Password (at least 12 characters)'} value={studioPassword} disabled={studioBusy} onChange={(event) => { setStudioPassword(event.target.value); setStudioError('') }} />
+          <p className="key-error" role="alert" hidden={studioError === ''}>{studioError}</p>
+        </div>
+      </form>
       <form id="key-form" className="key-form" hidden={page !== 'key'} noValidate onSubmit={(event) => { void saveKey(event) }} aria-busy={busy}>
         <header className="key-heading"><h1 id="key-title">{m.welcomeKeyTitle}</h1><p id="key-description">{m.welcomeKeyDescription}</p></header>
         <div className="key-field">
@@ -210,8 +253,15 @@ export function Welcome({ api }: { api: WelcomeApi }) {
           onClick={() => { void cancel() }}>{m.welcomeAuthCancel}</button>
       </div>
       <div id="entry-actions" className="actions" hidden={page !== 'entry'}>
-        <button id="sign-in" className="primary" type="button" onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'sign_in' }); void start() }}>{m.welcomeSignIn}</button>
+        <button id="sign-in" className="primary" type="button" onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'sign_in' }); void start() }}>{api.id === 'zh-CN' ? 'DeepSeek Harness 登录' : 'DeepSeek Harness sign in'}</button>
+        <button id="studio-login" className="secondary" type="button" onClick={() => { setStudioMode('login'); setStudioError(''); navigate('studio') }}>{api.id === 'zh-CN' ? 'AI-Test-Studio 登录 / 注册' : 'AI-Test-Studio sign in / register'}</button>
         <button ref={keyButton} id="api-key" className="secondary" type="button" onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'api-key' }); navigate('key') }}>{m.welcomeApiKey}</button>
+        <button id="guest" className="back" type="button" onClick={() => { void skip() }}>{api.id === 'zh-CN' ? '直接以游客身份进入' : 'Continue as guest'}</button>
+      </div>
+      <div id="studio-actions" className="actions" hidden={page !== 'studio'}>
+        <button id="studio-submit" className="primary" type="submit" form="studio-form" disabled={studioBusy || studioEmail.trim() === '' || studioPassword === ''}>{studioBusy ? (api.id === 'zh-CN' ? '请稍候…' : 'Please wait…') : studioMode === 'login' ? (api.id === 'zh-CN' ? '登录' : 'Sign in') : (api.id === 'zh-CN' ? '注册' : 'Create account')}</button>
+        <button id="studio-toggle" className="secondary" type="button" disabled={studioBusy} onClick={() => { setStudioMode(studioMode === 'login' ? 'register' : 'login'); setStudioError('') }}>{studioMode === 'login' ? (api.id === 'zh-CN' ? '创建新账号' : 'Create an account') : (api.id === 'zh-CN' ? '已有账号？登录' : 'Already have an account? Sign in')}</button>
+        <button id="studio-back" className="back" type="button" disabled={studioBusy} onClick={() => { setStudioPassword(''); setStudioError(''); navigate('entry') }}>{api.id === 'zh-CN' ? '返回' : 'Back'}</button>
       </div>
       <div id="key-actions" className="actions" hidden={page !== 'key'}>
         <button id="save-key" className="primary" type="submit" form="key-form" disabled={busy || draft.trim() === ''}>{m.welcomeKeySave}</button>

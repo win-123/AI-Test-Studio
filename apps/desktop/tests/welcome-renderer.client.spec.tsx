@@ -16,6 +16,9 @@ function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotic
   const stopAccount = vi.fn()
   const api = {
     takeNotice,
+    studioAuthenticate: vi.fn(async () => ({ ok: false as const, reason: 'rejected' as const })),
+    studioCurrentUser: vi.fn(async () => null),
+    studioSignOut: vi.fn(async () => undefined),
     analytics: vi.fn(async (_event: string, _attributes: object) => {}),
     analyticsEnabled: async () => true,
     onAccountState: vi.fn((_listener: (state: AccountView) => void) => stopAccount),
@@ -57,6 +60,20 @@ describe('desktop welcome presentation', () => {
     expect(view.document.activeElement).toBe(view.input)
     expect(view.input.type).toBe('password')
     await expect(view.copy()).toMatchFileSnapshot(`./expected/welcome/${language}-api-key.expected.txt`)
+  })
+
+  it('offers separate Harness and AI-Test-Studio identities plus guest access', async () => {
+    const view = mount()
+    expect(view.button('#sign-in').textContent).toContain('DeepSeek Harness')
+    expect(view.button('#studio-login').textContent).toContain('AI-Test-Studio')
+    fireEvent.click(view.button('#studio-login'))
+    expect(view.document.querySelector<HTMLElement>('#studio-form')!.hidden).toBe(false)
+    expect(view.document.body.textContent).toContain('独立于 DeepSeek Harness')
+    fireEvent.click(view.button('#studio-toggle'))
+    expect(view.document.querySelector('#studio-title')!.textContent).toContain('创建')
+    fireEvent.click(view.button('#studio-back'))
+    fireEvent.click(view.button('#guest'))
+    expect(view.api.skip).toHaveBeenCalledOnce()
   })
 
   it('sends one trimmed key, prevents competing actions, and clears it after saving', async () => {

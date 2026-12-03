@@ -3,6 +3,7 @@
 import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/types'
 import type { DesktopLocale } from './locale.ts'
+import type { StudioAccountUser, StudioAuthResult } from './studio-account-types.ts'
 
 /** Private native welcome channels, installed only while its window exists. */
 export const WELCOME_IPC = {
@@ -15,6 +16,9 @@ export const WELCOME_IPC = {
   copyLink: 'dsh-welcome:copy-link',
   state: 'dsh-welcome:state',
   takeNotice: 'dsh-welcome:take-notice',
+  studioAuth: 'dsh-welcome:studio-auth',
+  studioSignOut: 'dsh-welcome:studio-sign-out',
+  studioCurrent: 'dsh-welcome:studio-current',
 } as const
 
 /** Credential writes return a safe outcome without exposing Host diagnostics. */
@@ -31,6 +35,12 @@ export interface WelcomeOperations {
   analytics?<K extends WelcomeEventName>(eventName: K, attributes: ProductEventMap[K]): Promise<void>
   /** @returns the Host's current effective collection policy. */
   analyticsEnabled(): Promise<boolean>
+  /** Authenticate against the independent AI-Test-Studio account service. */
+  studioAuthenticate(mode: 'login' | 'register', email: string, password: string, displayName?: string): Promise<StudioAuthResult>
+  /** Return the currently signed-in AI-Test-Studio user, if any. */
+  studioCurrentUser(): Promise<StudioAccountUser | null>
+  /** Revoke only the AI-Test-Studio session; Harness credentials and model keys are untouched. */
+  studioSignOut(): Promise<void>
   /** @returns the pending notification, clearing it before another renderer can receive it. */
   takeNotice(): Promise<WelcomeNotice | undefined>
   /** @returns account state after starting a login attempt. */

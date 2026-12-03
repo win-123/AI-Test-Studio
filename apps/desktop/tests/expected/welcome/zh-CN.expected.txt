@@ -2,5 +2,7 @@ DeepSeek Harness
 DeepSeek Harness
 欢迎使用 DeepSeek Harness
 组装无限可能，共探智能上限
-登录
+DeepSeek Harness 登录
+AI-Test-Studio 登录 / 注册
 添加 API Key
+直接以游客身份进入

@@ -1,0 +1,46 @@
+/** AI-Test-Studio account settings copy, separate from the DeepSeek Harness account dictionary. */
+export const studioAccountEn = {
+  nav: 'AI-Test-Studio account',
+  title: 'AI-Test-Studio account',
+  description: 'This account identifies your AI-Test-Studio user. It does not provide model credits or store model API keys.',
+  loading: 'Loading account…',
+  signedOut: 'You are using AI-Test-Studio as a guest.',
+  email: 'Email',
+  password: 'Password',
+  displayName: 'Display name (optional)',
+  login: 'Sign in',
+  register: 'Create account',
+  switchAccount: 'Switch account',
+  signOut: 'Sign out',
+  verified: 'Email verified',
+  unverified: 'Email not verified',
+  invalid: 'Check the email and password. Registration passwords must be at least 12 characters.',
+  exists: 'An account with this email already exists.',
+  rejected: 'The email or password is incorrect.',
+  unavailable: 'The account service is unavailable. Try again later.',
+  storage: 'The secure local session could not be saved. Sign-in was cancelled.',
+} as const
+
+export const studioAccountZh = {
+  nav: 'AI-Test-Studio 账号',
+  title: 'AI-Test-Studio 独立账号',
+  description: '此账号仅用于标识 AI-Test-Studio 用户，不提供模型额度，也不会保存模型 API Key。',
+  loading: '正在读取账号…',
+  signedOut: '当前以游客身份使用 AI-Test-Studio。',
+  email: '邮箱',
+  password: '密码',
+  displayName: '显示名称（可选）',
+  login: '登录',
+  register: '创建账号',
+  switchAccount: '切换账号',
+  signOut: '退出登录',
+  verified: '邮箱已验证',
+  unverified: '邮箱尚未验证',
+  invalid: '请检查邮箱和密码；注册密码至少需要 12 个字符。',
+  exists: '此邮箱已注册账号。',
+  rejected: '邮箱或密码不正确。',
+  unavailable: '账号服务暂时不可用，请稍后重试。',
+  storage: '无法安全保存本地登录状态，已取消登录。',
+} satisfies Record<keyof typeof studioAccountEn, string>
+
+export type StudioAccountKey = keyof typeof studioAccountEn

@@ -32,6 +32,8 @@ import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from './Deskto
 import { readOnboardingApiKeyPresence } from './onboarding-credentials.ts'
 import { refreshAfterReturn } from './account-refresh.ts'
 import { AccountAvatarLoader } from './account-avatar.ts'
+import { StudioAccountSection } from './StudioAccountSection.tsx'
+import { studioAccountEn, studioAccountZh } from './studio-account-locales.ts'
 export type { AccountSectionInjected, AccountSectionProps } from './AccountSection.tsx'
 export type { AccountMenuProps } from './AccountMenu.tsx'
 export type { AccountSnapshot } from './AccountSection.tsx'
@@ -39,7 +41,7 @@ export type { AccountKey } from './locales.ts'
 export type { AccountUi, AccountUiState, AccountNotificationsOwnerProps } from './account-ui.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
-  interface LocaleNamespaceMap { 'settings.account': AccountKey }
+  interface LocaleNamespaceMap { 'settings.account': AccountKey; 'settings.studio-account': keyof typeof studioAccountEn }
 }
 
 /** Services required by account settings. */
@@ -48,9 +50,15 @@ export const inject = ['slots', 'locale', 'remote', 'remote.account', 'remote.se
 export function apply(ctx: Context): void {
   const desktop = 'dshDesktop' in globalThis
   ctx.effect(() => ctx.locale.register('settings.account', { en, zh, ja, es, fr, de, ru, pt }), 'account: dictionaries')
+  ctx.effect(() => ctx.locale.register('settings.studio-account', { en: studioAccountEn, zh: studioAccountZh }), 'studio-account: dictionaries')
   const t = ctx.locale.bind('settings.account')
+  const studioT = ctx.locale.bind('settings.studio-account')
   const page = globalThis as Partial<Record<typeof CONTACT_CONFIG_GLOBAL, unknown>>
   const config = ContactConfig(page[CONTACT_CONFIG_GLOBAL] ?? {})
+  if (desktop) ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'studio-account', order: -9, label: () => studioT('nav'),
+    locale: 'settings.studio-account', inject: () => ({}),
+  }, StudioAccountSection))
   let snapshot: AccountSnapshot = {
     view: undefined, details: undefined, avatar: undefined, failed: false, loginVisible: false, desktopOnboardingVisible: desktop,
   }

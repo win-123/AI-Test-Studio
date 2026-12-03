@@ -2,5 +2,7 @@ DeepSeek Harness
 DeepSeek Harness
 Welcome to DeepSeek Harness
 Build potential. Explore intelligence.
-Sign in
+DeepSeek Harness sign in
+AI-Test-Studio sign in / register
 Add API Key
+Continue as guest

@@ -94,3 +94,7 @@ pnpm dsh web
 [MIT](LICENSE)
 
 第三方依赖及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+### AI-Test-Studio 自有账号服务
+
+独立邮箱账号服务位于 [`services/account-service`](services/account-service/README.zh.md)。桌面端欢迎页和工作区设置均已接入 AI-Test-Studio 注册、登录、查看当前账号、切换账号和退出登录；它与 DeepSeek Harness 登录和模型供应商 API Key 分离。

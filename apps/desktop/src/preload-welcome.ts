@@ -1,4 +1,5 @@
 import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { StudioAccountUser, StudioAuthResult } from './studio-account.ts'
 /** Localized welcome copy and write-only credential actions. */
 
 import { contextBridge, ipcRenderer } from 'electron'
@@ -15,6 +16,17 @@ const api: WelcomeApi = {
   },
   analyticsEnabled: () => ipcRenderer.invoke(WELCOME_IPC.analyticsEnabled) as Promise<boolean>,
   takeNotice: () => ipcRenderer.invoke(WELCOME_IPC.takeNotice) as Promise<WelcomeNotice | undefined>,
+  studioAuthenticate: (mode, email, password, displayName) =>
+    ipcRenderer.invoke(
+      WELCOME_IPC.studioAuth,
+      mode,
+      email,
+      password,
+      displayName,
+    ) as Promise<StudioAuthResult>,
+
+  studioCurrentUser: () => ipcRenderer.invoke(WELCOME_IPC.studioCurrent) as Promise<StudioAccountUser | null>,
+  studioSignOut: () => ipcRenderer.invoke(WELCOME_IPC.studioSignOut) as Promise<void>,
   startSignIn: () => ipcRenderer.invoke(WELCOME_IPC.start) as Promise<AccountView>,
   cancelSignIn: (id: SignInAttemptId) => ipcRenderer.invoke(WELCOME_IPC.cancel, id) as Promise<AccountView>,
   copySignInLink: (id: SignInAttemptId) => ipcRenderer.invoke(WELCOME_IPC.copyLink, id) as Promise<void>,

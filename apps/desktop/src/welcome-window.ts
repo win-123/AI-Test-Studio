@@ -16,7 +16,7 @@ import { WELCOME_IPC, type WelcomeOperations } from './welcome-api.ts'
 export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopLocale): BrowserWindowConstructorOptions {
   return {
     width: 600,
-    height: 700,
+    height: 760,
     useContentSize: true,
     center: true,
     resizable: false,
@@ -67,6 +67,7 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
     for (const channel of [
       WELCOME_IPC.analyticsEnabled, WELCOME_IPC.analytics, WELCOME_IPC.takeNotice, WELCOME_IPC.saveApiKey,
       WELCOME_IPC.skip, WELCOME_IPC.start, WELCOME_IPC.cancel, WELCOME_IPC.copyLink,
+      WELCOME_IPC.studioAuth, WELCOME_IPC.studioCurrent, WELCOME_IPC.studioSignOut,
     ]) {
       ipcMain.removeHandler(channel)
     }
@@ -93,6 +94,16 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
     } else throw new Error('desktop welcome: invalid analytics event')
   })
   ipcMain.handle(WELCOME_IPC.takeNotice, async (event) => { assertSender(event); return operations.takeNotice() })
+  ipcMain.handle(WELCOME_IPC.studioAuth, async (event, mode: unknown, email: unknown, password: unknown, displayName: unknown) => {
+    assertSender(event)
+    if ((mode !== 'login' && mode !== 'register') || typeof email !== 'string' || typeof password !== 'string'
+      || email.length > 320 || password.length > 256 || (displayName !== undefined && (typeof displayName !== 'string' || displayName.length > 80))) {
+      throw new Error('desktop welcome: invalid AI-Test-Studio credentials')
+    }
+    return operations.studioAuthenticate(mode, email, password, typeof displayName === 'string' ? displayName : '')
+  })
+  ipcMain.handle(WELCOME_IPC.studioCurrent, async (event) => { assertSender(event); return operations.studioCurrentUser() })
+  ipcMain.handle(WELCOME_IPC.studioSignOut, async (event) => { assertSender(event); await operations.studioSignOut() })
   ipcMain.handle(WELCOME_IPC.saveApiKey, async (event, value: unknown) => {
     assertSender(event)
     if (typeof value !== 'string' || !/^[\x21-\x7e]+$/.test(value)) return { ok: false }

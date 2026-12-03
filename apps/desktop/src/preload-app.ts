@@ -12,6 +12,7 @@ import { syncWindowsAppearance } from './preload-windows.ts'
 import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
+import type { StudioAccountUser, StudioAuthResult } from './studio-account.ts'
 
 function createProductApi(): DshDesktopProductApi {
   return {
@@ -87,6 +88,12 @@ function createProductApi(): DshDesktopProductApi {
 }
 
 if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
+  contextBridge.exposeInMainWorld('dshStudioAccount', {
+    currentUser: () => ipcRenderer.invoke(DESKTOP_IPC.studioAccountCurrentUser) as Promise<StudioAccountUser | null>,
+    authenticate: (mode: 'login' | 'register', email: string, password: string, displayName?: string) =>
+      ipcRenderer.invoke(DESKTOP_IPC.studioAccountAuthenticate, mode, email, password, displayName) as Promise<StudioAuthResult>,
+    signOut: () => ipcRenderer.invoke(DESKTOP_IPC.studioAccountSignOut) as Promise<void>,
+  })
   contextBridge.exposeInMainWorld('dshOnboarding', {
     hasApiKey: () => ipcRenderer.invoke(DESKTOP_IPC.onboardingApiKey) as Promise<boolean>,
     setActive: (active: boolean) => { ipcRenderer.send(DESKTOP_IPC.onboardingActive, active) },
