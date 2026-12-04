@@ -2,7 +2,7 @@
 
 [English](browser-use.md) | 中文
 
-浏览器操作让模型通过配置的后端检查与操作网页。DSH 拥有任务循环；提供方提供浏览器操作，并在一个实时 Session 的多个轮次之间保留浏览器状态。Web 与 Desktop 配置档可通过插件管理器按需安装 [AI 浏览器控制 Bundle](../../packages/experimental/browser-use-bundle/README.zh.md)，在 Playwright MCP 与 Chrome DevTools MCP 之间选择一种。
+浏览器操作让模型通过配置的后端检查与操作网页。DSH 拥有任务循环；提供方提供浏览器操作，并在一个实时 Session 的多个轮次之间保留浏览器状态。
 
 ## 选择提供方
 
