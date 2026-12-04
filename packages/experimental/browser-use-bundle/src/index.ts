@@ -49,7 +49,6 @@ export function validateBrowserUseConfig(config: Config): void {
  */
 export function apply(ctx: Context, config: Config): void {
   validateBrowserUseConfig(config)
-  const { provider, ...browserConfig } = config
-  if (provider === 'playwright') Playwright.apply(ctx, browserConfig)
-  else ChromeDevTools.apply(ctx, browserConfig)
+  if (config.provider === 'playwright') Playwright.apply(ctx, config)
+  else ChromeDevTools.apply(ctx, config)
 }
