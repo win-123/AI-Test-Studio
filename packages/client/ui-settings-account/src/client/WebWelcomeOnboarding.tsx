@@ -1,10 +1,11 @@
 /** First-run Web entry choices; Desktop keeps its native onboarding controller. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime, InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AccountKey } from './locales.ts'
 import type { AccountSectionInjected, AccountSnapshot } from './AccountSection.tsx'
 import { SignInDialog } from './SignInDialog.tsx'
+import css from './WebWelcomeOnboarding.module.css'
 import type { StudioAccountKey } from './studio-account-locales.ts'
 
 const WELCOME_KEY = 'ai-test-studio.web-onboarding.v1'
@@ -28,10 +29,10 @@ export function WebWelcomeOnboarding(props: Props) {
   const [harnessDialog, setHarnessDialog] = useState(false)
   const [checking, setChecking] = useState(true)
 
-  const finish = (): void => {
+  const finish = useCallback((): void => {
     try { window.localStorage.setItem(WELCOME_KEY, 'completed') } catch { /* private browsing may disable storage */ }
     complete()
-  }
+  }, [complete])
 
   useEffect(() => {
     let active = true
@@ -49,7 +50,11 @@ export function WebWelcomeOnboarding(props: Props) {
       else setChecking(false)
     }).catch(() => { if (active) setChecking(false) })
     return () => { active = false }
-  }, [complete])
+  }, [complete, finish])
+
+  useEffect(() => {
+    if (account.view?.status === 'credential-stored') finish()
+  }, [account.view?.status, finish])
 
   if (checking) return null
   if (harnessDialog) {
@@ -62,11 +67,11 @@ export function WebWelcomeOnboarding(props: Props) {
       useApiKey={() => { finish(); openSection('models') }} />
   }
 
-  return <Modal open headless title={t('welcomeTitle')} onClose={() => {}} className="studio-web-welcome">
-    <div className="studio-web-welcome__content">
-      <h2>{t('welcomeTitle')}</h2>
+  return <Modal open headless title={t('welcomeTitle')} onClose={() => {}} className={css.dialog as string}>
+    <div className={css.content}>
+      <h2 className={css.title}>{t('welcomeTitle')}</h2>
       <p>{t('welcomeDescription')}</p>
-      <div className="studio-web-welcome__actions">
+      <div className={css.actions}>
         <Button variant="primary" onClick={() => { setHarnessDialog(true) }}>{t('welcomeHarness')}</Button>
         <Button variant="outline" onClick={() => { finish(); openSection('studio-account') }}>{t('welcomeStudio')}</Button>
         <Button variant="outline" onClick={() => { finish(); openSection('models') }}>{t('welcomeApiKey')}</Button>
