@@ -5,7 +5,7 @@ kind: "package-bundle"
 
 # @deepseek-ai/dsh-experimental-browser-use-bundle
 
-[English](README.md) | [中文](README.zh.md)
+English | [中文](README.zh.md)
 
 Adds AI browser tools to Web and Desktop profiles. The model can inspect and operate Chromium pages through Playwright MCP or Chrome DevTools MCP. Select exactly one provider per profile. Browser state belongs to live Sessions and is not restored from chat history.
 
