@@ -1,0 +1,27 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../browser-use-runtime"
+    },
+    {
+      "path": "../browser-use-playwright-mcp"
+    },
+    {
+      "path": "../browser-use-chrome-devtools-mcp"
+    }
+  ]
+}

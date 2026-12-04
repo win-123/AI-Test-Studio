@@ -1,0 +1,11 @@
+# Shared profile entry for Web and Desktop. The config editor persists provider
+# choice and launch/attach options in this profile; the wrapper mounts one provider.
+- insert:
+    - id: browser-use-registry
+      name: '@deepseek-ai/dsh-browser-use'
+    - id: browser-use
+      name: '@deepseek-ai/dsh-experimental-browser-use-bundle'
+      config:
+        provider: playwright
+        mode: launch
+        headless: true

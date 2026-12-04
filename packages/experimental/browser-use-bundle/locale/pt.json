@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Controle de navegador por IA",
+    "description": "Adiciona ferramentas Playwright MCP ou Chrome DevTools MCP para que o agente inspecione e controle páginas do Chromium. Escolha um provedor por perfil."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AI ブラウザー操作",
+    "description": "Playwright MCP または Chrome DevTools MCP を追加し、エージェントが Chromium ページを確認・操作できるようにします。プロファイルごとに 1 つのプロバイダーを選択してください。"
+  }
+}
