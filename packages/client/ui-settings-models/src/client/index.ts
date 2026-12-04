@@ -83,10 +83,13 @@ export const inject = [
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): void {
   const nativeShell = 'dshDesktop' in globalThis
-  // Whether the official-DeepSeek step opens on its own; the native shell owns its own onboarding.
+  // Web first-run choices are owned by AI-Test-Studio's welcome flow.
+  // Do not enqueue a second automatic credential modal after Guest or Studio-account;
+  // users who choose API Key can add it directly from the Models page.
+  // Desktop keeps its native onboarding. Explicit requests remain supported by the dialog.
   const automatic: ObservableSnapshot<boolean> = {
-    getSnapshot: () => !nativeShell && (config.credentialOnboarding.get() ?? ABSENT_CREDENTIAL_ONBOARDING),
-    subscribe: listener => config.credentialOnboarding.subscribe(listener),
+    getSnapshot: () => false,
+    subscribe: () => () => {},
   }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-models: copy dictionaries')
 
