@@ -304,14 +304,21 @@ export function apply(ctx: Context): void {
       }),
     }, DesktopOnboardingEntry))
   }
-  ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.models.sign-in', () => ctx.slots.register({
-    name: 'settings.models.sign-in', locale: 'settings.account', inject: () => operations,
-  }, AccountOnboarding)))
-  if (!desktop) ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+  // Desktop retains the native Harness account onboarding.
+  // Web uses AI-Test-Studio's welcome flow and must not enqueue the default
+  // Harness sign-in dialog after the welcome step completes.
+  if (desktop) {
+    ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.models.sign-in', () => ctx.slots.register({
+      name: 'settings.models.sign-in', locale: 'settings.account', inject: () => operations,
+    }, AccountOnboarding)))
+  }
+  // The Web entry choice must join the onboarding queue before account/watch is granted.
+  // Its account operations remain the same; only the first-run UI registration is unconditional.
+  if (!desktop) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding', id: 'studio-web-welcome', order: -200,
     locale: 'settings.studio-account',
     inject: () => ({ hooks: operations.hooks, start: operations.start, cancel: operations.cancel, tAccount: t }),
-  }, WebWelcomeOnboarding)))
+  }, WebWelcomeOnboarding))
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('shell.quota-notice', () => ctx.slots.register({
     name: 'shell.quota-notice', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,

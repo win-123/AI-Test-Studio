@@ -46,9 +46,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 /** Dictionary namespace owned by this plugin. */
 const NS = 'settings.models'
 
-/** Credential-onboarding choice while the Host sends none; the Host schema default. */
-const ABSENT_CREDENTIAL_ONBOARDING = true
-
 export type {
   ModelsSettingsState, ProviderDirectoryEntry, ProviderRow,
 } from './store.ts'
@@ -81,12 +78,15 @@ export const inject = [
  * @param ctx - client root context.
  * @param config - Host-synced credential-onboarding choice, followed live until the official-DeepSeek step mounts.
  */
-export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): void {
+export function apply(ctx: ClientContext, _config: SyncedConfig<ModelsConfig>): void {
   const nativeShell = 'dshDesktop' in globalThis
-  // Whether the official-DeepSeek step opens on its own; the native shell owns its own onboarding.
+  // Web first-run choices are owned by AI-Test-Studio's welcome flow.
+  // Do not enqueue a second automatic credential modal after Guest or Studio-account;
+  // users who choose API Key can add it directly from the Models page.
+  // Desktop keeps its native onboarding. Explicit requests remain supported by the dialog.
   const automatic: ObservableSnapshot<boolean> = {
-    getSnapshot: () => !nativeShell && (config.credentialOnboarding.get() ?? ABSENT_CREDENTIAL_ONBOARDING),
-    subscribe: listener => config.credentialOnboarding.subscribe(listener),
+    getSnapshot: () => false,
+    subscribe: () => () => {},
   }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-models: copy dictionaries')
 
