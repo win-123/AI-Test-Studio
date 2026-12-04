@@ -34,7 +34,44 @@ ENV
 docker compose up -d --build
 ```
 
-生产环境应由 Caddy/Nginx 提供 HTTPS，并将公网 443 反向代理到 `127.0.0.1:8787`。不要把 8787 端口直接暴露到公网。生产环境必须设置精确的 `CORS_ORIGINS`。
+### CORS 跨域配置
+
+账号服务使用 `CORS_ORIGINS` 精确控制允许访问 API 的前端来源。该值配置在 `services/account-service/.env`，由 Docker Compose 注入账号服务容器；修改后需要重新创建账号服务容器才能生效。
+
+`CORS_ORIGINS` 支持多个来源，使用英文逗号分隔。来源必须包含协议和端口（如有），不要添加路径或末尾斜杠。特别注意：`localhost` 与 `127.0.0.1` 是两个不同的来源，必须按实际打开前端页面的地址分别配置。
+
+本地 Web 开发示例（Vite 默认端口 5173，以及本项目 Web 开发端口 3080）：
+
+```dotenv
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3080,http://127.0.0.1:3080
+```
+
+如果只使用其中一个地址，可以只保留实际使用的来源。例如浏览器地址栏为 `http://127.0.0.1:3080`，就必须包含完整的 `http://127.0.0.1:3080`。
+
+修改配置后，在项目根目录执行：
+
+```sh
+docker compose -f services/account-service/compose.yaml up -d --force-recreate account-service
+```
+
+可使用下面的预检请求验证 CORS。将 `Origin` 替换为浏览器地址栏中的实际前端来源：
+
+```sh
+curl -i -X OPTIONS http://127.0.0.1:8787/v1/auth/login \
+  -H "Origin: http://127.0.0.1:3080" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type,authorization"
+```
+
+配置正确时，预检请求应返回成功状态（通常为 `204`），响应头中应包含与请求来源完全一致的 `Access-Control-Allow-Origin`。如果返回 `500 Origin not allowed`，请检查容器实际加载的 `CORS_ORIGINS` 是否包含该来源，并确认已重新创建账号服务容器。
+
+生产环境示例只应填写实际部署的 HTTPS 前端域名：
+
+```dotenv
+CORS_ORIGINS=https://你的应用域名
+```
+
+生产环境应由 Caddy/Nginx 提供 HTTPS，并将公网 443 反向代理到 `127.0.0.1:8787`。不要把 8787 端口直接暴露到公网。不要为了绕过跨域问题而关闭 CORS 来源校验。
 
 ## 身份边界
 
