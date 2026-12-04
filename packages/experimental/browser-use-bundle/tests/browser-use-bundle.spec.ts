@@ -19,7 +19,7 @@ describe('Browser Use profile configuration', () => {
       confirmControlOfSignedInBrowser: true,
     })
     expect(config.provider).toBe('chrome-devtools')
-    expect(() => validateBrowserUseConfig(config)).not.toThrow()
+    expect(() => validateBrowserUseConfig(config, true)).not.toThrow()
   })
 
   it('requires explicit consent before controlling an existing signed-in browser', () => {
