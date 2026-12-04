@@ -6,7 +6,6 @@ import type { AccountKey } from './locales.ts'
 import type { AccountSectionInjected, AccountSnapshot } from './AccountSection.tsx'
 import { SignInDialog } from './SignInDialog.tsx'
 import css from './WebWelcomeOnboarding.module.css'
-import type { StudioAccountKey } from './studio-account-locales.ts'
 
 const WELCOME_KEY = 'ai-test-studio.web-onboarding.v1'
 
