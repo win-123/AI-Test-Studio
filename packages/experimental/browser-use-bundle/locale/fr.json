@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Contrôle du navigateur par l’IA",
+    "description": "Ajoute les outils Playwright MCP ou Chrome DevTools MCP pour permettre à l’agent d’inspecter et de contrôler les pages Chromium. Choisissez un seul fournisseur par profil."
+  }
+}

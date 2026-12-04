@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "KI-Browsersteuerung",
+    "description": "Fügt Playwright-MCP- oder Chrome-DevTools-MCP-Werkzeuge hinzu, damit der Agent Chromium-Seiten untersuchen und bedienen kann. Pro Profil ist ein Anbieter auszuwählen."
+  }
+}

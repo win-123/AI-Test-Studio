@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AI browser control",
+    "description": "Adds optional Playwright MCP or Chrome DevTools MCP tools so the agent can inspect and operate Chromium pages. Choose one provider per profile."
+  }
+}

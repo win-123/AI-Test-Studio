@@ -1,0 +1,22 @@
+# Optional AI browser tools shared by Web and Desktop profiles.
+# DSH_BROWSER_USE_PROVIDER selects exactly one provider: playwright (default) or chrome-devtools.
+# A Web Host can only attach to endpoints reachable from its server, not the user's computer.
+- insert:
+    - id: browser-use-registry
+      name: '@deepseek-ai/dsh-browser-use'
+    - id: browser-use-playwright-mcp
+      name: '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
+      disabled: !!js "process.env.DSH_BROWSER_USE_PROVIDER === 'chrome-devtools'"
+      config:
+        mode: !!js process.env.DSH_BROWSER_USE_MODE || 'launch'
+        headless: !!js process.env.DSH_BROWSER_USE_HEADLESS !== 'false'
+        executablePath: !!js process.env.DSH_BROWSER_USE_EXECUTABLE_PATH
+        endpoint: !!js process.env.DSH_BROWSER_USE_ENDPOINT
+    - id: browser-use-chrome-devtools-mcp
+      name: '@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp'
+      disabled: !!js "process.env.DSH_BROWSER_USE_PROVIDER !== 'chrome-devtools'"
+      config:
+        mode: !!js process.env.DSH_BROWSER_USE_MODE || 'launch'
+        headless: !!js process.env.DSH_BROWSER_USE_HEADLESS !== 'false'
+        executablePath: !!js process.env.DSH_BROWSER_USE_EXECUTABLE_PATH
+        endpoint: !!js process.env.DSH_BROWSER_USE_ENDPOINT

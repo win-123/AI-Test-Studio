@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AI 浏览器控制",
+    "description": "为智能体添加可选的 Playwright MCP 或 Chrome DevTools MCP 工具，以检查和操作 Chromium 网页。每个配置档只能选择一种提供方。"
+  }
+}
