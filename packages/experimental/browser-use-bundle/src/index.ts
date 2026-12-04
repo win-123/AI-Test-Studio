@@ -16,12 +16,13 @@ export const name = 'experimental-browser-use-bundle'
 export const inject = ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory']
 
 /** Exactly one provider and one launch/attach configuration per profile. */
-export type Config = { provider: 'playwright' | 'chrome-devtools' } & BrowserMcpConfigValue
+export type Config = { provider: 'playwright' | 'chrome-devtools'; confirmControlOfSignedInBrowser: boolean } & BrowserMcpConfigValue
 
 /** Config editor schema; provider selection is persisted with the profile. */
 export const Config = Schema.intersect([
   Schema.object({
     provider: Schema.union([Schema.const('playwright'), Schema.const('chrome-devtools')]).default('playwright'),
+    confirmControlOfSignedInBrowser: Schema.boolean().default(false),
   }),
   BrowserMcpConfig,
 ])
@@ -32,9 +33,13 @@ export const Config = Schema.intersect([
  * able to use this setting to reach arbitrary network debugging endpoints.
  * @param config - Profile configuration.
  */
-export function validateBrowserUseConfig(config: Config): void {
+export function validateBrowserUseConfig(config: Config, desktopHost = process.versions.electron !== undefined): void {
   validateBrowserMcpConfig(config)
   if (config.mode !== 'attach') return
+  if (!desktopHost) throw new Error('attaching to a local Chrome or Edge browser is only available in Desktop')
+  if (!config.confirmControlOfSignedInBrowser) {
+    throw new Error('confirmControlOfSignedInBrowser must be enabled before the agent can control an existing browser')
+  }
   const endpoint = new URL(config.endpoint)
   if (!['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)
     || endpoint.username !== '' || endpoint.password !== '') {
