@@ -19,6 +19,12 @@ export const studioAccountEn = {
   rejected: 'The email or password is incorrect.',
   unavailable: 'The account service is unavailable. Try again later.',
   storage: 'The secure local session could not be saved. Sign-in was cancelled.',
+  welcomeTitle: 'Welcome to AI-Test-Studio',
+  welcomeDescription: 'Choose how you want to get started. You can change account settings later; your model API keys remain separate.',
+  welcomeHarness: 'Sign in with DeepSeek Harness',
+  welcomeStudio: 'Sign in or register with AI-Test-Studio',
+  welcomeApiKey: 'Configure a model API key',
+  welcomeGuest: 'Continue as guest',
 } as const
 
 export const studioAccountZh = {
@@ -41,6 +47,12 @@ export const studioAccountZh = {
   rejected: '邮箱或密码不正确。',
   unavailable: '账号服务暂时不可用，请稍后重试。',
   storage: '无法安全保存本地登录状态，已取消登录。',
+  welcomeTitle: '欢迎使用 AI-Test-Studio',
+  welcomeDescription: '请选择开始使用的方式。你可以稍后更改账号设置；模型 API Key 与账号登录相互独立。',
+  welcomeHarness: '使用 DeepSeek Harness 登录',
+  welcomeStudio: '登录或注册 AI-Test-Studio 账号',
+  welcomeApiKey: '配置模型 API Key',
+  welcomeGuest: '以游客身份继续',
 } satisfies Record<keyof typeof studioAccountEn, string>
 
 export type StudioAccountKey = keyof typeof studioAccountEn
