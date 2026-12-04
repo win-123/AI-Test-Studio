@@ -307,11 +307,13 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.models.sign-in', () => ctx.slots.register({
     name: 'settings.models.sign-in', locale: 'settings.account', inject: () => operations,
   }, AccountOnboarding)))
-  if (!desktop) ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+  // The Web entry choice must join the onboarding queue before account/watch is granted.
+  // Its account operations remain the same; only the first-run UI registration is unconditional.
+  if (!desktop) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding', id: 'studio-web-welcome', order: -200,
     locale: 'settings.studio-account',
     inject: () => ({ hooks: operations.hooks, start: operations.start, cancel: operations.cancel, tAccount: t }),
-  }, WebWelcomeOnboarding)))
+  }, WebWelcomeOnboarding))
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('shell.quota-notice', () => ctx.slots.register({
     name: 'shell.quota-notice', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
