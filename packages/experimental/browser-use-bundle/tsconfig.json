@@ -13,6 +13,15 @@
     },
     {
       "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../browser-use-runtime"
+    },
+    {
+      "path": "../browser-use-playwright-mcp"
+    },
+    {
+      "path": "../browser-use-chrome-devtools-mcp"
     }
   ]
 }
