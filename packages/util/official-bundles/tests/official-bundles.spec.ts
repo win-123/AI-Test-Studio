@@ -1,7 +1,7 @@
 /** Shipped profile templates, and the offline catalog that does not depend on installed provider packages or registry requests. */
 
 import { describe, expect, it } from 'vitest'
-import { OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, PROFILE_TEMPLATES } from '../src/index.ts'
+import { EXPERIMENTAL_BUNDLES, MORE_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, PROFILE_TEMPLATES } from '../src/index.ts'
 
 describe('Official on-demand catalog', () => {
   it('offers native subagent and browser integrations with offline localized metadata', () => {
@@ -16,6 +16,14 @@ describe('Official on-demand catalog', () => {
       }
       expect(entry).not.toHaveProperty('version')
     }
+  })
+})
+
+describe('Experimental browser-use bundle', () => {
+  it('is offered on demand and ranked as experimental', () => {
+    const name = '@deepseek-ai/dsh-experimental-browser-use-bundle'
+    expect(MORE_BUNDLES).toContain(name)
+    expect(EXPERIMENTAL_BUNDLES.has(name)).toBe(true)
   })
 })
 
