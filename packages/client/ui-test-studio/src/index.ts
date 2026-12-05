@@ -23,6 +23,8 @@ const MAX_REQUEST_BYTES = 1024 * 1024
 const SECRET_PREFIX = 'secret-'
 const SENSITIVE_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
+let activeRequirementAnalyses = 0
+const MAX_CONCURRENT_REQUIREMENT_ANALYSES = 2
 
 type JsonRecord = Record<string, unknown>
 
@@ -226,6 +228,7 @@ export async function apply(ctx: Context): Promise<void> {
 
   ctx.effect(() => register('/api/test-studio/requirements/analyze', ['POST'], async request => {
     let handle: Awaited<ReturnType<typeof ctx.agents.create>> | undefined
+    let slotClaimed = false
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.requirementId !== 'string' || typeof value.agentId !== 'string') {
@@ -235,7 +238,10 @@ export async function apply(ctx: Context): Promise<void> {
       if (!requirement) return jsonError('Requirement was not found.', 404)
       const sourceAgent = ctx.agents.get(SessionId(value.agentId))
       const selection = sourceAgent?.model.current()
-      if (!sourceAgent || !selection) return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
+      if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
+      if (activeRequirementAnalyses >= MAX_CONCURRENT_REQUIREMENT_ANALYSES) return jsonError('Too many requirement analyses are running. Try again shortly.', 429)
+      activeRequirementAnalyses += 1
+      slotClaimed = true
       const sourceText = [
         requirement.key + ' — ' + requirement.title,
         requirement.description,
@@ -301,6 +307,7 @@ export async function apply(ctx: Context): Promise<void> {
       return jsonError(error instanceof Error ? error.message : 'Requirement analysis failed.', 422)
     } finally {
       if (handle) await handle.dispose().catch(() => undefined)
+      if (slotClaimed) activeRequirementAnalyses = Math.max(0, activeRequirementAnalyses - 1)
     }
   }), 'ai-test-studio: AI requirement analysis')
 
