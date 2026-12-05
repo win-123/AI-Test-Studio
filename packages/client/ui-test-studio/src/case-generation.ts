@@ -100,5 +100,9 @@ export function validateGeneratedTestCases(
       issues.push(`Case ${caseIndex + 1} evidence is not copied from a reviewed test point.`)
     }
   }
+  const covered = new Set(result.cases.flatMap(item => item.testPointIndexes))
+  for (let index = 0; index < testPoints.length; index += 1) {
+    if (!covered.has(index)) issues.push(`Reviewed test point ${index + 1} is not covered by a generated case.`)
+  }
   return issues
 }
