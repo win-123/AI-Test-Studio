@@ -215,7 +215,7 @@ export async function apply(ctx: Context): Promise<void> {
         const selection = agent.model.current()
         return selection ? { id: agent.id, provider: selection.provider, model: selection.model, status: agent.status } : undefined
       })
-      .filter((item): item is NonNullable<typeof item> => !!item)
+      .filter((item): item is { id: string; provider: string; model: string; status: string } => item !== undefined)
     return Response.json({ agents }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: available analysis models')
 
