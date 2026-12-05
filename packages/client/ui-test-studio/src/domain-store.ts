@@ -4,6 +4,80 @@ import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 
 const secretReferenceSchema = z.object({ $secret: z.string().regex(/^[a-z0-9-]{1,80}$/) }).strict()
 const environmentVariableSchema = z.union([z.string().max(4096), secretReferenceSchema])
+const sourceReferenceSchema = z.object({
+  sourceType: z.enum(['document', 'url', 'har', 'openapi', 'manual', 'agent']),
+  sourceId: z.string().max(128).optional(),
+  locator: z.string().max(512).optional(),
+  excerpt: z.string().max(4000).optional(),
+}).strict()
+
+export const projectRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  name: z.string().min(1).max(160),
+  description: z.string().max(4000).optional(),
+  workspacePath: z.string().max(4096).optional(),
+  defaultEnvironmentRef: z.string().max(80).optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredProject = z.infer<typeof projectRecordSchema>
+
+export const requirementRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  key: z.string().min(1).max(80),
+  title: z.string().min(1).max(240),
+  description: z.string().max(8000),
+  priority: z.enum(['low', 'medium', 'high', 'critical']),
+  status: z.enum(['identified', 'analysed', 'covered', 'deferred']),
+  acceptanceCriteria: z.array(z.string().max(2000)).max(100),
+  sourceRefs: z.array(sourceReferenceSchema).max(100),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredRequirement = z.infer<typeof requirementRecordSchema>
+
+const scenarioStepSchema = z.object({
+  id: z.string().min(1).max(80),
+  kind: z.enum(['navigate', 'click', 'fill', 'select', 'wait', 'http_request', 'assert', 'think', 'custom']),
+  title: z.string().min(1).max(240),
+  instruction: z.string().max(4000).optional(),
+  target: z.string().max(2048).optional(),
+  input: z.json().optional(),
+  timeoutMs: z.number().int().positive().max(600_000).optional(),
+  metadata: z.record(z.string(), z.json()).optional(),
+}).strict()
+const assertionSchema = z.object({
+  id: z.string().min(1).max(80),
+  subject: z.string().min(1).max(512),
+  operator: z.enum(['equals', 'not_equals', 'contains', 'not_contains', 'matches', 'greater_than', 'less_than', 'exists', 'is_true', 'is_false']),
+  expected: z.json().optional(),
+  message: z.string().max(2000).optional(),
+}).strict()
+
+export const scenarioRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  requirementIds: z.array(z.string().regex(/^[a-z0-9-]{1,80}$/)).max(500),
+  title: z.string().min(1).max(240),
+  description: z.string().max(8000),
+  scenarioType: z.enum(['ui', 'api', 'performance', 'mixed']),
+  tags: z.array(z.string().max(80)).max(100),
+  preconditions: z.array(z.string().max(2000)).max(100),
+  steps: z.array(scenarioStepSchema).max(1000),
+  inputs: z.record(z.string(), z.json()),
+  assertions: z.array(assertionSchema).max(1000),
+  testDataRefs: z.array(z.string().max(128)).max(500),
+  environmentRef: z.string().max(80).optional(),
+  executorRef: z.string().max(128).optional(),
+  assetRefs: z.array(z.string().max(128)).max(500),
+  version: z.number().int().positive(),
+  reviewStatus: z.enum(['draft', 'in_review', 'approved', 'rejected']),
+  sourceRefs: z.array(sourceReferenceSchema).max(100),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredScenario = z.infer<typeof scenarioRecordSchema>
 
 export const environmentRecordSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
@@ -35,11 +109,21 @@ export const executionRecordSchema = z.object({
 }).strict()
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
+/**
+ * Version 2 adds project, requirement, and scenario tables. Version 1 records
+ * remain readable because the existing environment, secret, and run schemas
+ * are unchanged; absent new tables are opened as empty tables by the domain
+ * facility.
+ */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 1,
+  version: 2,
+  compatibleVersions: [1],
   layout: 'per-record',
   tables: {
+    projects: domainTable<string, StoredProject>(projectRecordSchema),
+    requirements: domainTable<string, StoredRequirement>(requirementRecordSchema),
+    scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
     executions: domainTable<string, StoredRun>(executionRecordSchema),
