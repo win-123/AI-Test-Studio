@@ -55,5 +55,6 @@ describe('requirement analysis', () => {
     expect(requirementAnalysisRecordSchema.parse(record)).toEqual(record)
     expect(requirementAnalysisRecordSchema.parse(record).sourceRefs[0]?.locator).toBe('L1-L2')
     expect(() => requirementAnalysisRecordSchema.parse({ ...record, version: 0 })).toThrow()
+    expect(() => requirementAnalysisRecordSchema.parse({ ...record, sourceRefs: [{ sourceType: 'unknown' }] })).toThrow()
   })
 })
