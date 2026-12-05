@@ -7,6 +7,7 @@ import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-credentials'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
+import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import type { ExecutionEvent, ExecutionInput, TestScenario } from '@ai-test-studio/domain'
 import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
@@ -164,10 +165,11 @@ export async function apply(ctx: Context): Promise<void> {
       const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `r-${randomUUID()}`
       const current = requirements.get(id)
       if (current && current.projectId !== value.projectId) return jsonError('A requirement cannot be moved between projects.', 409)
-      const duplicate = [...requirements.entries()].some(([otherId, item]) => otherId !== id && item.projectId === value.projectId && item.key.toLowerCase() === value.key!.toString().trim().toLowerCase())
+      const normalizedKey = value.key.trim()
+      const duplicate = [...requirements.entries()].some(([otherId, item]) => otherId !== id && item.projectId === value.projectId && item.key.toLowerCase() === normalizedKey.toLowerCase())
       if (duplicate) return jsonError('Requirement key already exists in this project.', 409)
       const now = new Date().toISOString()
-      const candidate: StoredRequirement = {
+      const candidate: unknown = {
         id, projectId: value.projectId, key: value.key.trim(), title: value.title.trim(),
         description: typeof value.description === 'string' ? value.description : '',
         priority: value.priority === 'low' || value.priority === 'medium' || value.priority === 'critical' ? value.priority : 'high',
@@ -178,6 +180,8 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = requirementRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Requirement record failed validation.')
+      const validation = validateRequirement(parsed.data)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await requirements.put(id, parsed.data)
       return Response.json({ requirement: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save requirement.') }
@@ -208,7 +212,7 @@ export async function apply(ctx: Context): Promise<void> {
         if (!requirement || requirement.projectId !== value.projectId) return jsonError(`Requirement is not part of this project: ${requirementId}`, 422)
       }
       const now = new Date().toISOString()
-      const candidate: StoredScenario = {
+      const candidate: unknown = {
         id, projectId: value.projectId, requirementIds, title: value.title.trim(),
         description: typeof value.description === 'string' ? value.description : '',
         scenarioType: value.scenarioType === 'ui' || value.scenarioType === 'performance' || value.scenarioType === 'mixed' ? value.scenarioType : 'api',
@@ -228,6 +232,8 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = scenarioRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Scenario record failed validation.')
+      const validation = validateScenario(parsed.data)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await scenarios.put(id, parsed.data)
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
