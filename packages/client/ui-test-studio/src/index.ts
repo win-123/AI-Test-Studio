@@ -449,6 +449,20 @@ export async function apply(ctx: Context): Promise<void> {
         if (!stillCurrent || stillCurrent.id !== latestAnalysis.id || stillCurrent.status !== 'reviewed') {
           return jsonError('The reviewed analysis changed during generation. Reload it and try again.', 409)
         }
+        // The requirement itself may change while the model is running without
+        // creating a new analysis record. Re-hash the live source before returning
+        // drafts so stale output can never be presented as current.
+        const latestRequirement = requirements.get(requirement.id)
+        if (!latestRequirement) return jsonError('The requirement was deleted during generation.', 409)
+        const latestSourceText = [
+          redactText(latestRequirement.key) + ' — ' + redactText(latestRequirement.title),
+          redactText(latestRequirement.description),
+          ...latestRequirement.acceptanceCriteria.map(redactText),
+        ].filter(Boolean).join('\\n')
+        const latestInputHash = createHash('sha256').update(latestSourceText).digest('hex')
+        if (latestInputHash !== currentInputHash) {
+          return jsonError('The requirement changed during generation. Re-analyze and review it before using these drafts.', 409)
+        }
         return Response.json({
           summary: generated.summary,
           analysisId: latestAnalysis.id,
