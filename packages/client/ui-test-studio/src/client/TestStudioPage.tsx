@@ -147,6 +147,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             finally { setApiBusy(false) }
           }}
         />
+      ) : active === 'requirements' || active === 'cases' ? (
+        <PlanningWorkspace mode={active} />
       ) : (
         <div className={css.content}>
           <section className={css.moduleHero}>
@@ -362,5 +364,185 @@ function ApiWorkspace(props: {
       {historyDetail && <div className={css.editorField}><label>执行详情（脱敏后的事件、响应和断言）</label><pre>{historyDetail}</pre></div>}
     </section>
     <section className={css.hostPolicy}><div><strong>Host 网络授权</strong><p>执行目标由 Desktop Host 的 AI_TEST_STUDIO_ALLOWED_ORIGINS 配置控制，Renderer 无权自行扩大白名单。内网、loopback 和特殊用途 IP 仍默认拒绝。</p></div><span>Host-owned policy · default deny</span></section>
+  </div>
+}
+
+
+type PlanningMode = 'requirements' | 'cases'
+
+function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
+  const [projects, setProjects] = useState<Array<{ id: string; name: string; description?: string; createdAt: string; updatedAt: string }>>([])
+  const [projectId, setProjectId] = useState('')
+  const [requirements, setRequirements] = useState<Array<{ id: string; projectId: string; key: string; title: string; description: string; priority: string; status: string; acceptanceCriteria: string[] }>>([])
+  const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }> }>>([])
+  const [projectName, setProjectName] = useState('')
+  const [projectDescription, setProjectDescription] = useState('')
+  const [requirementKey, setRequirementKey] = useState('')
+  const [requirementTitle, setRequirementTitle] = useState('')
+  const [requirementDescription, setRequirementDescription] = useState('')
+  const [acceptanceCriteria, setAcceptanceCriteria] = useState('')
+  const [scenarioTitle, setScenarioTitle] = useState('')
+  const [scenarioDescription, setScenarioDescription] = useState('')
+  const [scenarioType, setScenarioType] = useState<'api' | 'ui' | 'performance' | 'mixed'>('api')
+  const [scenarioRequirementIds, setScenarioRequirementIds] = useState('')
+  const [stepsJson, setStepsJson] = useState('[\\n  { "id": "step-1", "kind": "http_request", "title": "执行请求" }\\n]')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      if (!response.ok) throw new Error(`读取项目失败：${response.status}`)
+      return response.json()
+    }).then((result: { projects?: typeof projects }) => {
+      if (!alive) return
+      const items = result.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (!projectId) { setRequirements([]); setScenarios([]); return }
+    let alive = true
+    void fetch(`/api/test-studio/assets?projectId=${encodeURIComponent(projectId)}`).then(async response => {
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取项目资产失败')
+      return result as { requirements?: typeof requirements; scenarios?: typeof scenarios }
+    }).then(result => {
+      if (!alive) return
+      setRequirements(result.requirements ?? [])
+      setScenarios(result.scenarios ?? [])
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  const createProject = async () => {
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/projects', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: projectName, description: projectDescription }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '创建项目失败')
+      const project = result.project as typeof projects[number]
+      setProjects(previous => [...previous.filter(item => item.id !== project.id), project])
+      setProjectId(project.id); setProjectName(''); setProjectDescription('')
+      setMessage('项目已保存到本地工作区')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const createRequirement = async () => {
+    if (!projectId) return
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/requirements', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId, key: requirementKey, title: requirementTitle, description: requirementDescription,
+          priority: 'high', status: 'identified',
+          acceptanceCriteria: acceptanceCriteria.split('\\n').map(value => value.trim()).filter(Boolean),
+          sourceRefs: [{ sourceType: 'manual' }],
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存需求失败')
+      setRequirements(previous => [result.requirement, ...previous])
+      setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria('')
+      setMessage('需求已保存，可继续关联测试场景')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const createScenario = async () => {
+    if (!projectId) return
+    setBusy(true)
+    try {
+      const steps = JSON.parse(stepsJson) as unknown
+      if (!Array.isArray(steps)) throw new Error('测试步骤必须是 JSON 数组')
+      const response = await fetch('/api/test-studio/scenarios', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
+          requirementIds: scenarioRequirementIds.split(',').map(value => value.trim()).filter(Boolean),
+          tags: [], preconditions: [], steps, inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
+          reviewStatus: 'draft', sourceRefs: [{ sourceType: 'manual' }],
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
+      setScenarios(previous => [result.scenario, ...previous])
+      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds('')
+      setMessage('测试场景已保存为草稿；尚未生成或执行自动化脚本')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const deleteRequirement = async (id: string) => {
+    try {
+      const response = await fetch('/api/test-studio/requirements/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除需求失败')
+      setRequirements(previous => previous.filter(item => item.id !== id))
+      setMessage('需求已删除')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const deleteScenario = async (id: string) => {
+    try {
+      const response = await fetch('/api/test-studio/scenarios/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除测试场景失败')
+      setScenarios(previous => previous.filter(item => item.id !== id))
+      setMessage('测试场景已删除')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>测试项目</h2><span>{projects.length} PROJECTS</span></div>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>当前项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+        <div className={css.editorField}><label>新建项目名称</label><input value={projectName} onChange={event => setProjectName(event.target.value)} placeholder="例如：集中支付系统" /></div>
+        <div className={css.editorField}><label>项目描述</label><input value={projectDescription} onChange={event => setProjectDescription(event.target.value)} placeholder="项目范围或被测系统说明" /></div>
+        <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !projectName.trim()} onClick={() => void createProject()}>{busy ? '保存中…' : '创建项目'}</button></div>
+      </div>
+    </section>
+    {!projectId ? <section className={css.panelCard}><div className={css.apiEmpty}>请先创建一个测试项目，再添加需求和用例。</div></section> : mode === 'requirements' ? <>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>新增需求</h2><span>REQUIREMENT INTAKE</span></div>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>需求编号</label><input value={requirementKey} onChange={event => setRequirementKey(event.target.value)} placeholder="例如：PAY-001" /></div>
+          <div className={css.editorField}><label>需求标题</label><input value={requirementTitle} onChange={event => setRequirementTitle(event.target.value)} placeholder="简明描述业务需求" /></div>
+          <div className={css.editorField}><label>需求描述</label><textarea rows={4} value={requirementDescription} onChange={event => setRequirementDescription(event.target.value)} /></div>
+          <div className={css.editorField}><label>验收标准（每行一条）</label><textarea rows={4} value={acceptanceCriteria} onChange={event => setAcceptanceCriteria(event.target.value)} /></div>
+          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !requirementKey.trim() || !requirementTitle.trim()} onClick={() => void createRequirement()}>{busy ? '保存中…' : '保存需求'}</button></div>
+        </div>
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>需求清单</h2><span>{requirements.length} REQUIREMENTS</span></div>
+        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button></article>)}</div>}
+      </section>
+    </> : <>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>新增测试场景</h2><span>TEST SCENARIO</span></div>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>场景标题</label><input value={scenarioTitle} onChange={event => setScenarioTitle(event.target.value)} placeholder="例如：成功创建支付单" /></div>
+          <div className={css.editorField}><label>场景类型</label><select value={scenarioType} onChange={event => setScenarioType(event.target.value as typeof scenarioType)}><option value="api">API</option><option value="ui">UI</option><option value="performance">性能</option><option value="mixed">混合</option></select></div>
+          <div className={css.editorField}><label>场景描述</label><textarea rows={3} value={scenarioDescription} onChange={event => setScenarioDescription(event.target.value)} /></div>
+          <div className={css.editorField}><label>关联需求 ID（多个用逗号分隔）</label><input value={scenarioRequirementIds} onChange={event => setScenarioRequirementIds(event.target.value)} placeholder={requirements.map(item => item.id).slice(0, 2).join(', ')} /></div>
+          <div className={css.editorField}><label>测试步骤 JSON</label><textarea rows={7} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !scenarioTitle.trim()} onClick={() => void createScenario()}>{busy ? '保存中…' : '保存为草稿'}</button></div>
+        </div>
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+      </section>
+    </>}
+    {message && <p className={css.apiStatus}>{message}</p>}
   </div>
 }
