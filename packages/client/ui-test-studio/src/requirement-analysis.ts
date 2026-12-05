@@ -88,7 +88,7 @@ export function buildRequirementAnalysisPrompt(input: {
 
 export function parseRequirementAnalysisOutput(raw: string): RequirementAnalysisResult {
   const trimmed = raw.trim()
-  const fenced = /^\`\`\`(?:json)?\\s*([\\s\\S]*?)\\s*\`\`\`$/i.exec(trimmed)
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
   const candidate = fenced?.[1] ?? trimmed
   const parsed: unknown = JSON.parse(candidate)
   return requirementAnalysisResultSchema.parse(parsed)
