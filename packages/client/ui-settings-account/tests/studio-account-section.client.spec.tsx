@@ -23,7 +23,7 @@ afterEach(() => {
 describe('AI-Test-Studio account settings', () => {
   it('registers independently and displays the app identity', async () => {
     Object.defineProperty(window, 'dshStudioAccount', { configurable: true, value: bridge })
-    render(<StudioAccountSection t={t} close={() => {}} />)
+    render(<StudioAccountSection t={t} />)
     await screen.findByText(studioAccountEn.signedOut)
     fireEvent.click(screen.getByRole('button', { name: studioAccountEn.register }))
     fireEvent.change(screen.getByLabelText(studioAccountEn.email), { target: { value: user.email } })
@@ -37,7 +37,7 @@ describe('AI-Test-Studio account settings', () => {
   it('signs out only the app identity', async () => {
     bridge.currentUser.mockResolvedValue(user)
     Object.defineProperty(window, 'dshStudioAccount', { configurable: true, value: bridge })
-    render(<StudioAccountSection t={t} close={() => {}} />)
+    render(<StudioAccountSection t={t} />)
     await screen.findByText(user.email)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: studioAccountEn.signOut })) })
     await waitFor(() => expect(bridge.signOut).toHaveBeenCalledOnce())
