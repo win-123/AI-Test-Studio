@@ -30,6 +30,8 @@ interface SentenceContract {
  * so an absent section cannot be mistaken for forgotten documentation.
  */
 const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
+  'packages/client/ui-test-studio': 'The plugin renders Host-backed project and API workspaces; it registers no model-facing tools, prompt sections, or Session events.',
+  'packages/test-studio/api-import': 'The package parses caller-supplied HAR and OpenAPI documents into request assets; Host consumers own network execution, credentials, and model-visible output.',
   'packages/fs/fs-patch': 'The pure library only parses caller-supplied patch text and applies hunks to text; consumers own tools, execution, capture, and model output.',
   'packages/util/file-drag': 'The package resolves export names and declares native file operations; it does not construct model input.',
   'packages/core/scope': 'The package is a model-agnostic registration and lifecycle primitive; model-facing consumers own any context selection.',

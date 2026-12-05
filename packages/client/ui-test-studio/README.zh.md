@@ -1,0 +1,86 @@
+---
+description: "在测试工作台中管理本地测试项目、需求、版本化场景、API 环境、安全凭据和由 Host 执行的 API 工作流。"
+kind: "package-reference"
+---
+
+# AI Test Studio Client Plugin
+
+[English](README.md) | 中文
+
+## 概述
+
+使用测试工作台管理项目，将需求关联到版本化测试场景，配置 API 环境和安全凭据，并通过 Desktop Host 执行 API 工作流。项目资产和执行历史保存在 Session 历史之外。API 流量仍受 Host 管理的网络策略约束。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [Host 路由](#host-routes)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+工作台提供本地项目规划和 API 测试执行界面。测试资产与 Agent Session 历史分开保存，网络请求通过经过认证的 Host 路由发送。
+
+### 何时选择本包
+
+当你需要按项目管理需求、可审核的测试场景、HAR 或 OpenAPI 导入、环境变量、安全凭据、顺序 API 回放和有界执行历史时，选择此工作台。模型对话仍使用现有 Harness UI 和 Agent Runtime；此插件不会添加测试专用 Agent 或提示词。
+
+### 网络授权
+
+Host 从 `AI_TEST_STUDIO_ALLOWED_ORIGINS` 读取精确允许的 Origin。默认使用 HTTPS。只有明确授权的目标确实需要 HTTP 时，才设置 `AI_TEST_STUDIO_ALLOW_HTTP=true`。回放引擎仍会拒绝 loopback、私有、链路本地和特殊用途地址。
+
+## Host 路由
+
+- `GET /api/test-studio/projects` — 列出项目。
+- `POST /api/test-studio/projects` — 创建或更新项目。
+- `POST /api/test-studio/projects/delete` — 删除没有需求或场景的项目。
+- `GET /api/test-studio/assets?projectId=<id>` — 列出一个项目的需求和场景。
+- `POST /api/test-studio/requirements` — 创建或更新需求。
+- `POST /api/test-studio/requirements/delete` — 删除未关联场景的需求。
+- `POST /api/test-studio/scenarios` — 创建或更新版本化场景。
+- `POST /api/test-studio/scenarios/delete` — 删除场景。
+- `POST /api/test-studio/replay` 和 `POST /api/test-studio/workflow` — 执行 API 请求。
+- `GET /api/test-studio/state` 和 `GET /api/test-studio/history?id=<id>` — 读取工作区状态和脱敏后的执行历史。
+
+## 理解实现
+
+<details>
+<summary>实现细节——点击展开</summary>
+
+Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现项目、需求、场景和 API 工作区。项目资产使用 `ai_test_studio` 域存储，不写入 Session 事件。
+
+域版本 2 新增项目、需求和场景表。由于现有环境、密钥和执行记录 Schema 保持不变，因此仍兼容版本 1 数据。域会在打开时校验记录，并在更新内存状态前先提交每次写入。
+
+保存编辑后的场景会递增版本号，并将审核状态重置为草稿。需求被场景引用时不能删除。项目包含需求或场景时不能删除。
+
+</details>
+
+## 进一步探索
+
+- [API Import](../../test-studio/api-import/README.zh.md) — 将 HAR 和 OpenAPI 3 JSON 文档转换为请求资产。
+- [API Replay](../../test-studio/api-replay/README.md) — 在 Host 管理的网络策略下执行顺序 API 工作流。
+- [Test Studio Domain](../../test-studio/domain/README.md) — 共享项目、需求、场景和执行器类型。
+- [Storage Domain](../../storage/storage-domain/README.zh.md) — 持久化且经过 Schema 校验的记录。
+
+## 已知限制与后续工作
+
+- Markdown 和 TXT 需求文件会按二级标题与列表验收标准拆分；尚未支持 PDF/Word 解析，也未接入 AI 辅助分析。
+- 测试场景以草稿形式编辑；AI 用例生成、审核流程和资产版本历史尚未完成。
+- 尚未实现 Playwright 录制与回放、k6/JMeter 执行、Java/WAR 分析，以及测试专用 Agent/Skill 编排。
+- 报告和扩展导航仍是占位页面；没有经过验证的证据时，不提供覆盖率数据。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者的工作上下文——点击展开</summary>
+
+无。
+
+</details>

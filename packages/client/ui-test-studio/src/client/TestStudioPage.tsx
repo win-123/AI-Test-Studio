@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { importHar } from '@ai-test-studio/api-import'
+import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
+import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './TestStudioPage.module.css'
 
@@ -8,8 +9,8 @@ type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'perform
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
-  { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '下一阶段接入 PDF、Word、Markdown 和需求链接解析，并保留原文引用与人工确认。' },
-  { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '统一场景模型将关联需求、前置条件、步骤、数据、断言与执行资产。' },
+  { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '支持项目内需求记录、验收标准、来源引用和手工维护；文档导入与 AI 分析待接入。' },
+  { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 生成与执行脚本验证待接入。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
   { id: 'performance', label: '性能测试', title: '性能测试', description: '将业务场景转换为 k6 或 JMeter 脚本，配置负载模型并执行。', detail: '执行器将以插件方式接入 k6、JMeter，后续可扩展 Locust。' },
@@ -33,8 +34,27 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   const [apiStatus, setApiStatus] = useState('导入 HAR 或新建请求，开始构建 API 测试集')
   const [apiBusy, setApiBusy] = useState(false)
   const [apiResponse, setApiResponse] = useState('')
+  const [overview, setOverview] = useState<{ projectCount: number; requirementCount: number; scenarioCount: number; history: Array<{ id: string; status: string; startedAt: string; durationMs: number; message: string; total: number; passed: number }> }>({ projectCount: 0, requirementCount: 0, scenarioCount: 0, history: [] })
   const currentRequest = apiRequests[selectedRequest]
   const current = sections.find(section => section.id === active) ?? sections[0]!
+
+  useEffect(() => {
+    if (active !== 'overview') return
+    let alive = true
+    void fetch('/api/test-studio/state').then(async response => {
+      if (!response.ok) throw new Error('无法读取工作台概览')
+      return response.json()
+    }).then((state: { projects?: unknown[]; requirementCount?: number; scenarioCount?: number; history?: typeof overview.history }) => {
+      if (!alive) return
+      setOverview({
+        projectCount: state.projects?.length ?? 0,
+        requirementCount: state.requirementCount ?? 0,
+        scenarioCount: state.scenarioCount ?? 0,
+        history: state.history ?? [],
+      })
+    }).catch(() => { if (alive) setOverview(previous => ({ ...previous, history: [] })) })
+    return () => { alive = false }
+  }, [active])
 
   return (
     <main className={css.page}>
@@ -60,10 +80,10 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
       {active === 'overview' ? (
         <div className={css.content}>
           <section className={css.metrics} aria-label="项目指标">
-            <Metric label="测试项目" value="—" note="尚未创建项目" />
-            <Metric label="测试用例" value="—" note="等待需求导入" />
-            <Metric label="最近执行" value="—" note="暂无执行记录" />
-            <Metric label="需求覆盖率" value="—" note="需要真实执行与追踪数据" />
+            <Metric label="测试项目" value={String(overview.projectCount)} note="本地保存的项目" />
+            <Metric label="需求记录" value={String(overview.requirementCount)} note="已保存需求" />
+            <Metric label="测试场景" value={String(overview.scenarioCount)} note="已保存场景" />
+            <Metric label="需求覆盖率" value="—" note="需要真实执行与追踪证据" />
           </section>
 
           <section className={css.startSection}>
@@ -94,7 +114,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             </div>
             <div className={css.panelCard}>
               <div className={css.panelTitle}><h2>最近活动</h2><span>ACTIVITY</span></div>
-              <div className={css.emptyActivity}><span className={css.emptyIcon}>◷</span><strong>还没有活动记录</strong><p>导入需求或创建项目后，相关操作会显示在这里。</p></div>
+              {overview.history.length === 0 ? <div className={css.emptyActivity}><span className={css.emptyIcon}>◷</span><strong>还没有执行记录</strong><p>运行 API 工作流后，最近执行会显示在这里。</p></div> : <div className={css.capabilityList}>{overview.history.slice(0, 3).map(item => <div className={css.capability} key={item.id}><span className={css.capabilityDot} /><div><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms</small></div></div>)}</div>}
             </div>
           </section>
         </div>
@@ -110,7 +130,10 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             const file = input.files?.[0]
             if (!file) return
             try {
-              const parsed = importHar(JSON.parse(await file.text()), { redactSensitive: true })
+              const document: unknown = JSON.parse(await file.text())
+              const parsed = document && typeof document === 'object' && 'openapi' in document
+                ? importOpenApi(document, { redactSensitive: true })
+                : importHar(document, { redactSensitive: true })
               setApiRequests(parsed.requests)
               setSelectedRequest(0)
               setApiStatus(`导入完成：${parsed.summary.imported} 个请求，脱敏 ${parsed.summary.redactedValues} 项，跳过 ${parsed.summary.skipped} 项`)
@@ -144,6 +167,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             finally { setApiBusy(false) }
           }}
         />
+      ) : active === 'requirements' || active === 'cases' ? (
+        <PlanningWorkspace mode={active} />
       ) : (
         <div className={css.content}>
           <section className={css.moduleHero}>
@@ -295,7 +320,7 @@ function ApiWorkspace(props: {
     <section className={css.apiToolbar}>
       <div><span className={css.sectionKicker}>API WORKSPACE</span><h2>请求集合</h2><p>HAR 导入、请求编辑与 Host 侧安全回放</p></div>
       <div className={css.apiActions}>
-        <label className={css.secondaryButton}>导入 HAR<input type="file" accept=".har,application/json" onChange={props.onImport} /></label>
+        <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
         <button className={css.primaryButton} type="button" disabled={!request || props.busy} onClick={props.onRun}>{props.busy ? '执行中…' : '执行请求'}</button>
       </div>
@@ -359,5 +384,261 @@ function ApiWorkspace(props: {
       {historyDetail && <div className={css.editorField}><label>执行详情（脱敏后的事件、响应和断言）</label><pre>{historyDetail}</pre></div>}
     </section>
     <section className={css.hostPolicy}><div><strong>Host 网络授权</strong><p>执行目标由 Desktop Host 的 AI_TEST_STUDIO_ALLOWED_ORIGINS 配置控制，Renderer 无权自行扩大白名单。内网、loopback 和特殊用途 IP 仍默认拒绝。</p></div><span>Host-owned policy · default deny</span></section>
+  </div>
+}
+
+
+type PlanningMode = 'requirements' | 'cases'
+
+function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
+  const [projects, setProjects] = useState<Array<{ id: string; name: string; description?: string; createdAt: string; updatedAt: string }>>([])
+  const [projectId, setProjectId] = useState('')
+  const [requirements, setRequirements] = useState<Array<{ id: string; projectId: string; key: string; title: string; description: string; priority: string; status: string; acceptanceCriteria: string[] }>>([])
+  const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }> }>>([])
+  const [projectName, setProjectName] = useState('')
+  const [projectDescription, setProjectDescription] = useState('')
+  const [editingProjectId, setEditingProjectId] = useState('')
+  const [editingRequirementId, setEditingRequirementId] = useState('')
+  const [editingScenarioId, setEditingScenarioId] = useState('')
+  const [requirementKey, setRequirementKey] = useState('')
+  const [requirementTitle, setRequirementTitle] = useState('')
+  const [requirementDescription, setRequirementDescription] = useState('')
+  const [acceptanceCriteria, setAcceptanceCriteria] = useState('')
+  const [scenarioTitle, setScenarioTitle] = useState('')
+  const [scenarioDescription, setScenarioDescription] = useState('')
+  const [scenarioType, setScenarioType] = useState<'api' | 'ui' | 'performance' | 'mixed'>('api')
+  const [scenarioRequirementIds, setScenarioRequirementIds] = useState('')
+  const [stepsJson, setStepsJson] = useState('[\\n  { "id": "step-1", "kind": "http_request", "title": "执行请求" }\\n]')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [importing, setImporting] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      if (!response.ok) throw new Error(`读取项目失败：${response.status}`)
+      return response.json()
+    }).then((result: { projects?: typeof projects }) => {
+      if (!alive) return
+      const items = result.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (!projectId) { setRequirements([]); setScenarios([]); return }
+    let alive = true
+    void fetch(`/api/test-studio/assets?projectId=${encodeURIComponent(projectId)}`).then(async response => {
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取项目资产失败')
+      return result as { requirements?: typeof requirements; scenarios?: typeof scenarios }
+    }).then(result => {
+      if (!alive) return
+      setRequirements(result.requirements ?? [])
+      setScenarios(result.scenarios ?? [])
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  const createProject = async () => {
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/projects', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...(editingProjectId ? { id: editingProjectId } : {}), name: projectName, description: projectDescription }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '创建项目失败')
+      const project = result.project as typeof projects[number]
+      setProjects(previous => [...previous.filter(item => item.id !== project.id), project])
+      setProjectId(project.id); setProjectName(''); setProjectDescription(''); setEditingProjectId('')
+      setMessage('项目已保存到本地工作区')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+
+  const importDocument = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    if (!projectId) { setMessage('请先选择项目'); input.value = ''; return }
+    setImporting(true)
+    let imported = 0
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('需求文档不能超过 2 MiB')
+      const drafts = parseRequirementDocument(await file.text(), file.name)
+      if (drafts.length === 0) throw new Error('文档中没有可导入的需求章节')
+      for (const [index, draft] of drafts.entries()) {
+        const response = await fetch('/api/test-studio/requirements', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            projectId, key: `DOC-${Date.now()}-${index + 1}`, title: draft.title,
+            description: draft.description, priority: 'medium', status: 'identified',
+            acceptanceCriteria: draft.acceptanceCriteria,
+            sourceRefs: [{ sourceType: 'document', sourceId: file.name, locator: draft.locator, excerpt: draft.excerpt }],
+          }),
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error ?? `导入第 ${index + 1} 条需求失败`)
+        setRequirements(previous => [result.requirement, ...previous.filter(item => item.id !== result.requirement.id)])
+        imported += 1
+      }
+      setMessage(`已从 ${file.name} 导入 ${imported} 条需求。规则拆分结果需要人工审核；尚未进行 AI 分析。`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      setMessage(imported > 0 ? `已导入 ${imported} 条，后续失败：${reason}` : reason)
+    }
+    finally { setImporting(false); input.value = '' }
+  }
+
+  const createRequirement = async () => {
+    if (!projectId) return
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/requirements', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(editingRequirementId ? { id: editingRequirementId } : {}), projectId, key: requirementKey, title: requirementTitle, description: requirementDescription,
+          priority: 'high', status: 'identified',
+          acceptanceCriteria: acceptanceCriteria.split('\\n').map(value => value.trim()).filter(Boolean),
+          sourceRefs: [{ sourceType: 'manual' }],
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存需求失败')
+      setRequirements(previous => [result.requirement, ...previous.filter(item => item.id !== result.requirement.id)])
+      setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria(''); setEditingRequirementId('')
+      setMessage('需求已保存，可继续关联测试场景')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const createScenario = async () => {
+    if (!projectId) return
+    setBusy(true)
+    try {
+      const steps = JSON.parse(stepsJson) as unknown
+      if (!Array.isArray(steps)) throw new Error('测试步骤必须是 JSON 数组')
+      const response = await fetch('/api/test-studio/scenarios', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(editingScenarioId ? { id: editingScenarioId } : {}), projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
+          requirementIds: scenarioRequirementIds.split(',').map(value => value.trim()).filter(Boolean),
+          tags: [], preconditions: [], steps, inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
+          reviewStatus: 'draft', sourceRefs: [{ sourceType: 'manual' }],
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
+      setScenarios(previous => [result.scenario, ...previous.filter(item => item.id !== result.scenario.id)])
+      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setEditingScenarioId('')
+      setMessage('测试场景已保存为草稿；尚未生成或执行自动化脚本')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+
+  const editProject = () => {
+    const project = projects.find(item => item.id === projectId)
+    if (!project) return
+    setEditingProjectId(project.id); setProjectName(project.name); setProjectDescription(project.description ?? '')
+    setMessage('正在编辑项目；保存后会保留原有需求和用例')
+  }
+  const deleteProject = async () => {
+    if (!projectId) return
+    try {
+      const response = await fetch('/api/test-studio/projects/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: projectId }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除项目失败')
+      const remaining = projects.filter(item => item.id !== projectId)
+      setProjects(remaining); setProjectId(remaining[0]?.id ?? '')
+      setMessage('项目已删除')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+  const editRequirement = (item: typeof requirements[number]) => {
+    setEditingRequirementId(item.id); setRequirementKey(item.key); setRequirementTitle(item.title)
+    setRequirementDescription(item.description); setAcceptanceCriteria(item.acceptanceCriteria.join('\\n'))
+    setMessage(`正在编辑需求 ${item.key}`)
+  }
+  const editScenario = (item: typeof scenarios[number]) => {
+    setEditingScenarioId(item.id); setScenarioTitle(item.title); setScenarioDescription(item.description)
+    setScenarioType(item.scenarioType as typeof scenarioType); setScenarioRequirementIds(item.requirementIds.join(', '))
+    setStepsJson(JSON.stringify(item.steps, null, 2)); setMessage(`正在编辑测试场景 ${item.title}`)
+  }
+
+  const deleteRequirement = async (id: string) => {
+    try {
+      const response = await fetch('/api/test-studio/requirements/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除需求失败')
+      setRequirements(previous => previous.filter(item => item.id !== id))
+      setMessage('需求已删除')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const deleteScenario = async (id: string) => {
+    try {
+      const response = await fetch('/api/test-studio/scenarios/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除测试场景失败')
+      setScenarios(previous => previous.filter(item => item.id !== id))
+      setMessage('测试场景已删除')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>测试项目</h2><span>{projects.length} PROJECTS</span></div>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>当前项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+        <div className={css.editorField}><label>新建项目名称</label><input value={projectName} onChange={event => setProjectName(event.target.value)} placeholder="例如：集中支付系统" /></div>
+        <div className={css.editorField}><label>项目描述</label><input value={projectDescription} onChange={event => setProjectDescription(event.target.value)} placeholder="项目范围或被测系统说明" /></div>
+        <div className={css.apiActions}>
+          <button className={css.primaryButton} type="button" disabled={busy || !projectName.trim()} onClick={() => void createProject()}>{busy ? '保存中…' : editingProjectId ? '保存项目修改' : '创建项目'}</button>
+          <button className={css.secondaryButton} type="button" disabled={!projectId} onClick={editProject}>编辑当前项目</button>
+          <button className={css.secondaryButton} type="button" disabled={!projectId} onClick={() => void deleteProject()}>删除当前项目</button>
+          {editingProjectId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingProjectId(''); setProjectName(''); setProjectDescription('') }}>取消编辑</button>}
+        </div>
+      </div>
+    </section>
+    {!projectId ? <section className={css.panelCard}><div className={css.apiEmpty}>请先创建一个测试项目，再添加需求和用例。</div></section> : mode === 'requirements' ? <>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>新增需求</h2><span>REQUIREMENT INTAKE</span></div>
+        <div className={css.apiActions}><label className={css.secondaryButton}>导入 Markdown / TXT<input type="file" accept=".md,.txt,text/markdown,text/plain" disabled={importing || busy} onChange={event => void importDocument(event)} /></label><span>{importing ? '正在拆分文档…' : '按二级标题拆分，提取列表验收标准'}</span></div>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>需求编号</label><input value={requirementKey} onChange={event => setRequirementKey(event.target.value)} placeholder="例如：PAY-001" /></div>
+          <div className={css.editorField}><label>需求标题</label><input value={requirementTitle} onChange={event => setRequirementTitle(event.target.value)} placeholder="简明描述业务需求" /></div>
+          <div className={css.editorField}><label>需求描述</label><textarea rows={4} value={requirementDescription} onChange={event => setRequirementDescription(event.target.value)} /></div>
+          <div className={css.editorField}><label>验收标准（每行一条）</label><textarea rows={4} value={acceptanceCriteria} onChange={event => setAcceptanceCriteria(event.target.value)} /></div>
+          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !requirementKey.trim() || !requirementTitle.trim()} onClick={() => void createRequirement()}>{busy ? '保存中…' : editingRequirementId ? '保存需求修改' : '保存需求'}</button>
+            {editingRequirementId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingRequirementId(''); setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria('') }}>取消编辑</button>}</div>
+        </div>
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>需求清单</h2><span>{requirements.length} REQUIREMENTS</span></div>
+        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => editRequirement(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button></article>)}</div>}
+      </section>
+    </> : <>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>新增测试场景</h2><span>TEST SCENARIO</span></div>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>场景标题</label><input value={scenarioTitle} onChange={event => setScenarioTitle(event.target.value)} placeholder="例如：成功创建支付单" /></div>
+          <div className={css.editorField}><label>场景类型</label><select value={scenarioType} onChange={event => setScenarioType(event.target.value as typeof scenarioType)}><option value="api">API</option><option value="ui">UI</option><option value="performance">性能</option><option value="mixed">混合</option></select></div>
+          <div className={css.editorField}><label>场景描述</label><textarea rows={3} value={scenarioDescription} onChange={event => setScenarioDescription(event.target.value)} /></div>
+          <div className={css.editorField}><label>关联需求 ID（多个用逗号分隔）</label><input value={scenarioRequirementIds} onChange={event => setScenarioRequirementIds(event.target.value)} placeholder={requirements.map(item => item.id).slice(0, 2).join(', ')} /></div>
+          <div className={css.editorField}><label>测试步骤 JSON</label><textarea rows={7} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !scenarioTitle.trim()} onClick={() => void createScenario()}>{busy ? '保存中…' : editingScenarioId ? '保存场景修改' : '保存为草稿'}</button>
+            {editingScenarioId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingScenarioId(''); setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds('') }}>取消编辑</button>}</div>
+        </div>
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+      </section>
+    </>}
+    {message && <p className={css.apiStatus}>{message}</p>}
   </div>
 }

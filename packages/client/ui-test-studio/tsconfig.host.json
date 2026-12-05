@@ -17,6 +17,9 @@
       "path": "../../../packages/test-studio/api-replay"
     },
     {
+      "path": "../../../packages/test-studio/domain"
+    },
+    {
       "path": "../../../packages/client/connection"
     },
     {

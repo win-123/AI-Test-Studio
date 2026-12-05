@@ -5,11 +5,13 @@ import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-credentials'
+import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
 import type { ExecutionEvent, ExecutionInput, TestScenario } from '@ai-test-studio/domain'
 import { apiTestStudioDomain } from './domain-store.js'
-import type { StoredEnvironment, StoredRun, StoredSecret } from './domain-store.js'
+import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
+import type { StoredEnvironment, StoredProject, StoredRequirement, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
 
 export const name = 'ai-test-studio'
 export const inject = ['connection', 'credentials', 'storageDomain']
@@ -91,12 +93,162 @@ function jsonError(message: string, status = 400): Response { return Response.js
 
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open(apiTestStudioDomain)
+  const projects = domain.table('projects')
+  const requirements = domain.table('requirements')
+  const scenarios = domain.table('scenarios')
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const register = (path: string, methods: readonly ConnectionFetchMethod[], fetch: (request: Request) => Promise<Response>) =>
     ctx.connection.fetch.register({ path, methods, requestBody: 'buffered', fetch })
+
+
+  ctx.effect(() => register('/api/test-studio/projects', ['GET'], async () => {
+    const items = [...projects.entries()].map(([, project]) => project)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    return Response.json({ projects: items }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: project listing')
+
+  ctx.effect(() => register('/api/test-studio/projects', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 160
+        || (value.description !== undefined && typeof value.description !== 'string')) return jsonError('Project name and description are invalid.')
+      const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `p-${randomUUID()}`
+      const current = projects.get(id)
+      const now = new Date().toISOString()
+      const candidate: StoredProject = {
+        id, name: value.name.trim(), ...(typeof value.description === 'string' && value.description.trim() ? { description: value.description.trim() } : {}),
+        ...(current?.workspacePath ? { workspacePath: current.workspacePath } : {}),
+        ...(current?.defaultEnvironmentRef ? { defaultEnvironmentRef: current.defaultEnvironmentRef } : {}),
+        createdAt: current?.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = projectRecordSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('Project record failed validation.')
+      await projects.put(id, parsed.data)
+      return Response.json({ project: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save project.') }
+  }), 'ai-test-studio: project management')
+
+  ctx.effect(() => register('/api/test-studio/projects/delete', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Project id is required.')
+      if (!projects.get(value.id)) return jsonError('Project was not found.', 404)
+      const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
+      const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
+      if (hasRequirements || hasScenarios) return jsonError('Delete or reassign this project’s requirements and scenarios before deleting the project.', 409)
+      await projects.delete(value.id)
+      return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
+  }), 'ai-test-studio: project deletion')
+
+  ctx.effect(() => register('/api/test-studio/assets', ['GET'], async request => {
+    try {
+      const projectId = new URL(request.url).searchParams.get('projectId')
+      if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+      const projectRequirements = [...requirements.entries()].map(([, item]) => item).filter(item => item.projectId === projectId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      const projectScenarios = [...scenarios.entries()].map(([, item]) => item).filter(item => item.projectId === projectId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      return Response.json({ requirements: projectRequirements, scenarios: projectScenarios }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read project assets.', 500) }
+  }), 'ai-test-studio: project assets')
+
+  ctx.effect(() => register('/api/test-studio/requirements', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.key !== 'string' || !value.key.trim()
+        || typeof value.title !== 'string' || !value.title.trim()) return jsonError('Requirement project, key, and title are required.')
+      if (!projects.get(value.projectId)) return jsonError('Project was not found.', 404)
+      const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `r-${randomUUID()}`
+      const current = requirements.get(id)
+      if (current && current.projectId !== value.projectId) return jsonError('A requirement cannot be moved between projects.', 409)
+      const normalizedKey = value.key.trim()
+      const duplicate = [...requirements.entries()].some(([otherId, item]) => otherId !== id && item.projectId === value.projectId && item.key.toLowerCase() === normalizedKey.toLowerCase())
+      if (duplicate) return jsonError('Requirement key already exists in this project.', 409)
+      const now = new Date().toISOString()
+      const candidate: unknown = {
+        id, projectId: value.projectId, key: value.key.trim(), title: value.title.trim(),
+        description: typeof value.description === 'string' ? value.description : '',
+        priority: value.priority === 'low' || value.priority === 'medium' || value.priority === 'critical' ? value.priority : 'high',
+        status: value.status === 'analysed' || value.status === 'covered' || value.status === 'deferred' ? value.status : 'identified',
+        acceptanceCriteria: Array.isArray(value.acceptanceCriteria) ? value.acceptanceCriteria : [],
+        sourceRefs: Array.isArray(value.sourceRefs) ? value.sourceRefs : [],
+        createdAt: current?.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = requirementRecordSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('Requirement record failed validation.')
+      const validation = validateRequirement(parsed.data)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
+      await requirements.put(id, parsed.data)
+      return Response.json({ requirement: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save requirement.') }
+  }), 'ai-test-studio: requirement management')
+
+  ctx.effect(() => register('/api/test-studio/requirements/delete', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Requirement id is required.')
+      if (!requirements.get(value.id)) return jsonError('Requirement was not found.', 404)
+      if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(value.id))) return jsonError('Requirement is linked to one or more scenarios.', 409)
+      await requirements.delete(value.id)
+      return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete requirement.') }
+  }), 'ai-test-studio: requirement deletion')
+
+  ctx.effect(() => register('/api/test-studio/scenarios', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.title !== 'string' || !value.title.trim()) return jsonError('Scenario project and title are required.')
+      if (!projects.get(value.projectId)) return jsonError('Project was not found.', 404)
+      const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `c-${randomUUID()}`
+      const current = scenarios.get(id)
+      if (current && current.projectId !== value.projectId) return jsonError('A scenario cannot be moved between projects.', 409)
+      const requirementIds = Array.isArray(value.requirementIds) ? value.requirementIds.filter((item): item is string => typeof item === 'string') : []
+      if (Array.isArray(value.requirementIds) && requirementIds.length !== value.requirementIds.length) return jsonError('Scenario requirementIds must contain only strings.')
+      for (const requirementId of requirementIds) {
+        const requirement = requirements.get(requirementId)
+        if (!requirement || requirement.projectId !== value.projectId) return jsonError(`Requirement is not part of this project: ${requirementId}`, 422)
+      }
+      const now = new Date().toISOString()
+      const candidate: unknown = {
+        id, projectId: value.projectId, requirementIds, title: value.title.trim(),
+        description: typeof value.description === 'string' ? value.description : '',
+        scenarioType: value.scenarioType === 'ui' || value.scenarioType === 'performance' || value.scenarioType === 'mixed' ? value.scenarioType : 'api',
+        tags: Array.isArray(value.tags) ? value.tags : [],
+        preconditions: Array.isArray(value.preconditions) ? value.preconditions : [],
+        steps: Array.isArray(value.steps) ? value.steps : [],
+        inputs: isRecord(value.inputs) ? value.inputs : {},
+        assertions: Array.isArray(value.assertions) ? value.assertions : [],
+        testDataRefs: Array.isArray(value.testDataRefs) ? value.testDataRefs : [],
+        ...(typeof value.environmentRef === 'string' ? { environmentRef: value.environmentRef } : {}),
+        ...(typeof value.executorRef === 'string' ? { executorRef: value.executorRef } : {}),
+        assetRefs: Array.isArray(value.assetRefs) ? value.assetRefs : [],
+        version: current ? current.version + 1 : 1,
+        reviewStatus: 'draft',
+        sourceRefs: Array.isArray(value.sourceRefs) ? value.sourceRefs : [],
+        createdAt: current?.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = scenarioRecordSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('Scenario record failed validation.')
+      const validation = validateScenario(parsed.data)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
+      await scenarios.put(id, parsed.data)
+      return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
+  }), 'ai-test-studio: scenario management')
+
+  ctx.effect(() => register('/api/test-studio/scenarios/delete', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Scenario id is required.')
+      if (!scenarios.get(value.id)) return jsonError('Scenario was not found.', 404)
+      await scenarios.delete(value.id)
+      return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete scenario.') }
+  }), 'ai-test-studio: scenario deletion')
 
   ctx.effect(() => register('/api/test-studio/replay', ['POST'], async request => {
     try {
@@ -131,7 +283,14 @@ export async function apply(ctx: Context): Promise<void> {
         const { events: _events, ...summary } = run
         return summary
       }).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 50)
-      return Response.json({ environments: [...environments.entries()].map(([, value]) => value), secrets: [...secrets.entries()].map(([, value]) => value), history }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({
+        projects: [...projects.entries()].map(([, value]) => value),
+        requirementCount: requirements.size,
+        scenarioCount: scenarios.size,
+        environments: [...environments.entries()].map(([, value]) => value),
+        secrets: [...secrets.entries()].map(([, value]) => value),
+        history,
+      }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read AI Test Studio workspace state.', 500) }
   }), 'ai-test-studio: workspace state')
 

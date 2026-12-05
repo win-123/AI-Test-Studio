@@ -21246,6 +21246,9 @@ importers:
       '@ai-test-studio/api-replay':
         specifier: workspace:*
         version: link:../../test-studio/api-replay
+      '@ai-test-studio/domain':
+        specifier: workspace:*
+        version: link:../../test-studio/domain
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:*
         version: link:../../../packages/credentials/credentials
