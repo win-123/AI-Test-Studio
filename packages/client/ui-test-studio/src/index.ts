@@ -430,7 +430,8 @@ export async function apply(ctx: Context): Promise<void> {
             })),
             preconditions: latestAnalysis.result.preconditions.map(redactText),
             acceptanceCriteria: latestAnalysis.result.acceptanceCriteria.map(item => ({
-              ...item, criterion: redactText(item.criterion), ...(item.evidence ? { evidence: redactText(item.evidence) } : {}),
+              criterion: redactText(item.criterion), certainty: item.certainty,
+              ...(typeof item.evidence === 'string' ? { evidence: redactText(item.evidence) } : {}),
             })),
           }) }],
           source: { kind: 'user' },
