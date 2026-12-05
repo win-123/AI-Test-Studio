@@ -549,7 +549,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
         setRequirements(previous => [result.requirement, ...previous.filter(item => item.id !== result.requirement.id)])
         imported += 1
       }
-      setMessage(`已从 ${file.name} 导入 ${imported} 条需求。规则拆分结果需要人工审核；尚未进行 AI 分析。`)
+      setMessage(`已从 ${file.name} 导入 ${imported} 条需求。请先审核拆分结果，再选择 Harness 模型并执行 AI 分析。`)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       setMessage(imported > 0 ? `已导入 ${imported} 条，后续失败：${reason}` : reason)
