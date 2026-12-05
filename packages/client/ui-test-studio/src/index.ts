@@ -240,9 +240,15 @@ export async function apply(ctx: Context): Promise<void> {
         requirement.key + ' — ' + requirement.title,
         requirement.description,
         ...requirement.acceptanceCriteria,
-      ].filter(Boolean).join('\\n')
+      ].filter(Boolean).join('\n')
       if (sourceText.length > 20_000) return jsonError('Requirement source exceeds the 20,000 character analysis limit.', 413)
       if (sourceText.trim().length < 8) return jsonError('Add a meaningful requirement description or acceptance criteria before analysis.')
+      const safeRequirement = {
+        key: redactText(requirement.key), title: redactText(requirement.title),
+        description: redactText(requirement.description),
+        acceptanceCriteria: requirement.acceptanceCriteria.map(redactText),
+      }
+      const safeSourceText = [safeRequirement.key + ' — ' + safeRequirement.title, safeRequirement.description, ...safeRequirement.acceptanceCriteria].filter(Boolean).join('\n')
       const controller = new AbortController()
       const abort = () => {
         controller.abort(request.signal.reason)
@@ -259,8 +265,8 @@ export async function apply(ctx: Context): Promise<void> {
         })
         handle.agent.followup(createUserMessage({
           content: [{ type: 'text', text: buildRequirementAnalysisPrompt({
-            key: requirement.key, title: requirement.title, description: requirement.description,
-            acceptanceCriteria: requirement.acceptanceCriteria,
+            key: safeRequirement.key, title: safeRequirement.title, description: safeRequirement.description,
+            acceptanceCriteria: safeRequirement.acceptanceCriteria,
           }) }],
           source: { kind: 'user' },
         }))
@@ -274,7 +280,7 @@ export async function apply(ctx: Context): Promise<void> {
           .join('\\n')
         if (!assistantText.trim()) return jsonError('The selected model returned no analysis text.', 502)
         const result = parseRequirementAnalysisOutput(assistantText)
-        const evidenceIssues = validateAnalysisEvidence(result, sourceText)
+        const evidenceIssues = validateAnalysisEvidence(result, safeSourceText)
         if (evidenceIssues.length) return Response.json({ error: 'Analysis evidence validation failed.', issues: evidenceIssues }, { status: 422, headers: { 'cache-control': 'no-store' } })
         const version = [...requirementAnalyses.entries()].map(([, item]) => item)
           .filter(item => item.requirementId === requirement.id)
@@ -283,7 +289,7 @@ export async function apply(ctx: Context): Promise<void> {
         const record = requirementAnalysisRecordSchema.parse({
           id: 'ra-' + randomUUID(), projectId: requirement.projectId, requirementId: requirement.id,
           version, status: 'completed', model: { provider: selection.provider, name: selection.model },
-          inputHash: createHash('sha256').update(sourceText).digest('hex'), result, createdAt: now, updatedAt: now,
+          inputHash: createHash('sha256').update(safeSourceText).digest('hex'), result, createdAt: now, updatedAt: now,
         })
         await requirementAnalyses.put(record.id, record)
         if (requirement.status === 'identified') await requirements.put(requirement.id, { ...requirement, status: 'analysed', updatedAt: now })
