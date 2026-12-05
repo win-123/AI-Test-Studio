@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
+import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './TestStudioPage.module.css'
 
@@ -410,6 +411,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [stepsJson, setStepsJson] = useState('[\\n  { "id": "step-1", "kind": "http_request", "title": "执行请求" }\\n]')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [importing, setImporting] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -455,6 +457,40 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       setMessage('项目已保存到本地工作区')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
+  }
+
+
+  const importDocument = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    if (!projectId) { setMessage('请先选择项目'); input.value = ''; return }
+    setImporting(true)
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('需求文档不能超过 2 MiB')
+      const drafts = parseRequirementDocument(await file.text(), file.name)
+      if (drafts.length === 0) throw new Error('文档中没有可导入的需求章节')
+      let imported = 0
+      const saved: typeof requirements = []
+      for (const [index, draft] of drafts.entries()) {
+        const response = await fetch('/api/test-studio/requirements', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            projectId, key: `DOC-${Date.now()}-${index + 1}`, title: draft.title,
+            description: draft.description, priority: 'medium', status: 'identified',
+            acceptanceCriteria: draft.acceptanceCriteria,
+            sourceRefs: [{ sourceType: 'document', sourceId: file.name, locator: draft.locator, excerpt: draft.excerpt }],
+          }),
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error ?? `导入第 ${index + 1} 条需求失败`)
+        saved.push(result.requirement)
+        imported += 1
+      }
+      setRequirements(previous => [...saved, ...previous])
+      setMessage(`已从 ${file.name} 导入 ${imported} 条需求。规则拆分结果需要人工审核；尚未进行 AI 分析。`)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setImporting(false); input.value = '' }
   }
 
   const createRequirement = async () => {
@@ -570,6 +606,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     {!projectId ? <section className={css.panelCard}><div className={css.apiEmpty}>请先创建一个测试项目，再添加需求和用例。</div></section> : mode === 'requirements' ? <>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>新增需求</h2><span>REQUIREMENT INTAKE</span></div>
+        <div className={css.apiActions}><label className={css.secondaryButton}>导入 Markdown / TXT<input type="file" accept=".md,.txt,text/markdown,text/plain" disabled={importing || busy} onChange={event => void importDocument(event)} /></label><span>{importing ? '正在拆分文档…' : '按二级标题拆分，提取列表验收标准'}</span></div>
         <div className={css.editorGrid}>
           <div className={css.editorField}><label>需求编号</label><input value={requirementKey} onChange={event => setRequirementKey(event.target.value)} placeholder="例如：PAY-001" /></div>
           <div className={css.editorField}><label>需求标题</label><input value={requirementTitle} onChange={event => setRequirementTitle(event.target.value)} placeholder="简明描述业务需求" /></div>
