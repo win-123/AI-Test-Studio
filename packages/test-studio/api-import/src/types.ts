@@ -26,7 +26,7 @@ export interface ApiRequestCase {
   query: ApiQueryParameter[];
   body?: ApiRequestBody;
   expectedResponse?: { status: number; mimeType?: string };
-  source: { format: 'har'; entryIndex: number; startedDateTime?: string };
+  source: { format: 'har'; entryIndex: number; startedDateTime?: string } | { format: 'openapi'; path: string; method: string; operationId?: string };
   reviewRequired: boolean;
   warnings: string[];
 }
