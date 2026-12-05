@@ -42,7 +42,11 @@ function redactText(body: string): string {
     }
     return JSON.stringify(visit(parsed), null, 2)
   } catch {
-    return body.replace(/((?:access_token|refresh_token|api_key|client_secret|password|passwd|secret|token)\s*[=:]\s*)[^&\s,;]+/ig, '$1[REDACTED]')
+    return body
+      .replace(/((?:proxy-)?authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\r\n,;]+/ig, '$1[REDACTED]')
+      .replace(/((?:set-cookie|cookie)\s*[:=]\s*)[^\r\n]+/ig, '$1[REDACTED]')
+      .replace(/\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/-]+=*/ig, '[REDACTED]')
+      .replace(/((?:access_token|refresh_token|api[_-]?key|client[_-]?secret|password|passwd|secret|token)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;]+)/ig, '$1[REDACTED]')
   }
 }
 function redactEvent(event: ExecutionEvent): JsonRecord {
