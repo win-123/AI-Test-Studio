@@ -472,7 +472,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存需求失败')
-      setRequirements(previous => [result.requirement, ...previous])
+      setRequirements(previous => [result.requirement, ...previous.filter(item => item.id !== result.requirement.id)])
       setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria(''); setEditingRequirementId('')
       setMessage('需求已保存，可继续关联测试场景')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
@@ -496,7 +496,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
-      setScenarios(previous => [result.scenario, ...previous])
+      setScenarios(previous => [result.scenario, ...previous.filter(item => item.id !== result.scenario.id)])
       setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setEditingScenarioId('')
       setMessage('测试场景已保存为草稿；尚未生成或执行自动化脚本')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
