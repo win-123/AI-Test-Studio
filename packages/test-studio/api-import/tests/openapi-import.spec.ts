@@ -31,7 +31,7 @@ describe('importOpenApi', () => {
       source: { format: 'openapi', path: '/users/{userId}', method: 'get', operationId: 'getUser' },
       expectedResponse: { status: 200, mimeType: 'application/json' },
     })
-    expect(result.requests[1].body?.text).toContain('"name": "Ada"')
+    expect(result.requests[1]!.body?.text).toContain('"name": "Ada"')
   })
 
   it('redacts sensitive examples and flags authentication for secure setup', () => {
@@ -49,9 +49,9 @@ describe('importOpenApi', () => {
     })
 
     expect(result.summary.redactedValues).toBe(1)
-    expect(result.requests[0].body?.text).not.toContain('secret-value')
-    expect(result.requests[0].warnings).toContain('Authentication is required by the OpenAPI security declaration; configure credentials in the secure vault.')
-    expect(result.requests[0].reviewRequired).toBe(true)
+    expect(result.requests[0]!.body?.text).not.toContain('secret-value')
+    expect(result.requests[0]!.warnings).toContain('Authentication is required by the OpenAPI security declaration; configure credentials in the secure vault.')
+    expect(result.requests[0]!.reviewRequired).toBe(true)
   })
 
   it('does not place sensitive path examples or server variables into imported URLs', () => {
@@ -66,10 +66,10 @@ describe('importOpenApi', () => {
       },
     })
 
-    expect(result.requests[0].url).not.toContain('private-token')
-    expect(result.requests[0].url).not.toContain('path-secret')
-    expect(result.requests[0].reviewRequired).toBe(true)
-    expect(result.requests[0].warnings.length).toBeGreaterThan(0)
+    expect(result.requests[0]!.url).not.toContain('private-token')
+    expect(result.requests[0]!.url).not.toContain('path-secret')
+    expect(result.requests[0]!.reviewRequired).toBe(true)
+    expect(result.requests[0]!.warnings.length).toBeGreaterThan(0)
   })
 
   it('rejects unsupported documents with a structured issue', () => {
@@ -85,6 +85,6 @@ describe('importOpenApi', () => {
       paths: { '/items': { post: { requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Item' } } } }, responses: {} } } },
       components: { schemas: { Item: { type: 'object', properties: { id: { type: 'integer', example: 7 } } } } },
     })
-    expect(result.requests[0].body?.text).toContain('"id": 7')
+    expect(result.requests[0]!.body?.text).toContain('"id": 7')
   })
 })
