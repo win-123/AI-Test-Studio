@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { importOpenApi } from '../src/openapi-import.js'
+import { importOpenApi } from '../src/index.js'
 
 describe('importOpenApi', () => {
   it('imports paths, parameters, JSON examples and response expectations', () => {
@@ -70,6 +70,24 @@ describe('importOpenApi', () => {
     expect(result.requests[0]!.url).not.toContain('path-secret')
     expect(result.requests[0]!.reviewRequired).toBe(true)
     expect(result.requests[0]!.warnings.length).toBeGreaterThan(0)
+  })
+
+  it('leaves complex parameter serialization for manual review', () => {
+    const result = importOpenApi({
+      openapi: '3.0.0',
+      servers: [{ url: 'https://api.example.test' }],
+      paths: {
+        '/search': {
+          get: {
+            parameters: [{ name: 'filters', in: 'query', schema: { type: 'array', items: { type: 'string' } } }],
+            responses: { '200': { description: 'OK' } },
+          },
+        },
+      },
+    })
+    expect(result.requests[0]!.url).toBe('https://api.example.test/search')
+    expect(result.requests[0]!.warnings.some(item => item.includes('complex serialization'))).toBe(true)
+    expect(result.requests[0]!.reviewRequired).toBe(true)
   })
 
   it('rejects unsupported documents with a structured issue', () => {
