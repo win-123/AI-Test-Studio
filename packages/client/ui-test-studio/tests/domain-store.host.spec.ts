@@ -29,7 +29,7 @@ describe('AI Test Studio durable records', () => {
     expect(requirementRecordSchema.safeParse({ ...requirement, acceptanceCriteria: Array.from({ length: 101 }, () => 'criterion') }).success).toBe(false)
   })
 
-  it('accepts structured scenarios and rejects duplicate step identifiers at the record boundary', () => {
+  it('accepts structured scenario records and validates JSON payloads', () => {
     const now = new Date(0).toISOString()
     const scenario = {
       id: 'case-1', projectId: 'project-1', requirementIds: ['req-1'], title: 'Create payment',
