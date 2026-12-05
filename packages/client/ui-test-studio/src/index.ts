@@ -206,7 +206,8 @@ export async function apply(ctx: Context): Promise<void> {
       const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `c-${randomUUID()}`
       const current = scenarios.get(id)
       if (current && current.projectId !== value.projectId) return jsonError('A scenario cannot be moved between projects.', 409)
-      const requirementIds = Array.isArray(value.requirementIds) ? value.requirementIds : []
+      const requirementIds = Array.isArray(value.requirementIds) ? value.requirementIds.filter((item): item is string => typeof item === 'string') : []
+      if (Array.isArray(value.requirementIds) && requirementIds.length !== value.requirementIds.length) return jsonError('Scenario requirementIds must contain only strings.')
       for (const requirementId of requirementIds) {
         const requirement = requirements.get(requirementId)
         if (!requirement || requirement.projectId !== value.projectId) return jsonError(`Requirement is not part of this project: ${requirementId}`, 422)
