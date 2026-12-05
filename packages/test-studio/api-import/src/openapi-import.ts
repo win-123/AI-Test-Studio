@@ -21,8 +21,9 @@ function resolve(root: unknown, value: unknown): RecordValue | undefined {
   if (typeof object.$ref !== 'string') return object
   const target = record(pointer(root, object.$ref))
   if (!target) return undefined
-  const { $ref: _ref, ...overrides } = object
-  return { ...target, ...overrides }
+  const merged = { ...target, ...object }
+  delete merged.$ref
+  return merged
 }
 
 function sample(schemaValue: unknown, root: unknown, depth = 0): unknown {
@@ -106,7 +107,7 @@ function operationParameters(root: unknown, pathItem: RecordValue, operation: Re
 }
 
 export interface OpenApiImportOptions { redactSensitive?: boolean }
-export interface OpenApiImportResult extends HarImportResult {}
+export type OpenApiImportResult = HarImportResult
 
 /** Convert an OpenAPI 3.x JSON document into reviewable API request assets. */
 export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}): OpenApiImportResult {
