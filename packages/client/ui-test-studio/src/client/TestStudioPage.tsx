@@ -8,8 +8,8 @@ type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'perform
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
-  { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '下一阶段接入 PDF、Word、Markdown 和需求链接解析，并保留原文引用与人工确认。' },
-  { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '统一场景模型将关联需求、前置条件、步骤、数据、断言与执行资产。' },
+  { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '支持项目内需求记录、验收标准、来源引用和手工维护；文档导入与 AI 分析待接入。' },
+  { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 生成与执行脚本验证待接入。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
   { id: 'performance', label: '性能测试', title: '性能测试', description: '将业务场景转换为 k6 或 JMeter 脚本，配置负载模型并执行。', detail: '执行器将以插件方式接入 k6、JMeter，后续可扩展 Locust。' },
@@ -33,8 +33,27 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   const [apiStatus, setApiStatus] = useState('导入 HAR 或新建请求，开始构建 API 测试集')
   const [apiBusy, setApiBusy] = useState(false)
   const [apiResponse, setApiResponse] = useState('')
+  const [overview, setOverview] = useState<{ projectCount: number; requirementCount: number; scenarioCount: number; history: Array<{ id: string; status: string; startedAt: string; durationMs: number; message: string; total: number; passed: number }> }>({ projectCount: 0, requirementCount: 0, scenarioCount: 0, history: [] })
   const currentRequest = apiRequests[selectedRequest]
   const current = sections.find(section => section.id === active) ?? sections[0]!
+
+  useEffect(() => {
+    if (active !== 'overview') return
+    let alive = true
+    void fetch('/api/test-studio/state').then(async response => {
+      if (!response.ok) throw new Error('无法读取工作台概览')
+      return response.json()
+    }).then((state: { projects?: unknown[]; requirementCount?: number; scenarioCount?: number; history?: typeof overview.history }) => {
+      if (!alive) return
+      setOverview({
+        projectCount: state.projects?.length ?? 0,
+        requirementCount: state.requirementCount ?? 0,
+        scenarioCount: state.scenarioCount ?? 0,
+        history: state.history ?? [],
+      })
+    }).catch(() => { if (alive) setOverview(previous => ({ ...previous, history: [] })) })
+    return () => { alive = false }
+  }, [active])
 
   return (
     <main className={css.page}>
@@ -60,10 +79,10 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
       {active === 'overview' ? (
         <div className={css.content}>
           <section className={css.metrics} aria-label="项目指标">
-            <Metric label="测试项目" value="—" note="尚未创建项目" />
-            <Metric label="测试用例" value="—" note="等待需求导入" />
-            <Metric label="最近执行" value="—" note="暂无执行记录" />
-            <Metric label="需求覆盖率" value="—" note="需要真实执行与追踪数据" />
+            <Metric label="测试项目" value={String(overview.projectCount)} note="本地保存的项目" />
+            <Metric label="需求记录" value={String(overview.requirementCount)} note="已保存需求" />
+            <Metric label="测试场景" value={String(overview.scenarioCount)} note="已保存场景" />
+            <Metric label="需求覆盖率" value="—" note="需要真实执行与追踪证据" />
           </section>
 
           <section className={css.startSection}>
@@ -94,7 +113,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             </div>
             <div className={css.panelCard}>
               <div className={css.panelTitle}><h2>最近活动</h2><span>ACTIVITY</span></div>
-              <div className={css.emptyActivity}><span className={css.emptyIcon}>◷</span><strong>还没有活动记录</strong><p>导入需求或创建项目后，相关操作会显示在这里。</p></div>
+              {overview.history.length === 0 ? <div className={css.emptyActivity}><span className={css.emptyIcon}>◷</span><strong>还没有执行记录</strong><p>运行 API 工作流后，最近执行会显示在这里。</p></div> : <div className={css.capabilityList}>{overview.history.slice(0, 3).map(item => <div className={css.capability} key={item.id}><span className={css.capabilityDot} /><div><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms</small></div></div>)}</div>}
             </div>
           </section>
         </div>
