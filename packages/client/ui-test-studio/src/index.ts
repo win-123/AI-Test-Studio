@@ -16,6 +16,7 @@ import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRequirement, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
+import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
 
 export const name = 'ai-test-studio'
 export const inject = ['connection', 'credentials', 'storageDomain', 'agents']
@@ -27,6 +28,9 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
 let activeRequirementAnalyses = 0
 const activeRequirementIds = new Set<string>()
 const MAX_CONCURRENT_REQUIREMENT_ANALYSES = 2
+let activeCaseGenerations = 0
+const activeCaseGenerationRequirementIds = new Set<string>()
+const MAX_CONCURRENT_CASE_GENERATIONS = 2
 
 type JsonRecord = Record<string, unknown>
 
@@ -347,6 +351,120 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ analysis: updated }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save analysis review.') }
   }), 'ai-test-studio: requirement analysis review')
+
+  ctx.effect(() => register('/api/test-studio/requirements/generate-cases', ['POST'], async request => {
+    let handle: Awaited<ReturnType<typeof ctx.agents.create>> | undefined
+    let claimedRequirementId: string | undefined
+    let slotClaimed = false
+    let disposeSessionEvents: (() => void) | undefined
+    let abort: (() => void) | undefined
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.requirementId !== 'string' || typeof value.agentId !== 'string') {
+        return jsonError('requirementId and agentId are required.')
+      }
+      const requirement = requirements.get(value.requirementId)
+      if (!requirement) return jsonError('Requirement was not found.', 404)
+      const latestAnalysis = [...requirementAnalyses.entries()].map(([, item]) => item)
+        .filter(item => item.requirementId === requirement.id)
+        .sort((a, b) => b.version - a.version)[0]
+      if (!latestAnalysis || latestAnalysis.status !== 'reviewed') {
+        return jsonError('Review and confirm the latest requirement analysis before generating test cases.', 409)
+      }
+      const sourceAgent = ctx.agents.get(SessionId(value.agentId))
+      const selection = sourceAgent?.model.current()
+      if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) {
+        return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
+      }
+      if (activeCaseGenerationRequirementIds.has(requirement.id)) return jsonError('Test cases are already being generated for this requirement.', 409)
+      if (activeCaseGenerations >= MAX_CONCURRENT_CASE_GENERATIONS) return jsonError('Too many test case generations are running. Try again shortly.', 429)
+      if (latestAnalysis.result.testPoints.length === 0) return jsonError('The reviewed analysis has no test points to generate cases from.', 422)
+      activeCaseGenerations += 1
+      activeCaseGenerationRequirementIds.add(requirement.id)
+      claimedRequirementId = requirement.id
+      slotClaimed = true
+
+      const controller = new AbortController()
+      const generationSessionId = SessionId('tsc-' + randomUUID())
+      const assistantMessages: string[] = []
+      disposeSessionEvents = ctx.on('session/event', (session, event) => {
+        if (session.id !== generationSessionId || event.type !== 'assistant/message') return
+        const text = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('')
+        if (text) assistantMessages.push(text)
+      })
+      abort = () => {
+        controller.abort(request.signal.reason)
+        handle?.agent.cancel({ kind: 'user' })
+      }
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      try {
+        handle = await ctx.agents.create({
+          sessionId: generationSessionId,
+          agentOptions: { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) },
+          signal: controller.signal,
+          meta: { cwd: process.cwd() },
+        })
+        handle.agent.followup(createUserMessage({
+          content: [{ type: 'text', text: buildTestCaseGenerationPrompt({
+            requirementKey: redactText(requirement.key),
+            requirementTitle: redactText(requirement.title),
+            analysisVersion: latestAnalysis.version,
+            summary: redactText(latestAnalysis.result.summary),
+            testPoints: latestAnalysis.result.testPoints.map(point => ({
+              ...point,
+              title: redactText(point.title),
+              description: redactText(point.description),
+              verificationMethod: redactText(point.verificationMethod),
+              evidence: redactText(point.evidence),
+            })),
+            preconditions: latestAnalysis.result.preconditions.map(redactText),
+            acceptanceCriteria: latestAnalysis.result.acceptanceCriteria.map(item => ({
+              ...item, criterion: redactText(item.criterion), ...(item.evidence ? { evidence: redactText(item.evidence) } : {}),
+            })),
+          }) }],
+          source: { kind: 'user' },
+        }))
+        await handle.agent.whenIdle()
+        if (controller.signal.aborted) return jsonError('Test case generation was cancelled.', 499)
+        const assistantText = assistantMessages.at(-1) ?? ''
+        if (!assistantText.trim()) return jsonError('The selected model returned no test case output.', 502)
+        const generated = parseGeneratedTestCases(assistantText)
+        const issues = validateGeneratedTestCases(generated, latestAnalysis.result.testPoints)
+        if (issues.length) return Response.json({ error: 'Generated test cases failed traceability validation.', issues }, { status: 422, headers: { 'cache-control': 'no-store' } })
+        const stillCurrent = [...requirementAnalyses.entries()].map(([, item]) => item)
+          .filter(item => item.requirementId === requirement.id)
+          .sort((a, b) => b.version - a.version)[0]
+        if (!stillCurrent || stillCurrent.id !== latestAnalysis.id || stillCurrent.status !== 'reviewed') {
+          return jsonError('The reviewed analysis changed during generation. Reload it and try again.', 409)
+        }
+        return Response.json({
+          summary: generated.summary,
+          analysisId: latestAnalysis.id,
+          analysisVersion: latestAnalysis.version,
+          drafts: generated.cases.map(item => ({
+            ...item,
+            requirementId: requirement.id,
+            sourceRefs: [{
+              sourceType: 'agent',
+              sourceId: latestAnalysis.id,
+              locator: item.testPointIndexes.map(index => 'testPoints[' + index + ']').join(', '),
+              excerpt: item.evidence,
+            }],
+          })),
+        }, { headers: { 'cache-control': 'no-store' } })
+      } finally {
+        if (abort) request.signal.removeEventListener('abort', abort)
+        disposeSessionEvents?.()
+      }
+    } catch (error) {
+      return jsonError(error instanceof Error ? redactText(error.message).slice(0, 1000) : 'Test case generation failed.', 422)
+    } finally {
+      if (handle) await handle.dispose().catch(() => undefined)
+      if (slotClaimed) activeCaseGenerations = Math.max(0, activeCaseGenerations - 1)
+      if (claimedRequirementId) activeCaseGenerationRequirementIds.delete(claimedRequirementId)
+    }
+  }), 'ai-test-studio: AI test case generation')
 
   ctx.effect(() => register('/api/test-studio/scenarios', ['POST'], async request => {
     try {
