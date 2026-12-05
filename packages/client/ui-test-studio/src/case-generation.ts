@@ -91,13 +91,17 @@ export function validateGeneratedTestCases(
 ): string[] {
   const issues: string[] = []
   for (const [caseIndex, item] of result.cases.entries()) {
+    const seen = new Set<number>()
     for (const pointIndex of item.testPointIndexes) {
       if (!Number.isInteger(pointIndex) || pointIndex < 0 || pointIndex >= testPoints.length) {
         issues.push(`Case ${caseIndex + 1} references an unknown test point index: ${pointIndex}.`)
+        continue
       }
+      if (seen.has(pointIndex)) issues.push(`Case ${caseIndex + 1} repeats test point index ${pointIndex}.`)
+      seen.add(pointIndex)
     }
-    if (!testPoints.some(point => point.evidence === item.evidence)) {
-      issues.push(`Case ${caseIndex + 1} evidence is not copied from a reviewed test point.`)
+    if (!item.testPointIndexes.some(index => testPoints[index]?.evidence === item.evidence)) {
+      issues.push(`Case ${caseIndex + 1} evidence does not match any referenced reviewed test point.`)
     }
   }
   const covered = new Set(result.cases.flatMap(item => item.testPointIndexes))
