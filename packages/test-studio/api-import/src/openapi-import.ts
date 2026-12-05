@@ -21,8 +21,10 @@ function resolve(root: unknown, value: unknown): RecordValue | undefined {
   if (typeof object.$ref !== 'string') return object
   const target = record(pointer(root, object.$ref))
   if (!target) return undefined
-  const merged = { ...target, ...object }
-  delete merged.$ref
+  const merged: RecordValue = { ...target }
+  for (const [key, item] of Object.entries(object)) {
+    if (key !== '$ref') merged[key] = item
+  }
   return merged
 }
 
