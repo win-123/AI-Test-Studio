@@ -67,7 +67,12 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   // Messages and assembled blocks are plain data. Each caller owns its assembler.
   '@deepseek-ai/dsh-llm': ['BlockAssembler', 'callConfigEquals', 'createUserMessage'],
   '@deepseek-ai/dsh-session-format': ['sessionFormatLogFilename'],
-  '@deepseek-ai/dsh-storage-domain': ['defineDomain'],
+  // Domain declarations and table descriptors are plain schema-backed data; no shared runtime identity is exposed.
+  '@deepseek-ai/dsh-storage-domain': ['defineDomain', 'domainTable'],
+  // Validation helpers are pure functions over caller-owned test records.
+  '@ai-test-studio/domain': ['validateRequirement', 'validateScenario'],
+  // The executor owns only per-instance cancellation state; replay is a stateless Host-side function.
+  '@ai-test-studio/api-replay': ['ApiReplayExecutor', 'replayHttpRequest'],
   '@deepseek-ai/dsh-timeout': ['MAX_TIMER_DELAY_MS'],
   // Both operate only on the caller's subprocess service and handle; the module memoizes only the binary path.
   '@deepseek-ai/dsh-util-ripgrep': ['readRipgrepLines', 'spawnRipgrep'],
