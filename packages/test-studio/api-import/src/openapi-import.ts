@@ -73,8 +73,8 @@ function redactObject(value: unknown): { value: unknown; count: number } {
   return { value: result, count }
 }
 
-function serverUrl(root: unknown, operation: RecordValue, warnings: string[]): string {
-  const servers = Array.isArray(operation.servers) ? operation.servers : record(root)?.servers
+function serverUrl(root: unknown, pathItem: RecordValue, operation: RecordValue, warnings: string[]): string {
+  const servers = Array.isArray(operation.servers) ? operation.servers : Array.isArray(pathItem.servers) ? pathItem.servers : record(root)?.servers
   const server = Array.isArray(servers) ? record(servers[0]) : undefined
   let url = text(server?.url)
   for (const [name, variable] of entries(server?.variables)) {
@@ -86,7 +86,11 @@ function serverUrl(root: unknown, operation: RecordValue, warnings: string[]): s
     }
     url = url.replaceAll(`{${name}}`, defaultValue)
   }
-  return url.replace(/\/$/, '')
+  if (!url) return ''
+  try { return new URL(url).toString().replace(/\/$/, '') } catch {
+    warnings.push('The OpenAPI server URL is relative; configure an environment Base URL before replay.')
+    return `${baseUrl}${url.startsWith('/') ? url : `/${url}`}`.replace(/\/$/, '')
+  }
 }
 
 function operationParameters(root: unknown, pathItem: RecordValue, operation: RecordValue): RecordValue[] {
@@ -159,8 +163,8 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         const value = pathValues.get(name)
         return value === undefined ? `{${name}}` : encodeURIComponent(value)
       })
-      const base = serverUrl(root, operation, warnings)
-      let url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : urlPath
+      const base = serverUrl(root, pathItem, operation, warnings)
+      let url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : `${baseUrl}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}`
       if (query.length) {
         const queryString = query.map(parameter => `${encodeURIComponent(parameter.name)}=${encodeURIComponent(parameter.value)}`).join('&')
         url += `${url.includes('?') ? '&' : '?'}${queryString}`
