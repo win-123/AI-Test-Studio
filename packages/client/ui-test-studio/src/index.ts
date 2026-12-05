@@ -1,6 +1,7 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
 import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
