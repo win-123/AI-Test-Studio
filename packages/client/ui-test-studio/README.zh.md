@@ -63,10 +63,10 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 
 ## 进一步探索
 
-- [API Import](../../test-studio/api-import/README.md) — 将 HAR 和 OpenAPI 3 JSON 文档转换为请求资产。
+- [API Import](../../test-studio/api-import/README.zh.md) — 将 HAR 和 OpenAPI 3 JSON 文档转换为请求资产。
 - [API Replay](../../test-studio/api-replay/README.md) — 在 Host 管理的网络策略下执行顺序 API 工作流。
 - [Test Studio Domain](../../test-studio/domain/README.md) — 共享项目、需求、场景和执行器类型。
-- [Storage Domain](../../storage/storage-domain/README.md) — 持久化且经过 Schema 校验的记录。
+- [Storage Domain](../../storage/storage-domain/README.zh.md) — 持久化且经过 Schema 校验的记录。
 
 ## 已知限制与后续工作
 
