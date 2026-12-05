@@ -5,6 +5,7 @@ import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-credentials'
+import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
 import type { ExecutionEvent, ExecutionInput, TestScenario } from '@ai-test-studio/domain'
@@ -179,6 +180,8 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = requirementRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Requirement record failed validation.')
+      const validation = validateRequirement(parsed.data)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await requirements.put(id, parsed.data)
       return Response.json({ requirement: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save requirement.') }
@@ -229,11 +232,8 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = scenarioRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Scenario record failed validation.')
-      const stepIds = new Set<string>()
-      for (const [index, step] of parsed.data.steps.entries()) {
-        if (stepIds.has(step.id)) return jsonError(`Duplicate step id at steps.${index}: ${step.id}`)
-        stepIds.add(step.id)
-      }
+      const validation = validateScenario(parsed.data)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await scenarios.put(id, parsed.data)
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
