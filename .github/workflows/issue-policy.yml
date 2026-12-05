@@ -27,6 +27,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          # The upstream Project policy belongs to deepseek-harness/deepseek-harness.
+          # This downstream repository has no upstream Project token or Project board.
+          if [ "$GITHUB_REPOSITORY" != "deepseek-harness/deepseek-harness" ]; then
+            echo "legacy-automated=true" >> "$GITHUB_OUTPUT"
+            echo "needs-project=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream Issue Project policy is not configured for $GITHUB_REPOSITORY; skipping upstream-only enforcement."
+            exit 0
+          fi
           if [ -f .github/issue-management/selective-preflight.json ]; then
             node .github/issue-management/policy.mjs pr-preflight
           else
