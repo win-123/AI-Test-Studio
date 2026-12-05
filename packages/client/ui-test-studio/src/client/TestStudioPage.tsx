@@ -466,12 +466,11 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     if (!file) return
     if (!projectId) { setMessage('请先选择项目'); input.value = ''; return }
     setImporting(true)
+    let imported = 0
     try {
       if (file.size > 2 * 1024 * 1024) throw new Error('需求文档不能超过 2 MiB')
       const drafts = parseRequirementDocument(await file.text(), file.name)
       if (drafts.length === 0) throw new Error('文档中没有可导入的需求章节')
-      let imported = 0
-      const saved: typeof requirements = []
       for (const [index, draft] of drafts.entries()) {
         const response = await fetch('/api/test-studio/requirements', {
           method: 'POST', headers: { 'content-type': 'application/json' },
@@ -484,12 +483,14 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
         })
         const result = await response.json()
         if (!response.ok) throw new Error(result.error ?? `导入第 ${index + 1} 条需求失败`)
-        saved.push(result.requirement)
+        setRequirements(previous => [result.requirement, ...previous.filter(item => item.id !== result.requirement.id)])
         imported += 1
       }
-      setRequirements(previous => [...saved, ...previous])
       setMessage(`已从 ${file.name} 导入 ${imported} 条需求。规则拆分结果需要人工审核；尚未进行 AI 分析。`)
-    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      setMessage(imported > 0 ? `已导入 ${imported} 条，后续失败：${reason}` : reason)
+    }
     finally { setImporting(false); input.value = '' }
   }
 
