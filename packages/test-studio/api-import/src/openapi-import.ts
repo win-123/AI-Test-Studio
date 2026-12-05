@@ -73,13 +73,18 @@ function redactObject(value: unknown): { value: unknown; count: number } {
   return { value: result, count }
 }
 
-function serverUrl(root: unknown, operation: RecordValue): string {
+function serverUrl(root: unknown, operation: RecordValue, warnings: string[]): string {
   const servers = Array.isArray(operation.servers) ? operation.servers : record(root)?.servers
   const server = Array.isArray(servers) ? record(servers[0]) : undefined
   let url = text(server?.url)
   for (const [name, variable] of entries(server?.variables)) {
     const value = record(variable)
-    url = url.replaceAll(`{${name}}`, text(value?.default))
+    const defaultValue = text(value?.default)
+    if (SENSITIVE.test(name) && defaultValue) {
+      warnings.push(`Server variable "${name}" may contain a secret; configure the server URL manually.`)
+      continue
+    }
+    url = url.replaceAll(`{${name}}`, defaultValue)
   }
   return url.replace(/\/$/, '')
 }
@@ -144,7 +149,7 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
           query.push({ name, value, ...(redact ? { redacted: true } : {}) })
         }
         if (location === 'path') {
-          if (!rawValue) warnings.push(`Path parameter "${name}" needs a value before replay.`)
+          if (!rawValue || redact) warnings.push(`Path parameter "${name}" needs a reviewed value before replay.`)
           else pathValues.set(name, rawValue)
         }
         if (!['header', 'query', 'path', 'cookie'].includes(location)) warnings.push(`Parameter "${name}" uses unsupported location "${location}".`)
@@ -154,7 +159,7 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         const value = pathValues.get(name)
         return value === undefined ? `{${name}}` : encodeURIComponent(value)
       })
-      const base = serverUrl(root, operation)
+      const base = serverUrl(root, operation, warnings)
       let url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : urlPath
       if (query.length) {
         const queryString = query.map(parameter => `${encodeURIComponent(parameter.name)}=${encodeURIComponent(parameter.value)}`).join('&')
