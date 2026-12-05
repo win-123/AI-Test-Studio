@@ -27,6 +27,15 @@
     },
     {
       "path": "../../../packages/storage/storage-domain"
+    },
+    {
+      "path": "../../../packages/core/agent"
+    },
+    {
+      "path": "../../../packages/llm/llm"
+    },
+    {
+      "path": "../../../packages/core/session"
     }
   ]
 }
