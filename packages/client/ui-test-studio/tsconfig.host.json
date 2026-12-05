@@ -16,6 +16,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../packages/test-studio/api-import"
+    },
+    {
       "path": "../../../packages/test-studio/api-replay"
     },
     {
