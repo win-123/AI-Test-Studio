@@ -283,7 +283,7 @@ export async function apply(ctx: Context): Promise<void> {
           .flatMap(event => event.type === 'assistant/message'
             ? event.data.message.content.filter(block => block.type === 'text').map(block => block.text)
             : [])
-          .join('\\n')
+          .join('\n')
         if (!assistantText.trim()) return jsonError('The selected model returned no analysis text.', 502)
         const result = parseRequirementAnalysisOutput(assistantText)
         const evidenceIssues = validateAnalysisEvidence(result, safeSourceText)
