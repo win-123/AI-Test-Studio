@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-test-studio/README.md
+/:
+  en: 0582978cc8ac9649
+  zh: 6d8dccc6be8d9d4c
+/ai-test-studio-client-plugin:
+  en: 9dc64788190bc962
+  zh: 2bceab1f705bc873
+/ai-test-studio-client-plugin/summary:
+  en: 94e9d6d3a62c0ff1
+  zh: ca17f91d22460d08
+/ai-test-studio-client-plugin/table-of-contents:
+  en: cadd813d543c999c
+  zh: 1ff27ff35ffcec9a
+/ai-test-studio-client-plugin/use-this-package:
+  en: 691799e711286066
+  zh: 6b83ae03d851c2ac
+/ai-test-studio-client-plugin/use-this-package/when-to-choose-it:
+  en: 98c998f4d4046148
+  zh: 2326bfff6e3aeccc
+/ai-test-studio-client-plugin/use-this-package/network-authorization:
+  en: 3948cde589f63d7d
+  zh: fb112809dda5b891
+/ai-test-studio-client-plugin/host-routes:
+  en: af088c416d5f0ee3
+  zh: c1e4e43f1424aeb7
+/ai-test-studio-client-plugin/understand-the-implementation:
+  en: 63aba4925dccfe2f
+  zh: 72e94face86b3061
+/ai-test-studio-client-plugin/further-exploration:
+  en: 05d3a090009ca65f
+  zh: 6a213cbeb42c74ea
+/ai-test-studio-client-plugin/known-limitations-and-deferred-work:
+  en: 3adeeff4c19c5812
+  zh: d1c07edc52751121
+/ai-test-studio-client-plugin/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98
