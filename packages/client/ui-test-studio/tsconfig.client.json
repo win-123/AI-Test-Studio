@@ -30,6 +30,7 @@
   ],
   "include": [
     "src/client",
+    "src/requirement-import.ts",
     "src/css-modules.d.ts"
   ]
 }
