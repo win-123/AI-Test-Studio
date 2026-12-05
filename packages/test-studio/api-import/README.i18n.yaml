@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/test-studio/api-import/README.md
+/:
+  en: 64d250a063849e2d
+  zh: 806aee56cb993066
+/ai-test-studio-api-import:
+  en: 035b8c7417bfa2ee
+  zh: 02defbf8367590e7
+/ai-test-studio-api-import/summary:
+  en: 16b82e6cf47e40e5
+  zh: 336aeebc3db17e17
+/ai-test-studio-api-import/table-of-contents:
+  en: 0c6b1018c2e832c2
+  zh: 142cf18860df3716
+/ai-test-studio-api-import/use-this-package:
+  en: c19d0ef01558272c
+  zh: 9bda818c1a142595
+/ai-test-studio-api-import/understand-the-implementation:
+  en: 36ad28e3e4f444a1
+  zh: 2cbd96c338922249
+/ai-test-studio-api-import/further-exploration:
+  en: 1981a3ec56fb3dd6
+  zh: 4ef9401335eb6357
+/ai-test-studio-api-import/known-limitations-and-deferred-work:
+  en: 7ebdfcef52d06ccf
+  zh: 7bf87390734565dd
+/ai-test-studio-api-import/dev-note:
+  en: f19af0aaafc055c3
+  zh: 842cfeb87b572723
