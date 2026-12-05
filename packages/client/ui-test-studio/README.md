@@ -59,7 +59,7 @@ The Host reads the exact allowed origins from `AI_TEST_STUDIO_ALLOWED_ORIGINS`. 
 
 The Host face owns durable domain access, credentials, and network execution. The Client face renders the project, requirement, scenario, and API workspaces. Project assets use the `ai_test_studio` domain rather than Session events.
 
-Domain version 2 adds project, requirement, and scenario tables. It accepts version 1 data because the existing environment, secret, and execution record schemas remain unchanged. The domain validates records at open and commits each write before updating in-memory state.
+Domain version 3 adds versioned requirement-analysis records alongside the project, requirement, and scenario tables. It accepts version 1 and 2 data; existing records remain readable and the new analysis table starts empty on older installations. The domain validates records at open and commits each write before updating in-memory state.
 
 Saving an edited scenario increments its version and returns it to draft review status. A requirement cannot be deleted while a scenario references it. A project cannot be deleted while it contains requirements or scenarios.
 
