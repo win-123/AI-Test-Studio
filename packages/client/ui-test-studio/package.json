@@ -59,7 +59,8 @@
     "@ai-test-studio/api-replay": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@ai-test-studio/domain": "workspace:*"
   },
   "files": [
     "lib/index.js",
