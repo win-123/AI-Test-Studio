@@ -25,6 +25,7 @@ const SECRET_PREFIX = 'secret-'
 const SENSITIVE_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 let activeRequirementAnalyses = 0
+const activeRequirementIds = new Set<string>()
 const MAX_CONCURRENT_REQUIREMENT_ANALYSES = 2
 
 type JsonRecord = Record<string, unknown>
@@ -237,6 +238,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/requirements/analyze', ['POST'], async request => {
     let handle: Awaited<ReturnType<typeof ctx.agents.create>> | undefined
     let slotClaimed = false
+    let claimedRequirementId: string | undefined
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.requirementId !== 'string' || typeof value.agentId !== 'string') {
@@ -247,8 +249,11 @@ export async function apply(ctx: Context): Promise<void> {
       const sourceAgent = ctx.agents.get(SessionId(value.agentId))
       const selection = sourceAgent?.model.current()
       if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
+      if (activeRequirementIds.has(requirement.id)) return jsonError('This requirement is already being analyzed.', 409)
       if (activeRequirementAnalyses >= MAX_CONCURRENT_REQUIREMENT_ANALYSES) return jsonError('Too many requirement analyses are running. Try again shortly.', 429)
       activeRequirementAnalyses += 1
+      activeRequirementIds.add(requirement.id)
+      claimedRequirementId = requirement.id
       slotClaimed = true
       const sourceText = [
         requirement.key + ' — ' + requirement.title,
@@ -298,7 +303,10 @@ export async function apply(ctx: Context): Promise<void> {
         const result = parseRequirementAnalysisOutput(assistantText)
         const evidenceIssues = validateAnalysisEvidence(result, safeSourceText)
         if (evidenceIssues.length) return Response.json({ error: 'Analysis evidence validation failed.', issues: evidenceIssues }, { status: 422, headers: { 'cache-control': 'no-store' } })
-        const version = [...requirementAnalyses.entries()].map(([, item]) => item)
+        const latestRequirement = requirements.get(requirement.id)
+      if (!latestRequirement) return jsonError('Requirement was deleted while analysis was running.', 409)
+      if (latestRequirement.updatedAt !== requirement.updatedAt) return jsonError('Requirement changed while analysis was running. Refresh it and analyze again.', 409)
+      const version = [...requirementAnalyses.entries()].map(([, item]) => item)
           .filter(item => item.requirementId === requirement.id)
           .reduce((max, item) => Math.max(max, item.version), 0) + 1
         const now = new Date().toISOString()
@@ -321,6 +329,7 @@ export async function apply(ctx: Context): Promise<void> {
     } finally {
       if (handle) await handle.dispose().catch(() => undefined)
       if (slotClaimed) activeRequirementAnalyses = Math.max(0, activeRequirementAnalyses - 1)
+      if (claimedRequirementId) activeRequirementIds.delete(claimedRequirementId)
     }
   }), 'ai-test-studio: AI requirement analysis')
 
