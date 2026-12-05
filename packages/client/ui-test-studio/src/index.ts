@@ -293,7 +293,7 @@ export async function apply(ctx: Context): Promise<void> {
         }))
         await handle.agent.whenIdle()
         if (controller.signal.aborted) return jsonError('Requirement analysis was cancelled.', 499)
-        const assistantText = assistantMessages.join('\n')
+        const assistantText = assistantMessages.at(-1) ?? ''
         if (!assistantText.trim()) return jsonError('The selected model returned no analysis text.', 502)
         const result = parseRequirementAnalysisOutput(assistantText)
         const evidenceIssues = validateAnalysisEvidence(result, safeSourceText)
