@@ -29,10 +29,10 @@ A user can query an existing payment.
     const drafts = parseRequirementDocument(`## Create payment
 Description.
 
-```json
+\`\`\`json
 ## Not a requirement
 - Not an acceptance criterion
-```
+\`\`\`
 - Real acceptance criterion
 `, 'payment.md')
 
