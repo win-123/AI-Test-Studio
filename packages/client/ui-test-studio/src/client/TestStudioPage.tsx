@@ -417,6 +417,17 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [analysisByRequirement, setAnalysisByRequirement] = useState<Record<string, { id: string; version: number; status: string; sourceRefs: Array<{ sourceType: string; sourceId?: string; locator?: string; excerpt?: string }>; result: { summary: string; businessFlows: Array<{ name: string; description: string; steps: string[] }>; businessRules: Array<{ rule: string; evidence: string; certainty: string }>; preconditions: string[]; acceptanceCriteria: Array<{ criterion: string; evidence?: string; certainty: string }>; testPoints: Array<{ category: string; priority: string; title: string; description: string; verificationMethod: string; evidence: string; certainty: string }>; ambiguities: Array<{ question: string; impact: string }> } }>>({})
   const [analysisBusyId, setAnalysisBusyId] = useState('')
   const [analysisMessage, setAnalysisMessage] = useState('')
+  type GeneratedDraft = {
+    title: string; description: string; scenarioType: 'api' | 'ui' | 'performance' | 'mixed'
+    tags: string[]; preconditions: string[]
+    steps: Array<{ id: string; kind: string; title: string; instruction?: string; target?: string; input?: unknown; timeoutMs?: number }>
+    inputs: Record<string, unknown>
+    assertions: Array<{ id: string; subject: string; operator: string; expected?: unknown; message?: string }>
+    testPointIndexes: number[]; evidence: string; certainty: string
+    requirementId: string; sourceRefs: Array<{ sourceType: string; sourceId: string; locator: string; excerpt: string }>
+  }
+  const [caseGenerationBusyId, setCaseGenerationBusyId] = useState('')
+  const [generatedCasesByRequirement, setGeneratedCasesByRequirement] = useState<Record<string, GeneratedDraft[]>>({})
 
   useEffect(() => {
     let alive = true
@@ -478,6 +489,45 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     finally { setAnalysisBusyId('') }
   }
 
+  const generateTestCases = async (item: typeof requirements[number]) => {
+    const analysis = analysisByRequirement[item.id]
+    if (!analysis || analysis.status !== 'reviewed') { setAnalysisMessage('请先确认最新需求分析，再生成测试用例。'); return }
+    if (!analysisAgentId) { setAnalysisMessage('当前没有可用的 Harness 模型会话。'); return }
+    setCaseGenerationBusyId(item.id)
+    setAnalysisMessage('正在根据 ' + analysis.result.testPoints.length + ' 个已确认测试点生成用例草稿…')
+    try {
+      const response = await fetch('/api/test-studio/requirements/generate-cases', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requirementId: item.id, agentId: analysisAgentId }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'AI 测试用例生成失败')
+      const drafts = (result.drafts ?? []) as GeneratedDraft[]
+      setGeneratedCasesByRequirement(previous => ({ ...previous, [item.id]: drafts }))
+      setAnalysisMessage('已生成 ' + drafts.length + ' 条测试用例草稿。请检查步骤和断言后逐条保存。')
+    } catch (error) { setAnalysisMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setCaseGenerationBusyId('') }
+  }
+
+  const saveGeneratedCase = async (item: typeof requirements[number], draft: GeneratedDraft) => {
+    try {
+      const response = await fetch('/api/test-studio/scenarios', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId: item.projectId, requirementIds: [item.id], title: draft.title,
+          description: draft.description, scenarioType: draft.scenarioType, tags: draft.tags,
+          preconditions: draft.preconditions, steps: draft.steps, inputs: draft.inputs,
+          assertions: draft.assertions, testDataRefs: [], assetRefs: [], reviewStatus: 'draft',
+          sourceRefs: draft.sourceRefs,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
+      setScenarios(previous => [result.scenario, ...previous.filter(scenario => scenario.id !== result.scenario.id)])
+      setGeneratedCasesByRequirement(previous => ({ ...previous, [item.id]: (previous[item.id] ?? []).filter(candidate => candidate !== draft) }))
+      setAnalysisMessage('测试用例“' + draft.title + '”已保存为草稿，可在测试用例工作台继续编辑。')
+    } catch (error) { setAnalysisMessage(error instanceof Error ? error.message : String(error)) }
+  }
   const loadRequirementAnalysis = async (item: typeof requirements[number]) => {
     try {
       const response = await fetch(`/api/test-studio/requirement-analyses?requirementId=${encodeURIComponent(item.id)}`)
@@ -690,7 +740,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>需求清单</h2><span>{requirements.length} REQUIREMENTS</span></div>
-        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => editRequirement(item)}>编辑</button><button className={css.secondaryButton} type="button" disabled={analysisBusyId === item.id || !analysisAgentId} onClick={() => void analyzeRequirement(item)}>{analysisBusyId === item.id ? '分析中…' : 'AI 分析'}</button><button className={css.secondaryButton} type="button" onClick={() => void loadRequirementAnalysis(item)}>分析记录</button><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button>{analysisByRequirement[item.id] && <div className={css.editorField}><strong>分析 v{analysisByRequirement[item.id]!.version} · {analysisByRequirement[item.id]!.status}</strong><p>{analysisByRequirement[item.id]!.result.summary}</p>{analysisByRequirement[item.id]!.result.businessFlows.length > 0 && <><strong>业务流程</strong>{analysisByRequirement[item.id]!.result.businessFlows.map((flow, index) => <p key={index}><b>{flow.name}</b>：{flow.description}<br />{flow.steps.join(' → ')}</p>}</>}{analysisByRequirement[item.id]!.result.businessRules.length > 0 && <><strong>业务规则</strong>{analysisByRequirement[item.id]!.result.businessRules.map((rule, index) => <p key={index}>{rule.rule}（{rule.certainty}；证据：{rule.evidence}）</p>)}</>}{analysisByRequirement[item.id]!.result.preconditions.length > 0 && <><strong>前置条件</strong>{analysisByRequirement[item.id]!.result.preconditions.map((condition, index) => <p key={index}>{condition}</p>)}</>}{analysisByRequirement[item.id]!.result.acceptanceCriteria.length > 0 && <><strong>验收标准</strong>{analysisByRequirement[item.id]!.result.acceptanceCriteria.map((criterion, index) => <p key={index}>{criterion.criterion}（{criterion.certainty}{criterion.evidence ? `；证据：${criterion.evidence}` : ''}）</p>)}</>}{analysisByRequirement[item.id]!.sourceRefs.length > 0 && <><strong>原始来源</strong>{analysisByRequirement[item.id]!.sourceRefs.map((source, index) => <p key={index}>{source.sourceType}{source.sourceId ? ` · ${source.sourceId}` : ''}{source.locator ? ` · ${source.locator}` : ''}{source.excerpt ? <><br /><small>{source.excerpt}</small></> : null}</p>)}</>}<strong>测试点（{analysisByRequirement[item.id]!.result.testPoints.length}）</strong>{analysisByRequirement[item.id]!.result.testPoints.map((point, index) => <p key={index}><b>[{point.category} / {point.priority}] {point.title}</b><br />{point.description}<br /><small>验证：{point.verificationMethod}；证据：{point.evidence}；{point.certainty}</small></p>)}{analysisByRequirement[item.id]!.result.ambiguities.length > 0 && <><strong>待澄清问题</strong>{analysisByRequirement[item.id]!.result.ambiguities.map((question, index) => <p key={index}>{question.question}（影响：{question.impact}）</p>)}</>}<div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={analysisByRequirement[item.id]!.status === 'reviewed'} onClick={() => void reviewRequirementAnalysis(item, 'reviewed')}>确认分析</button><button className={css.secondaryButton} type="button" disabled={analysisByRequirement[item.id]!.status === 'rejected'} onClick={() => void reviewRequirementAnalysis(item, 'rejected')}>驳回</button></div></div>}</article>)}</div>}
+        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => editRequirement(item)}>编辑</button><button className={css.secondaryButton} type="button" disabled={analysisBusyId === item.id || !analysisAgentId} onClick={() => void analyzeRequirement(item)}>{analysisBusyId === item.id ? '分析中…' : 'AI 分析'}</button><button className={css.secondaryButton} type="button" onClick={() => void loadRequirementAnalysis(item)}>分析记录</button><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button>{analysisByRequirement[item.id] && <div className={css.editorField}><strong>分析 v{analysisByRequirement[item.id]!.version} · {analysisByRequirement[item.id]!.status}</strong><p>{analysisByRequirement[item.id]!.result.summary}</p>{analysisByRequirement[item.id]!.result.businessFlows.length > 0 && <><strong>业务流程</strong>{analysisByRequirement[item.id]!.result.businessFlows.map((flow, index) => <p key={index}><b>{flow.name}</b>：{flow.description}<br />{flow.steps.join(' → ')}</p>}</>}{analysisByRequirement[item.id]!.result.businessRules.length > 0 && <><strong>业务规则</strong>{analysisByRequirement[item.id]!.result.businessRules.map((rule, index) => <p key={index}>{rule.rule}（{rule.certainty}；证据：{rule.evidence}）</p>)}</>}{analysisByRequirement[item.id]!.result.preconditions.length > 0 && <><strong>前置条件</strong>{analysisByRequirement[item.id]!.result.preconditions.map((condition, index) => <p key={index}>{condition}</p>)}</>}{analysisByRequirement[item.id]!.result.acceptanceCriteria.length > 0 && <><strong>验收标准</strong>{analysisByRequirement[item.id]!.result.acceptanceCriteria.map((criterion, index) => <p key={index}>{criterion.criterion}（{criterion.certainty}{criterion.evidence ? `；证据：${criterion.evidence}` : ''}）</p>)}</>}{analysisByRequirement[item.id]!.sourceRefs.length > 0 && <><strong>原始来源</strong>{analysisByRequirement[item.id]!.sourceRefs.map((source, index) => <p key={index}>{source.sourceType}{source.sourceId ? ` · ${source.sourceId}` : ''}{source.locator ? ` · ${source.locator}` : ''}{source.excerpt ? <><br /><small>{source.excerpt}</small></> : null}</p>)}</>}<strong>测试点（{analysisByRequirement[item.id]!.result.testPoints.length}）</strong>{analysisByRequirement[item.id]!.result.testPoints.map((point, index) => <p key={index}><b>[{point.category} / {point.priority}] {point.title}</b><br />{point.description}<br /><small>验证：{point.verificationMethod}；证据：{point.evidence}；{point.certainty}</small></p>)}{analysisByRequirement[item.id]!.result.ambiguities.length > 0 && <><strong>待澄清问题</strong>{analysisByRequirement[item.id]!.result.ambiguities.map((question, index) => <p key={index}>{question.question}（影响：{question.impact}）</p>)}</>}<div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={analysisByRequirement[item.id]!.status === 'reviewed'} onClick={() => void reviewRequirementAnalysis(item, 'reviewed')}>确认分析</button><button className={css.secondaryButton} type="button" disabled={analysisByRequirement[item.id]!.status === 'rejected'} onClick={() => void reviewRequirementAnalysis(item, 'rejected')}>驳回</button><button className={css.primaryButton} type="button" disabled={analysisByRequirement[item.id]!.status !== 'reviewed' || !analysisAgentId || caseGenerationBusyId === item.id} onClick={() => void generateTestCases(item)}>{caseGenerationBusyId === item.id ? '生成中…' : 'AI 生成测试用例'}</button></div></div>{(generatedCasesByRequirement[item.id] ?? []).length > 0 && <div className={css.editorField}><strong>AI 生成的测试用例草稿（{(generatedCasesByRequirement[item.id] ?? []).length}）</strong>{(generatedCasesByRequirement[item.id] ?? []).map((draft, index) => <div className={css.historyItem} key={index}><strong>{draft.title}</strong><p>{draft.description}</p><small>{draft.scenarioType} · {draft.steps.length} 步 · {draft.assertions.length} 条断言 · {draft.certainty}</small><p>前置条件：{draft.preconditions.join('；')}</p>{draft.steps.map(step => <p key={step.id}>{step.id}. {step.title} — {step.instruction ?? step.target ?? ''}</p>)}{draft.assertions.map(assertion => <p key={assertion.id}>断言：{assertion.subject} {assertion.operator} {assertion.expected === undefined ? '' : JSON.stringify(assertion.expected)}</p>)}<small>来源证据：{draft.evidence} · 覆盖测试点：{draft.testPointIndexes.map(value => value + 1).join(', ')}</small><div className={css.apiActions}><button className={css.primaryButton} type="button" onClick={() => void saveGeneratedCase(item, draft)}>审核并保存为草稿</button></div></div>)}</div>}</article>)}</div>}
       </section>
     </> : <>
       <section className={css.panelCard}>
