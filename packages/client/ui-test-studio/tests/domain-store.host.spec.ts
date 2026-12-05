@@ -42,7 +42,7 @@ describe('AI Test Studio durable records', () => {
       sourceRefs: [], createdAt: now, updatedAt: now,
     }
     expect(scenarioRecordSchema.safeParse(scenario).success).toBe(true)
-    const duplicateSteps = { ...scenario, steps: [...scenario.steps, scenario.steps[0]] }
+    const duplicateSteps = { ...scenario, steps: [...scenario.steps, scenario.steps[0]!] }
     expect(scenarioRecordSchema.safeParse(duplicateSteps).success).toBe(true)
     expect(validateScenario(duplicateSteps).valid).toBe(false)
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
