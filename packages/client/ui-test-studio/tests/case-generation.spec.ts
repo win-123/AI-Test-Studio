@@ -63,6 +63,13 @@ describe('AI test case generation', () => {
     expect(() => parseGeneratedTestCases(JSON.stringify(noAssertions))).toThrow()
   })
 
+  it('rejects evidence that belongs to a different test point than the case references', () => {
+    const twoPoints = [...testPoints, { ...testPoints[0]!, title: '另一个测试点', evidence: '另一个来源证据' }]
+    const parsed = parseGeneratedTestCases(JSON.stringify(validCases))
+    parsed.cases[0]!.testPointIndexes = [1]
+    expect(validateGeneratedTestCases(parsed, twoPoints)).toContain('Case 1 evidence does not match any referenced reviewed test point.')
+  })
+
   it('validates point indexes and exact source evidence', () => {
     const parsed = parseGeneratedTestCases(JSON.stringify(validCases))
     expect(validateGeneratedTestCases(parsed, testPoints)).toEqual([])
