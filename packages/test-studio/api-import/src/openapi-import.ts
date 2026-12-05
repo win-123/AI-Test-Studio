@@ -80,9 +80,9 @@ function serverUrl(root: unknown, pathItem: RecordValue, operation: RecordValue,
   for (const [name, variable] of entries(server?.variables)) {
     const value = record(variable)
     const defaultValue = text(value?.default)
-    if (SENSITIVE.test(name) && defaultValue) {
+    if (SENSITIVE.test(name)) {
       warnings.push(`Server variable "${name}" may contain a secret; configure the server URL manually.`)
-      continue
+      return ''
     }
     url = url.replaceAll(`{${name}}`, defaultValue)
   }
