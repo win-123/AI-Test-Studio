@@ -42,6 +42,10 @@ The Host reads the exact allowed origins from `AI_TEST_STUDIO_ALLOWED_ORIGINS`. 
 - `POST /api/test-studio/projects/delete` — delete a project with no requirements or scenarios.
 - `GET /api/test-studio/assets?projectId=<id>` — list one project's requirements and scenarios.
 - `POST /api/test-studio/requirements` — create or update a requirement.
+- `GET /api/test-studio/analysis/agents` — list live Harness model routes available for analysis.
+- `POST /api/test-studio/requirements/analyze` — run an isolated requirement-analysis Agent using a selected live model route.
+- `GET /api/test-studio/requirement-analyses?requirementId=<id>` — read versioned analysis history.
+- `POST /api/test-studio/requirement-analyses/review` — approve or reject an analysis.
 - `POST /api/test-studio/requirements/delete` — delete an unlinked requirement.
 - `POST /api/test-studio/scenarios` — create or update a versioned scenario.
 - `POST /api/test-studio/scenarios/delete` — delete a scenario.
@@ -55,7 +59,7 @@ The Host reads the exact allowed origins from `AI_TEST_STUDIO_ALLOWED_ORIGINS`. 
 
 The Host face owns durable domain access, credentials, and network execution. The Client face renders the project, requirement, scenario, and API workspaces. Project assets use the `ai_test_studio` domain rather than Session events.
 
-Domain version 2 adds project, requirement, and scenario tables. It accepts version 1 data because the existing environment, secret, and execution record schemas remain unchanged. The domain validates records at open and commits each write before updating in-memory state.
+Domain version 3 adds versioned requirement-analysis records alongside the project, requirement, and scenario tables. It accepts version 1 and 2 data; existing records remain readable and the new analysis table starts empty on older installations. The domain validates records at open and commits each write before updating in-memory state.
 
 Saving an edited scenario increments its version and returns it to draft review status. A requirement cannot be deleted while a scenario references it. A project cannot be deleted while it contains requirements or scenarios.
 
@@ -70,8 +74,8 @@ Saving an edited scenario increments its version and returns it to draft review 
 
 ## Known Limitations and Deferred Work
 
-- Markdown and TXT requirement files are split by level-two headings and bullet criteria; PDF/Word parsing and AI-assisted analysis are not connected.
-- Scenario records are editable drafts; AI case generation, review workflows, and asset version history are not complete.
+- Markdown and TXT requirement files are split by level-two headings and bullet criteria. AI analysis now reuses a selected live Harness model route, persists versioned results, validates quoted evidence against the redacted requirement text, and supports review/rejection. PDF/Word parsing is not connected.
+- Scenario records are editable drafts; AI test-case generation and conversion of reviewed test points into scenarios remain the next phase.
 - Playwright recording and replay, k6/JMeter execution, Java/WAR analysis, and test-specific Agent/Skill orchestration are not implemented.
 - The Reports and Extensions navigation entries remain placeholders; coverage stays unavailable without verified evidence.
 

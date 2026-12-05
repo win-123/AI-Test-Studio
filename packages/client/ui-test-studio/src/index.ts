@@ -1,6 +1,9 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
@@ -8,20 +11,27 @@ import type {} from '@deepseek-ai/dsh-credentials'
 import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
-import type { ExecutionEvent, ExecutionInput, TestScenario } from '@ai-test-studio/domain'
+import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
 import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
-import type { StoredEnvironment, StoredProject, StoredRequirement, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
+import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
+import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 
 export const name = 'ai-test-studio'
-export const inject = ['connection', 'credentials', 'storageDomain']
+export const inject = ['connection', 'credentials', 'storageDomain', 'agents']
 
 const MAX_REQUEST_BYTES = 1024 * 1024
 const SECRET_PREFIX = 'secret-'
 const SENSITIVE_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
+let activeRequirementAnalyses = 0
+const activeRequirementIds = new Set<string>()
+const MAX_CONCURRENT_REQUIREMENT_ANALYSES = 2
 
 type JsonRecord = Record<string, unknown>
+
+/** SessionId is a compile-time string brand; preserve it without a runtime package import. */
+function sessionId(value: string): SessionId { return value as SessionId }
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
 function redactText(body: string): string {
@@ -36,7 +46,11 @@ function redactText(body: string): string {
     }
     return JSON.stringify(visit(parsed), null, 2)
   } catch {
-    return body.replace(/((?:access_token|refresh_token|api_key|client_secret|password|passwd|secret|token)\s*[=:]\s*)[^&\s,;]+/ig, '$1[REDACTED]')
+    return body
+      .replace(/((?:proxy-)?authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\r\n,;]+/ig, '$1[REDACTED]')
+      .replace(/((?:set-cookie|cookie)\s*[:=]\s*)[^\r\n]+/ig, '$1[REDACTED]')
+      .replace(/\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/-]+=*/ig, '[REDACTED]')
+      .replace(/((?:access_token|refresh_token|api[_-]?key|client[_-]?secret|password|passwd|secret|token)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;]+)/ig, '$1[REDACTED]')
   }
 }
 function redactEvent(event: ExecutionEvent): JsonRecord {
@@ -96,6 +110,7 @@ export async function apply(ctx: Context): Promise<void> {
   const projects = domain.table('projects')
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
+  const requirementAnalyses = domain.table('requirementAnalyses')
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
@@ -180,7 +195,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = requirementRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Requirement record failed validation.')
-      const validation = validateRequirement(parsed.data)
+      const validation = validateRequirement(parsed.data as Requirement)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await requirements.put(id, parsed.data)
       return Response.json({ requirement: parsed.data }, { headers: { 'cache-control': 'no-store' } })
@@ -191,12 +206,151 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Requirement id is required.')
-      if (!requirements.get(value.id)) return jsonError('Requirement was not found.', 404)
-      if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(value.id))) return jsonError('Requirement is linked to one or more scenarios.', 409)
-      await requirements.delete(value.id)
+      const requirementId = value.id
+      if (!requirements.get(requirementId)) return jsonError('Requirement was not found.', 404)
+      if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(requirementId))) return jsonError('Requirement is linked to one or more scenarios.', 409)
+      for (const [analysisId, analysis] of requirementAnalyses.entries()) {
+        if (analysis.requirementId === requirementId) await requirementAnalyses.delete(analysisId)
+      }
+      await requirements.delete(requirementId)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete requirement.') }
   }), 'ai-test-studio: requirement deletion')
+
+  ctx.effect(() => register('/api/test-studio/analysis/agents', ['GET'], async () => {
+    const agents = ctx.agents.list()
+      .filter(agent => agent.session.header.origin !== 'subagent')
+      .flatMap(agent => {
+        const selection = agent.model.current()
+        return selection ? [{ id: String(agent.id), provider: String(selection.provider), model: String(selection.model), status: String(agent.status) }] : []
+      })
+    return Response.json({ agents }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: available analysis models')
+
+  ctx.effect(() => register('/api/test-studio/requirement-analyses', ['GET'], async request => {
+    const requirementId = new URL(request.url).searchParams.get('requirementId')
+    if (!requirementId) return jsonError('requirementId is required.')
+    const requirement = requirements.get(requirementId)
+    if (!requirement) return jsonError('Requirement was not found.', 404)
+    const records = [...requirementAnalyses.entries()].map(([, item]) => item)
+      .filter(item => item.requirementId === requirementId)
+      .sort((a, b) => b.version - a.version)
+    return Response.json({ analyses: records }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: requirement analysis history')
+
+  ctx.effect(() => register('/api/test-studio/requirements/analyze', ['POST'], async request => {
+    let handle: Awaited<ReturnType<typeof ctx.agents.create>> | undefined
+    let slotClaimed = false
+    let claimedRequirementId: string | undefined
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.requirementId !== 'string' || typeof value.agentId !== 'string') {
+        return jsonError('requirementId and agentId are required.')
+      }
+      const requirement = requirements.get(value.requirementId)
+      if (!requirement) return jsonError('Requirement was not found.', 404)
+      const sourceAgent = ctx.agents.get(sessionId(value.agentId))
+      const selection = sourceAgent?.model.current()
+      if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
+      if (activeRequirementIds.has(requirement.id)) return jsonError('This requirement is already being analyzed.', 409)
+      if (activeRequirementAnalyses >= MAX_CONCURRENT_REQUIREMENT_ANALYSES) return jsonError('Too many requirement analyses are running. Try again shortly.', 429)
+      activeRequirementAnalyses += 1
+      activeRequirementIds.add(requirement.id)
+      claimedRequirementId = requirement.id
+      slotClaimed = true
+      const sourceText = [
+        requirement.key + ' — ' + requirement.title,
+        requirement.description,
+        ...requirement.acceptanceCriteria,
+      ].filter(Boolean).join('\n')
+      if (sourceText.length > 20_000) return jsonError('Requirement source exceeds the 20,000 character analysis limit.', 413)
+      if (sourceText.trim().length < 8) return jsonError('Add a meaningful requirement description or acceptance criteria before analysis.')
+      const safeRequirement = {
+        key: redactText(requirement.key), title: redactText(requirement.title),
+        description: redactText(requirement.description),
+        acceptanceCriteria: requirement.acceptanceCriteria.map(redactText),
+      }
+      const safeSourceText = [safeRequirement.key + ' — ' + safeRequirement.title, safeRequirement.description, ...safeRequirement.acceptanceCriteria].filter(Boolean).join('\n')
+      const controller = new AbortController()
+      const analysisSessionId = sessionId('tsa-' + randomUUID())
+      const assistantMessages: string[] = []
+      const disposeSessionEvents = ctx.on('session/event', (session, event) => {
+        if (session.id !== analysisSessionId || event.type !== 'assistant/message') return
+        const text = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('')
+        if (text) assistantMessages.push(text)
+      })
+      const abort = () => {
+        controller.abort(request.signal.reason)
+        handle?.agent.cancel({ kind: 'user' })
+      }
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      try {
+        handle = await ctx.agents.create({
+          sessionId: analysisSessionId,
+          agentOptions: { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) },
+          signal: controller.signal,
+          meta: { cwd: process.cwd() },
+        })
+        handle.agent.followup(createUserMessage({
+          content: [{ type: 'text', text: buildRequirementAnalysisPrompt({
+            key: safeRequirement.key, title: safeRequirement.title, description: safeRequirement.description,
+            acceptanceCriteria: safeRequirement.acceptanceCriteria,
+          }) }],
+          source: { kind: 'user' },
+        }))
+        await handle.agent.whenIdle()
+        if (controller.signal.aborted) return jsonError('Requirement analysis was cancelled.', 499)
+        const assistantText = assistantMessages.at(-1) ?? ''
+        if (!assistantText.trim()) return jsonError('The selected model returned no analysis text.', 502)
+        const result = parseRequirementAnalysisOutput(assistantText)
+        const evidenceIssues = validateAnalysisEvidence(result, safeSourceText)
+        if (evidenceIssues.length) return Response.json({ error: 'Analysis evidence validation failed.', issues: evidenceIssues }, { status: 422, headers: { 'cache-control': 'no-store' } })
+        const latestRequirement = requirements.get(requirement.id)
+      if (!latestRequirement) return jsonError('Requirement was deleted while analysis was running.', 409)
+      if (latestRequirement.updatedAt !== requirement.updatedAt) return jsonError('Requirement changed while analysis was running. Refresh it and analyze again.', 409)
+      const version = [...requirementAnalyses.entries()].map(([, item]) => item)
+          .filter(item => item.requirementId === requirement.id)
+          .reduce((max, item) => Math.max(max, item.version), 0) + 1
+        const now = new Date().toISOString()
+        const record = requirementAnalysisRecordSchema.parse({
+          id: 'ra-' + randomUUID(), projectId: requirement.projectId, requirementId: requirement.id,
+          version, status: 'completed', model: { provider: selection.provider, name: selection.model },
+          inputHash: createHash('sha256').update(safeSourceText).digest('hex'),
+          sourceRefs: requirement.sourceRefs.map(reference => ({ ...reference, ...(reference.sourceId ? { sourceId: redactText(reference.sourceId) } : {}), ...(reference.locator ? { locator: redactText(reference.locator) } : {}), ...(reference.excerpt ? { excerpt: redactText(reference.excerpt) } : {}) })),
+          result, createdAt: now, updatedAt: now,
+        })
+        await requirementAnalyses.put(record.id, record)
+        if (requirement.status === 'identified') await requirements.put(requirement.id, { ...requirement, status: 'analysed', updatedAt: now })
+        return Response.json({ analysis: record }, { headers: { 'cache-control': 'no-store' } })
+      } finally {
+        request.signal.removeEventListener('abort', abort)
+        disposeSessionEvents()
+      }
+    } catch (error) {
+      return jsonError(error instanceof Error ? redactText(error.message).slice(0, 1000) : 'Requirement analysis failed.', 422)
+    } finally {
+      if (handle) await handle.dispose().catch(() => undefined)
+      if (slotClaimed) activeRequirementAnalyses = Math.max(0, activeRequirementAnalyses - 1)
+      if (claimedRequirementId) activeRequirementIds.delete(claimedRequirementId)
+    }
+  }), 'ai-test-studio: AI requirement analysis')
+
+  ctx.effect(() => register('/api/test-studio/requirement-analyses/review', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string' || (value.status !== 'reviewed' && value.status !== 'rejected')) {
+        return jsonError('Analysis id and review status (reviewed/rejected) are required.')
+      }
+      const current = requirementAnalyses.get(value.id)
+      if (!current) return jsonError('Analysis record was not found.', 404)
+      if (value.note !== undefined && (typeof value.note !== 'string' || value.note.length > 2000)) return jsonError('Review note is invalid.')
+      const status = value.status as 'reviewed' | 'rejected'
+      const updated = { ...current, status, ...(typeof value.note === 'string' && value.note.trim() ? { reviewNote: value.note.trim() } : {}), updatedAt: new Date().toISOString() }
+      await requirementAnalyses.put(updated.id, updated)
+      return Response.json({ analysis: updated }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save analysis review.') }
+  }), 'ai-test-studio: requirement analysis review')
 
   ctx.effect(() => register('/api/test-studio/scenarios', ['POST'], async request => {
     try {
@@ -233,7 +387,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = scenarioRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Scenario record failed validation.')
-      const validation = validateScenario(parsed.data)
+      const validation = validateScenario(parsed.data as TestScenario)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await scenarios.put(id, parsed.data)
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })

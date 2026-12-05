@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
@@ -9,7 +9,7 @@ type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'perform
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
-  { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '支持项目内需求记录、验收标准、来源引用和手工维护；文档导入与 AI 分析待接入。' },
+  { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '支持需求文档导入、Harness 当前模型驱动的结构化分析、证据校验、分析版本和人工审核。' },
   { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 生成与执行脚本验证待接入。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
@@ -412,6 +412,11 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [analysisAgents, setAnalysisAgents] = useState<Array<{ id: string; provider: string; model: string; status: string }>>([])
+  const [analysisAgentId, setAnalysisAgentId] = useState('')
+  const [analysisByRequirement, setAnalysisByRequirement] = useState<Record<string, { id: string; version: number; status: string; sourceRefs: Array<{ sourceType: string; sourceId?: string; locator?: string; excerpt?: string }>; result: { summary: string; businessFlows: Array<{ name: string; description: string; steps: string[] }>; businessRules: Array<{ rule: string; evidence: string; certainty: string }>; preconditions: string[]; acceptanceCriteria: Array<{ criterion: string; evidence?: string; certainty: string }>; testPoints: Array<{ category: string; priority: string; title: string; description: string; verificationMethod: string; evidence: string; certainty: string }>; ambiguities: Array<{ question: string; impact: string }> } }>>({})
+  const [analysisBusyId, setAnalysisBusyId] = useState('')
+  const [analysisMessage, setAnalysisMessage] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -441,6 +446,63 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
   }, [projectId])
+
+  const refreshAnalysisAgents = useCallback(async () => {
+    try {
+      const response = await fetch('/api/test-studio/analysis/agents')
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取可用模型失败')
+      const agents = (result as { agents?: Array<{ id: string; provider: string; model: string; status: string }> }).agents ?? []
+      setAnalysisAgents(agents)
+      setAnalysisAgentId(current => agents.some(agent => agent.id === current) ? current : agents[0]?.id || '')
+      setAnalysisMessage(agents.length ? `已发现 ${agents.length} 个可用 Harness 模型会话。` : '暂未发现可用模型会话；打开已配置模型的对话后点击“刷新模型”。')
+    } catch (error) { setAnalysisMessage(error instanceof Error ? error.message : String(error)) }
+  }, [])
+
+  useEffect(() => { void refreshAnalysisAgents() }, [refreshAnalysisAgents])
+
+  const analyzeRequirement = async (item: typeof requirements[number]) => {
+    if (!analysisAgentId) { setAnalysisMessage('当前没有可用的 Harness 模型会话，请先打开一个已配置模型的对话。'); return }
+    setAnalysisBusyId(item.id); setAnalysisMessage(`正在分析需求 ${item.key}…`)
+    try {
+      const response = await fetch('/api/test-studio/requirements/analyze', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requirementId: item.id, agentId: analysisAgentId }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '需求分析失败')
+      setAnalysisByRequirement(previous => ({ ...previous, [item.id]: result.analysis }))
+      setRequirements(previous => previous.map(requirement => requirement.id === item.id ? { ...requirement, status: 'analysed' } : requirement))
+      setAnalysisMessage(`需求 ${item.key} 分析完成（版本 v${result.analysis.version}），已通过证据引用校验。`)
+    } catch (error) { setAnalysisMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setAnalysisBusyId('') }
+  }
+
+  const loadRequirementAnalysis = async (item: typeof requirements[number]) => {
+    try {
+      const response = await fetch(`/api/test-studio/requirement-analyses?requirementId=${encodeURIComponent(item.id)}`)
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取分析历史失败')
+      const latest = result.analyses?.[0]
+      if (latest) setAnalysisByRequirement(previous => ({ ...previous, [item.id]: latest }))
+      else setAnalysisMessage('该需求还没有分析记录。')
+    } catch (error) { setAnalysisMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const reviewRequirementAnalysis = async (item: typeof requirements[number], status: 'reviewed' | 'rejected') => {
+    const analysis = analysisByRequirement[item.id]
+    if (!analysis) return
+    try {
+      const response = await fetch('/api/test-studio/requirement-analyses/review', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: analysis.id, status }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存审核结果失败')
+      setAnalysisByRequirement(previous => ({ ...previous, [item.id]: result.analysis }))
+      setAnalysisMessage(status === 'reviewed' ? '分析结果已确认。' : '分析结果已驳回，可修改需求后重新分析。')
+    } catch (error) { setAnalysisMessage(error instanceof Error ? error.message : String(error)) }
+  }
 
   const createProject = async () => {
     setBusy(true)
@@ -486,7 +548,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
         setRequirements(previous => [result.requirement, ...previous.filter(item => item.id !== result.requirement.id)])
         imported += 1
       }
-      setMessage(`已从 ${file.name} 导入 ${imported} 条需求。规则拆分结果需要人工审核；尚未进行 AI 分析。`)
+      setMessage(`已从 ${file.name} 导入 ${imported} 条需求。请先审核拆分结果，再选择 Harness 模型并执行 AI 分析。`)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       setMessage(imported > 0 ? `已导入 ${imported} 条，后续失败：${reason}` : reason)
@@ -608,6 +670,15 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>新增需求</h2><span>REQUIREMENT INTAKE</span></div>
         <div className={css.apiActions}><label className={css.secondaryButton}>导入 Markdown / TXT<input type="file" accept=".md,.txt,text/markdown,text/plain" disabled={importing || busy} onChange={event => void importDocument(event)} /></label><span>{importing ? '正在拆分文档…' : '按二级标题拆分，提取列表验收标准'}</span></div>
+        <div className={css.apiActions}>
+          <label>分析模型</label>
+          <select value={analysisAgentId} onChange={event => setAnalysisAgentId(event.target.value)} disabled={analysisBusyId !== ''}>
+            <option value="">选择当前 Harness 模型会话</option>
+            {analysisAgents.map(agent => <option key={agent.id} value={agent.id}>{agent.provider} / {agent.model} · {agent.status}</option>)}
+          </select>
+          <button className={css.secondaryButton} type="button" onClick={() => void refreshAnalysisAgents()} disabled={analysisBusyId !== ''}>刷新模型</button>
+          <span>复用已有模型配置，不需要单独填写 API Key</span>
+        </div>
         <div className={css.editorGrid}>
           <div className={css.editorField}><label>需求编号</label><input value={requirementKey} onChange={event => setRequirementKey(event.target.value)} placeholder="例如：PAY-001" /></div>
           <div className={css.editorField}><label>需求标题</label><input value={requirementTitle} onChange={event => setRequirementTitle(event.target.value)} placeholder="简明描述业务需求" /></div>
@@ -619,7 +690,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>需求清单</h2><span>{requirements.length} REQUIREMENTS</span></div>
-        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => editRequirement(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button></article>)}</div>}
+        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => editRequirement(item)}>编辑</button><button className={css.secondaryButton} type="button" disabled={analysisBusyId === item.id || !analysisAgentId} onClick={() => void analyzeRequirement(item)}>{analysisBusyId === item.id ? '分析中…' : 'AI 分析'}</button><button className={css.secondaryButton} type="button" onClick={() => void loadRequirementAnalysis(item)}>分析记录</button><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button>{analysisByRequirement[item.id] && <div className={css.editorField}><strong>分析 v{analysisByRequirement[item.id]!.version} · {analysisByRequirement[item.id]!.status}</strong><p>{analysisByRequirement[item.id]!.result.summary}</p>{analysisByRequirement[item.id]!.result.businessFlows.length > 0 && <><strong>业务流程</strong>{analysisByRequirement[item.id]!.result.businessFlows.map((flow, index) => <p key={index}><b>{flow.name}</b>：{flow.description}<br />{flow.steps.join(' → ')}</p>)}</>}{analysisByRequirement[item.id]!.result.businessRules.length > 0 && <><strong>业务规则</strong>{analysisByRequirement[item.id]!.result.businessRules.map((rule, index) => <p key={index}>{rule.rule}（{rule.certainty}；证据：{rule.evidence}）</p>)}</>}{analysisByRequirement[item.id]!.result.preconditions.length > 0 && <><strong>前置条件</strong>{analysisByRequirement[item.id]!.result.preconditions.map((condition, index) => <p key={index}>{condition}</p>)}</>}{analysisByRequirement[item.id]!.result.acceptanceCriteria.length > 0 && <><strong>验收标准</strong>{analysisByRequirement[item.id]!.result.acceptanceCriteria.map((criterion, index) => <p key={index}>{criterion.criterion}（{criterion.certainty}{criterion.evidence ? `；证据：${criterion.evidence}` : ''}）</p>)}</>}{analysisByRequirement[item.id]!.sourceRefs.length > 0 && <><strong>原始来源</strong>{analysisByRequirement[item.id]!.sourceRefs.map((source, index) => <p key={index}>{source.sourceType}{source.sourceId ? ` · ${source.sourceId}` : ''}{source.locator ? ` · ${source.locator}` : ''}{source.excerpt ? <><br /><small>{source.excerpt}</small></> : null}</p>)}</>}<strong>测试点（{analysisByRequirement[item.id]!.result.testPoints.length}）</strong>{analysisByRequirement[item.id]!.result.testPoints.map((point, index) => <p key={index}><b>[{point.category} / {point.priority}] {point.title}</b><br />{point.description}<br /><small>验证：{point.verificationMethod}；证据：{point.evidence}；{point.certainty}</small></p>)}{analysisByRequirement[item.id]!.result.ambiguities.length > 0 && <><strong>待澄清问题</strong>{analysisByRequirement[item.id]!.result.ambiguities.map((question, index) => <p key={index}>{question.question}（影响：{question.impact}）</p>)}</>}<div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={analysisByRequirement[item.id]!.status === 'reviewed'} onClick={() => void reviewRequirementAnalysis(item, 'reviewed')}>确认分析</button><button className={css.secondaryButton} type="button" disabled={analysisByRequirement[item.id]!.status === 'rejected'} onClick={() => void reviewRequirementAnalysis(item, 'rejected')}>驳回</button></div></div>}</article>)}</div>}
       </section>
     </> : <>
       <section className={css.panelCard}>
@@ -639,6 +710,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
         {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
       </section>
     </>}
+    {analysisMessage && <p className={css.apiStatus}>{analysisMessage}</p>}
     {message && <p className={css.apiStatus}>{message}</p>}
   </div>
 }

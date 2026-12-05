@@ -92,7 +92,8 @@ function serverUrl(root: unknown, pathItem: RecordValue, operation: RecordValue,
   if (!url) return ''
   try { return new URL(url).toString().replace(/\/$/, '') } catch {
     warnings.push('The OpenAPI server URL is relative; configure an environment Base URL before replay.')
-    return `${baseUrl}${url.startsWith('/') ? url : `/${url}`}`.replace(/\/$/, '')
+    const relativePath = url.replace(/\/$/, '')
+    return relativePath.startsWith('/') ? relativePath : `/${relativePath}`
   }
 }
 
@@ -174,7 +175,7 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         return value === undefined ? `{${name}}` : encodeURIComponent(value)
       })
       const base = serverUrl(root, pathItem, operation, warnings)
-      let url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : `${baseUrl}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}`
+      let url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : `${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}`
       if (query.length) {
         const queryString = query.map(parameter => `${encodeURIComponent(parameter.name)}=${encodeURIComponent(parameter.value)}`).join('&')
         url += `${url.includes('?') ? '&' : '?'}${queryString}`

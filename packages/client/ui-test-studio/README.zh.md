@@ -42,6 +42,10 @@ Host 从 `AI_TEST_STUDIO_ALLOWED_ORIGINS` 读取精确允许的 Origin。默认�
 - `POST /api/test-studio/projects/delete` — 删除没有需求或场景的项目。
 - `GET /api/test-studio/assets?projectId=<id>` — 列出一个项目的需求和场景。
 - `POST /api/test-studio/requirements` — 创建或更新需求。
+- `GET /api/test-studio/analysis/agents` — 列出可用于分析的 Harness 实时模型路由。
+- `POST /api/test-studio/requirements/analyze` — 使用选定模型路由创建独立 Agent 并分析需求。
+- `GET /api/test-studio/requirement-analyses?requirementId=<id>` — 读取需求分析版本历史。
+- `POST /api/test-studio/requirement-analyses/review` — 确认或驳回分析结果。
 - `POST /api/test-studio/requirements/delete` — 删除未关联场景的需求。
 - `POST /api/test-studio/scenarios` — 创建或更新版本化场景。
 - `POST /api/test-studio/scenarios/delete` — 删除场景。
@@ -55,7 +59,7 @@ Host 从 `AI_TEST_STUDIO_ALLOWED_ORIGINS` 读取精确允许的 Origin。默认�
 
 Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现项目、需求、场景和 API 工作区。项目资产使用 `ai_test_studio` 域存储，不写入 Session 事件。
 
-域版本 2 新增项目、需求和场景表。由于现有环境、密钥和执行记录 Schema 保持不变，因此仍兼容版本 1 数据。域会在打开时校验记录，并在更新内存状态前先提交每次写入。
+域版本 3 在项目、需求和场景表的基础上新增独立版本化的需求分析记录。它兼容版本 1 和 2 数据；旧记录保持可读，旧安装中的新分析表初始为空。域会在打开时校验记录，并在更新内存状态前先提交每次写入。
 
 保存编辑后的场景会递增版本号，并将审核状态重置为草稿。需求被场景引用时不能删除。项目包含需求或场景时不能删除。
 
@@ -70,8 +74,8 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 
 ## 已知限制与后续工作
 
-- Markdown 和 TXT 需求文件会按二级标题与列表验收标准拆分；尚未支持 PDF/Word 解析，也未接入 AI 辅助分析。
-- 测试场景以草稿形式编辑；AI 用例生成、审核流程和资产版本历史尚未完成。
+- Markdown 和 TXT 需求文件会按二级标题与列表验收标准拆分。AI 分析已复用当前 Harness 模型路由，保存独立版本，校验脱敏需求文本中的原文证据，并支持人工确认/驳回；PDF/Word 解析尚未接入。
+- 测试场景以草稿形式编辑；AI 测试用例生成，以及将已确认测试点转换为结构化场景，属于下一阶段。
 - 尚未实现 Playwright 录制与回放、k6/JMeter 执行、Java/WAR 分析，以及测试专用 Agent/Skill 编排。
 - 报告和扩展导航仍是占位页面；没有经过验证的证据时，不提供覆盖率数据。
 

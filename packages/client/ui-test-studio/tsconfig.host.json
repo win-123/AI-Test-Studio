@@ -7,11 +7,16 @@
   },
   "files": [
     "src/index.ts",
-    "src/domain-store.ts"
+    "src/domain-store.ts",
+    "src/requirement-analysis.ts",
+    "src/requirement-import.ts"
   ],
   "references": [
     {
       "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../packages/test-studio/api-import"
     },
     {
       "path": "../../../packages/test-studio/api-replay"
@@ -27,6 +32,15 @@
     },
     {
       "path": "../../../packages/storage/storage-domain"
+    },
+    {
+      "path": "../../../packages/core/agent"
+    },
+    {
+      "path": "../../../packages/llm/llm"
+    },
+    {
+      "path": "../../../packages/core/session"
     }
   ]
 }
