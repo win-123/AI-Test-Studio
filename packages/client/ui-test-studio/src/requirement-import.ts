@@ -28,6 +28,7 @@ function cleanMarkdown(value: string): string {
  * headings or criteria. Sensitive token-like text is redacted before storage.
  */
 export function parseRequirementDocument(content: string, filename: string): RequirementDraft[] {
+  if (!content.trim()) return []
   const lines = content.replace(/\r\n?/g, '\n').split('\n')
   const headings: Array<{ line: number; title: string }> = []
   let inFence = false
