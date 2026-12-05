@@ -38,7 +38,7 @@ describe('importOpenApi', () => {
     const result = importOpenApi({
       openapi: '3.0.0',
       servers: [{ url: '/gateway/v1' }],
-      paths: { '/payments': { get: { responses: { '200': { description: 'OK' } } } },
+      paths: { '/payments': { get: { responses: { '200': { description: 'OK' } } } } },
     })
     expect(result.requests[0]!.url).toBe('/gateway/v1/payments')
     expect(result.requests[0]!.warnings).toContain('The OpenAPI server URL is relative; configure an environment Base URL before replay.')
