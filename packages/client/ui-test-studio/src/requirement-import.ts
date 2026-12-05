@@ -10,7 +10,7 @@ const SENSITIVE_TEXT = /((?:access_token|refresh_token|api_key|client_secret|pas
 const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/ig
 
 function redactRequirementText(value: string): string {
-  return value.replace(SENSITIVE_TEXT, '$1[REDACTED]').replace(BEARER_TOKEN, 'Bearer [REDACTED]')
+  return value.replace(BEARER_TOKEN, 'Bearer [REDACTED]').replace(SENSITIVE_TEXT, '$1[REDACTED]')
 }
 
 function cleanMarkdown(value: string): string {
