@@ -34,6 +34,16 @@ describe('importOpenApi', () => {
     expect(result.requests[1]!.body?.text).toContain('"name": "Ada"')
   })
 
+  it('preserves relative server paths for environment Base URL resolution', () => {
+    const result = importOpenApi({
+      openapi: '3.0.0',
+      servers: [{ url: '/gateway/v1' }],
+      paths: { '/payments': { get: { responses: { '200': { description: 'OK' } } } },
+    })
+    expect(result.requests[0]!.url).toBe('/gateway/v1/payments')
+    expect(result.requests[0]!.warnings).toContain('The OpenAPI server URL is relative; configure an environment Base URL before replay.')
+  })
+
   it('redacts sensitive examples and flags authentication for secure setup', () => {
     const result = importOpenApi({
       openapi: '3.1.0',
