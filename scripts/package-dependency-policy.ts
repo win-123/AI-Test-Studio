@@ -67,6 +67,8 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   // Messages and assembled blocks are plain data. Each caller owns its assembler.
   '@deepseek-ai/dsh-llm': ['BlockAssembler', 'callConfigEquals', 'createUserMessage'],
   '@deepseek-ai/dsh-session-format': ['sessionFormatLogFilename'],
+  // SessionId only brands a caller-owned string; it carries no shared Session instance identity.
+  '@deepseek-ai/dsh-session': ['SessionId'],
   // Domain declarations and table descriptors are plain schema-backed data; no shared runtime identity is exposed.
   '@deepseek-ai/dsh-storage-domain': ['defineDomain', 'domainTable'],
   // Validation helpers are pure functions over caller-owned test records.
