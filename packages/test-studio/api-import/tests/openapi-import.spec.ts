@@ -54,6 +54,24 @@ describe('importOpenApi', () => {
     expect(result.requests[0].reviewRequired).toBe(true)
   })
 
+  it('does not place sensitive path examples or server variables into imported URLs', () => {
+    const result = importOpenApi({
+      openapi: '3.0.0',
+      servers: [{ url: 'https://{tenant}.example.test', variables: { tenant: { default: 'private-token' } } }],
+      paths: {
+        '/sessions/{access_token}': {
+          parameters: [{ name: 'access_token', in: 'path', schema: { type: 'string', example: 'path-secret' } }],
+          get: { responses: { '200': { description: 'OK' } } },
+        },
+      },
+    })
+
+    expect(result.requests[0].url).not.toContain('private-token')
+    expect(result.requests[0].url).not.toContain('path-secret')
+    expect(result.requests[0].reviewRequired).toBe(true)
+    expect(result.requests[0].warnings.length).toBeGreaterThan(0)
+  })
+
   it('rejects unsupported documents with a structured issue', () => {
     const result = importOpenApi({ swagger: '2.0', paths: {} })
     expect(result.requests).toEqual([])
