@@ -6,7 +6,7 @@ export interface RequirementDraft {
   excerpt: string
 }
 
-const SENSITIVE_TEXT = /((?:access_token|refresh_token|api_key|client_secret|password|passwd|secret|token)\s*[=:]\s*)[^&\s,;]+/ig
+const SENSITIVE_TEXT = /((?:"?(?:access_token|refresh_token|api_key|client_secret|password|passwd|secret|token)"?)\s*[=:]\s*"?)[^&\s,;"']+/ig
 const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/ig
 
 function redactRequirementText(value: string): string {
