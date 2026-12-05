@@ -200,6 +200,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Requirement id is required.')
       if (!requirements.get(value.id)) return jsonError('Requirement was not found.', 404)
       if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(value.id))) return jsonError('Requirement is linked to one or more scenarios.', 409)
+      for (const [analysisId, analysis] of requirementAnalyses.entries()) {
+        if (analysis.requirementId === value.id) await requirementAnalyses.delete(analysisId)
+      }
       await requirements.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete requirement.') }
@@ -296,7 +299,9 @@ export async function apply(ctx: Context): Promise<void> {
         const record = requirementAnalysisRecordSchema.parse({
           id: 'ra-' + randomUUID(), projectId: requirement.projectId, requirementId: requirement.id,
           version, status: 'completed', model: { provider: selection.provider, name: selection.model },
-          inputHash: createHash('sha256').update(safeSourceText).digest('hex'), result, createdAt: now, updatedAt: now,
+          inputHash: createHash('sha256').update(safeSourceText).digest('hex'),
+          sourceRefs: requirement.sourceRefs.map(reference => ({ ...reference, ...(reference.excerpt ? { excerpt: redactText(reference.excerpt) } : {}) })),
+          result, createdAt: now, updatedAt: now,
         })
         await requirementAnalyses.put(record.id, record)
         if (requirement.status === 'identified') await requirements.put(requirement.id, { ...requirement, status: 'analysed', updatedAt: now })
