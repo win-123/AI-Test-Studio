@@ -55,6 +55,6 @@ Description.
     const drafts = parseRequirementDocument('The system must reconcile a payment.', 'reconciliation.txt')
     expect(drafts).toHaveLength(1)
     expect(drafts[0]!.title).toBe('reconciliation')
-    expect(drafts[0].description).toBe('The system must reconcile a payment.')
+    expect(drafts[0]!.description).toBe('The system must reconcile a payment.')
   })
 })
