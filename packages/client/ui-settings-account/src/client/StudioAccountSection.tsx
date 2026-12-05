@@ -1,13 +1,13 @@
 /** Independent AI-Test-Studio identity controls; model credentials remain in the existing credential store. */
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsRuntime, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './StudioAccountSection.module.css'
 import type { StudioAccountUser } from './studio-account-types.ts'
 
-type Props = PropsRuntime<'settings.section'> & PropsLocale<'settings.studio-account'>
+type Props = PropsLocale<'settings.studio-account'>
 
-/** @param props - localized copy and settings section runtime. @returns the separate app-account settings page. */
+/** @param props - localized copy. @returns the separate app-account settings page. */
 export function StudioAccountSection({ t }: Props) {
   const bridge = window.dshStudioAccount
   const [user, setUser] = useState<StudioAccountUser | null>(null)
