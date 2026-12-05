@@ -15,6 +15,7 @@ Manage API test environments, store credentials without exposing secret material
 
 - [Summary](#summary)
 - [Phase 7](#phase-7)
+- [Project planning](#project-planning)
 - [Host routes](#host-routes)
 - [Workflow format](#workflow-format)
 - [Dev Note](#dev-note)
@@ -28,9 +29,23 @@ Manage API test environments, store credentials without exposing secret material
 - API workflows run sequentially through the existing `ApiReplayExecutor`, including variable interpolation, secret references, JSONPath extraction, response assertions, progress events and cancellation on request disconnect.
 - Execution history retains a bounded set of redacted events. Response bodies are truncated before persistence; secret-like response fields and sensitive assertion paths are redacted.
 
+## Project planning
+
+The workspace stores projects, requirements, and test scenarios in the `ai_test_studio` domain. Domain format version 2 adds the `projects`, `requirements`, and `scenarios` tables and accepts version 1 data because the existing environment, secret, and execution record schemas remain unchanged. Project assets are saved independently of Session history.
+
+The Requirements and Test Cases views support creating, editing, listing, and deleting records. A requirement cannot be deleted while a scenario references it. A project cannot be deleted while it contains requirements or scenarios. Saving an edited scenario increments its version and returns it to draft review status. Test steps are structured JSON and are validated before persistence.
+
 ## Host routes
 
-- `GET /api/test-studio/state` — environment and secret metadata plus recent execution summaries.
+- `GET /api/test-studio/state` — project, environment, secret metadata, and recent execution summaries.
+- `GET /api/test-studio/projects` — list projects.
+- `POST /api/test-studio/projects` — create or update a project.
+- `POST /api/test-studio/projects/delete` — delete an empty project.
+- `GET /api/test-studio/assets?projectId=<project-id>` — list one project's requirements and scenarios.
+- `POST /api/test-studio/requirements` — create or update a requirement.
+- `POST /api/test-studio/requirements/delete` — delete an unlinked requirement.
+- `POST /api/test-studio/scenarios` — create or update a test scenario.
+- `POST /api/test-studio/scenarios/delete` — delete a scenario.
 - `POST /api/test-studio/environments` — create or update an environment.
 - `POST /api/test-studio/environments/delete` — delete an environment by ID.
 - `POST /api/test-studio/secrets` — save a secret to the Harness credential provider.
