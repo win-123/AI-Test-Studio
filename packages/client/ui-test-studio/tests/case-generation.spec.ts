@@ -69,6 +69,6 @@ describe('AI test case generation', () => {
     const invalid = structuredClone(parsed)
     invalid.cases[0]!.testPointIndexes = [5]
     invalid.cases[0]!.evidence = 'AI invented evidence'
-    expect(validateGeneratedTestCases(invalid, testPoints)).toHaveLength(2)
+    expect(validateGeneratedTestCases(invalid, testPoints)).toHaveLength(3)
   })
 })
