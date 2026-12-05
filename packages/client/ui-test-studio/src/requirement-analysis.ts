@@ -1,12 +1,5 @@
 import { z } from 'zod'
 
-const sourceReferenceSchema = z.object({
-  sourceType: z.enum(['document', 'url', 'har', 'openapi', 'manual', 'agent']),
-  sourceId: z.string().max(128).optional(),
-  locator: z.string().max(512).optional(),
-  excerpt: z.string().max(4000).optional(),
-}).strict()
-
 export const requirementAnalysisResultSchema = z.object({
   summary: z.string().min(1).max(4000),
   businessFlows: z.array(z.object({
@@ -70,7 +63,7 @@ export function buildRequirementAnalysisPrompt(input: {
     input.description || '(not provided)',
     'Acceptance criteria:',
     ...(input.acceptanceCriteria.length ? input.acceptanceCriteria.map((item, index) => `${index + 1}. ${item}`) : ['(not provided)']),
-  ].join('\\n')
+  ].join('\n')
 
   return [
     'You are a senior software test analyst. Analyze the requirement below and return ONLY one valid JSON object.',
@@ -90,7 +83,7 @@ export function buildRequirementAnalysisPrompt(input: {
     }, null, 2),
     'Requirement source text:',
     requirement,
-  ].join('\\n\\n')
+  ].join('\n\n')
 }
 
 export function parseRequirementAnalysisOutput(raw: string): RequirementAnalysisResult {
