@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
@@ -29,6 +29,9 @@ const activeRequirementIds = new Set<string>()
 const MAX_CONCURRENT_REQUIREMENT_ANALYSES = 2
 
 type JsonRecord = Record<string, unknown>
+
+/** SessionId is a compile-time string brand; preserve it without a runtime package import. */
+function sessionId(value: string): SessionId { return value as SessionId }
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
 function redactText(body: string): string {
@@ -246,7 +249,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const requirement = requirements.get(value.requirementId)
       if (!requirement) return jsonError('Requirement was not found.', 404)
-      const sourceAgent = ctx.agents.get(SessionId(value.agentId))
+      const sourceAgent = ctx.agents.get(sessionId(value.agentId))
       const selection = sourceAgent?.model.current()
       if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
       if (activeRequirementIds.has(requirement.id)) return jsonError('This requirement is already being analyzed.', 409)
@@ -269,7 +272,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const safeSourceText = [safeRequirement.key + ' — ' + safeRequirement.title, safeRequirement.description, ...safeRequirement.acceptanceCriteria].filter(Boolean).join('\n')
       const controller = new AbortController()
-      const analysisSessionId = SessionId('tsa-' + randomUUID())
+      const analysisSessionId = sessionId('tsa-' + randomUUID())
       const assistantMessages: string[] = []
       const disposeSessionEvents = ctx.on('session/event', (session, event) => {
         if (session.id !== analysisSessionId || event.type !== 'assistant/message') return
