@@ -42,6 +42,10 @@ Host 从 `AI_TEST_STUDIO_ALLOWED_ORIGINS` 读取精确允许的 Origin。默认�
 - `POST /api/test-studio/projects/delete` — 删除没有需求或场景的项目。
 - `GET /api/test-studio/assets?projectId=<id>` — 列出一个项目的需求和场景。
 - `POST /api/test-studio/requirements` — 创建或更新需求。
+- `GET /api/test-studio/analysis/agents` — 列出可用于分析的 Harness 实时模型路由。
+- `POST /api/test-studio/requirements/analyze` — 使用选定模型路由创建独立 Agent 并分析需求。
+- `GET /api/test-studio/requirement-analyses?requirementId=<id>` — 读取需求分析版本历史。
+- `POST /api/test-studio/requirement-analyses/review` — 确认或驳回分析结果。
 - `POST /api/test-studio/requirements/delete` — 删除未关联场景的需求。
 - `POST /api/test-studio/scenarios` — 创建或更新版本化场景。
 - `POST /api/test-studio/scenarios/delete` — 删除场景。
