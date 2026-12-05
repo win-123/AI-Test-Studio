@@ -306,7 +306,7 @@ export async function apply(ctx: Context): Promise<void> {
           id: 'ra-' + randomUUID(), projectId: requirement.projectId, requirementId: requirement.id,
           version, status: 'completed', model: { provider: selection.provider, name: selection.model },
           inputHash: createHash('sha256').update(safeSourceText).digest('hex'),
-          sourceRefs: requirement.sourceRefs.map(reference => ({ ...reference, ...(reference.excerpt ? { excerpt: redactText(reference.excerpt) } : {}) })),
+          sourceRefs: requirement.sourceRefs.map(reference => ({ ...reference, ...(reference.sourceId ? { sourceId: redactText(reference.sourceId) } : {}), ...(reference.locator ? { locator: redactText(reference.locator) } : {}), ...(reference.excerpt ? { excerpt: redactText(reference.excerpt) } : {}) })),
           result, createdAt: now, updatedAt: now,
         })
         await requirementAnalyses.put(record.id, record)
