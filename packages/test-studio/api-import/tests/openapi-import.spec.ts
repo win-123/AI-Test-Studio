@@ -26,7 +26,7 @@ describe('importOpenApi', () => {
     expect(result.summary).toMatchObject({ totalEntries: 2, imported: 2, skipped: 0 })
     expect(result.requests[0]).toMatchObject({
       method: 'GET',
-      url: 'https://api.example.test/v1/users/{userId}',
+      url: 'https://api.example.test/v1/users/42?verbose=true',
       query: [{ name: 'verbose', value: 'true' }],
       source: { format: 'openapi', path: '/users/{userId}', method: 'get', operationId: 'getUser' },
       expectedResponse: { status: 200, mimeType: 'application/json' },
