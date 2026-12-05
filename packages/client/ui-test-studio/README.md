@@ -70,7 +70,7 @@ Saving an edited scenario increments its version and returns it to draft review 
 
 ## Known Limitations and Deferred Work
 
-- Requirement files are not parsed yet; requirements are entered manually and AI-assisted analysis is not connected.
+- Markdown and TXT requirement files are split by level-two headings and bullet criteria; PDF/Word parsing and AI-assisted analysis are not connected.
 - Scenario records are editable drafts; AI case generation, review workflows, and asset version history are not complete.
 - Playwright recording and replay, k6/JMeter execution, Java/WAR analysis, and test-specific Agent/Skill orchestration are not implemented.
 - The Reports and Extensions navigation entries remain placeholders; coverage stays unavailable without verified evidence.
