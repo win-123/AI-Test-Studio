@@ -9,7 +9,8 @@
     "src/index.ts",
     "src/domain-store.ts",
     "src/requirement-analysis.ts",
-    "src/case-generation.ts"
+    "src/case-generation.ts",
+    "src/requirement-import.ts"
   ],
   "references": [
     {
