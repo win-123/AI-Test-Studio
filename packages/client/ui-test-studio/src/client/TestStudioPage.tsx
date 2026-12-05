@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { importHar } from '@ai-test-studio/api-import'
+import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './TestStudioPage.module.css'
@@ -110,7 +110,10 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             const file = input.files?.[0]
             if (!file) return
             try {
-              const parsed = importHar(JSON.parse(await file.text()), { redactSensitive: true })
+              const document: unknown = JSON.parse(await file.text())
+              const parsed = document && typeof document === 'object' && 'openapi' in document
+                ? importOpenApi(document, { redactSensitive: true })
+                : importHar(document, { redactSensitive: true })
               setApiRequests(parsed.requests)
               setSelectedRequest(0)
               setApiStatus(`导入完成：${parsed.summary.imported} 个请求，脱敏 ${parsed.summary.redactedValues} 项，跳过 ${parsed.summary.skipped} 项`)
@@ -295,7 +298,7 @@ function ApiWorkspace(props: {
     <section className={css.apiToolbar}>
       <div><span className={css.sectionKicker}>API WORKSPACE</span><h2>请求集合</h2><p>HAR 导入、请求编辑与 Host 侧安全回放</p></div>
       <div className={css.apiActions}>
-        <label className={css.secondaryButton}>导入 HAR<input type="file" accept=".har,application/json" onChange={props.onImport} /></label>
+        <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
         <button className={css.primaryButton} type="button" disabled={!request || props.busy} onClick={props.onRun}>{props.busy ? '执行中…' : '执行请求'}</button>
       </div>
