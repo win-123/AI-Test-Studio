@@ -1,3 +1,4 @@
+import { validateScenario } from '@ai-test-studio/domain'
 import { describe, expect, it } from 'vitest'
 import {
   environmentRecordSchema,
@@ -5,6 +6,7 @@ import {
   projectRecordSchema,
   requirementRecordSchema,
   scenarioRecordSchema,
+  apiTestStudioDomain,
   secretMetadataSchema,
 } from '../src/domain-store.js'
 
@@ -39,8 +41,15 @@ describe('AI Test Studio durable records', () => {
       sourceRefs: [], createdAt: now, updatedAt: now,
     }
     expect(scenarioRecordSchema.safeParse(scenario).success).toBe(true)
-    expect(scenarioRecordSchema.safeParse({ ...scenario, steps: [...scenario.steps, scenario.steps[0]] }).success).toBe(true)
+    const duplicateSteps = { ...scenario, steps: [...scenario.steps, scenario.steps[0]] }
+    expect(scenarioRecordSchema.safeParse(duplicateSteps).success).toBe(true)
+    expect(validateScenario(duplicateSteps as never).valid).toBe(false)
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
+  })
+
+  it('opens the previous domain version while adding the new planning tables', () => {
+    expect(apiTestStudioDomain.version).toBe(2)
+    expect(apiTestStudioDomain.compatibleVersions).toContain(1)
   })
 
   it('accepts environment values and secret references without storing secret material', () => {
