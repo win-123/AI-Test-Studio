@@ -283,7 +283,14 @@ export async function apply(ctx: Context): Promise<void> {
         const { events: _events, ...summary } = run
         return summary
       }).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 50)
-      return Response.json({ projects: [...projects.entries()].map(([, value]) => value), environments: [...environments.entries()].map(([, value]) => value), secrets: [...secrets.entries()].map(([, value]) => value), history }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({
+        projects: [...projects.entries()].map(([, value]) => value),
+        requirementCount: requirements.size,
+        scenarioCount: scenarios.size,
+        environments: [...environments.entries()].map(([, value]) => value),
+        secrets: [...secrets.entries()].map(([, value]) => value),
+        history,
+      }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read AI Test Studio workspace state.', 500) }
   }), 'ai-test-studio: workspace state')
 
