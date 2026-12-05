@@ -44,6 +44,7 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
+    "@ai-test-studio/api-import": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@deepseek-ai/dsh-client-locale": "workspace:*",
@@ -55,7 +56,6 @@
     "react": "^18.2.0"
   },
   "dependencies": {
-    "@ai-test-studio/api-import": "workspace:*",
     "@ai-test-studio/api-replay": "workspace:*",
     "@ai-test-studio/domain": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
