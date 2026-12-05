@@ -325,7 +325,7 @@ export async function apply(ctx: Context): Promise<void> {
         disposeSessionEvents()
       }
     } catch (error) {
-      return jsonError(error instanceof Error ? error.message : 'Requirement analysis failed.', 422)
+      return jsonError(error instanceof Error ? redactText(error.message).slice(0, 1000) : 'Requirement analysis failed.', 422)
     } finally {
       if (handle) await handle.dispose().catch(() => undefined)
       if (slotClaimed) activeRequirementAnalyses = Math.max(0, activeRequirementAnalyses - 1)
