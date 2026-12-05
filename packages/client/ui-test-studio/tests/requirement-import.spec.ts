@@ -47,6 +47,10 @@ Description.
     expect(drafts[0].description).toContain('[REDACTED]')
   })
 
+  it('ignores empty files', () => {
+    expect(parseRequirementDocument('  \\n', 'empty.md')).toEqual([])
+  })
+
   it('creates one draft from plain text without Markdown headings', () => {
     const drafts = parseRequirementDocument('The system must reconcile a payment.', 'reconciliation.txt')
     expect(drafts).toHaveLength(1)
