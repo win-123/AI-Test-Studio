@@ -7,7 +7,7 @@ const entries = (value: unknown): Array<[string, unknown]> =>
   record(value) ? Object.entries(value as RecordValue) : []
 const text = (value: unknown): string => typeof value === 'string' ? value : ''
 const SENSITIVE = /(?:authorization|cookie|api[-_]?key|access[-_]?token|refresh[-_]?token|client[-_]?secret|password|passwd|secret|session(?:id)?)/i
-const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const
+const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const
 
 function pointer(root: unknown, ref: string): unknown {
   if (!ref.startsWith('#/')) return undefined
@@ -147,16 +147,23 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         const name = text(parameter.name)
         const location = text(parameter.in)
         const example = parameter.example ?? sample(parameter.schema, root)
-        const rawValue = example === undefined ? '' : String(example)
+        if (example !== undefined && (typeof example === 'object' || example === null)) {
+          warnings.push(`Parameter "${name}" requires complex serialization and was left for manual review.`)
+          continue
+        }
+        if (example === undefined) {
+          if (parameter.required === true) warnings.push(`Required parameter "${name}" has no example; provide a value before replay.`)
+          if (location === 'path') warnings.push(`Path parameter "${name}" needs a value before replay.`)
+          continue
+        }
+        const rawValue = String(example)
         const redact = options.redactSensitive !== false && SENSITIVE.test(name) && rawValue.length > 0
         const value = redact ? '[REDACTED]' : rawValue
         if (redact) redactedValues += 1
         if (location === 'header') headers.push({ name, value, ...(redact ? { redacted: true } : {}) })
-        if (location === 'query') {
-          query.push({ name, value, ...(redact ? { redacted: true } : {}) })
-        }
+        if (location === 'query') query.push({ name, value, ...(redact ? { redacted: true } : {}) })
         if (location === 'path') {
-          if (!rawValue || redact) warnings.push(`Path parameter "${name}" needs a reviewed value before replay.`)
+          if (redact) warnings.push(`Path parameter "${name}" needs a reviewed value before replay.`)
           else pathValues.set(name, rawValue)
         }
         if (!['header', 'query', 'path', 'cookie'].includes(location)) warnings.push(`Parameter "${name}" uses unsupported location "${location}".`)
