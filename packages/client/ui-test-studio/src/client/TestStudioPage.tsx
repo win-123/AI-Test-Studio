@@ -377,6 +377,9 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }> }>>([])
   const [projectName, setProjectName] = useState('')
   const [projectDescription, setProjectDescription] = useState('')
+  const [editingProjectId, setEditingProjectId] = useState('')
+  const [editingRequirementId, setEditingRequirementId] = useState('')
+  const [editingScenarioId, setEditingScenarioId] = useState('')
   const [requirementKey, setRequirementKey] = useState('')
   const [requirementTitle, setRequirementTitle] = useState('')
   const [requirementDescription, setRequirementDescription] = useState('')
@@ -423,13 +426,13 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     try {
       const response = await fetch('/api/test-studio/projects', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: projectName, description: projectDescription }),
+        body: JSON.stringify({ ...(editingProjectId ? { id: editingProjectId } : {}), name: projectName, description: projectDescription }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '创建项目失败')
       const project = result.project as typeof projects[number]
       setProjects(previous => [...previous.filter(item => item.id !== project.id), project])
-      setProjectId(project.id); setProjectName(''); setProjectDescription('')
+      setProjectId(project.id); setProjectName(''); setProjectDescription(''); setEditingProjectId('')
       setMessage('项目已保存到本地工作区')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
@@ -442,7 +445,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       const response = await fetch('/api/test-studio/requirements', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          projectId, key: requirementKey, title: requirementTitle, description: requirementDescription,
+          ...(editingRequirementId ? { id: editingRequirementId } : {}), projectId, key: requirementKey, title: requirementTitle, description: requirementDescription,
           priority: 'high', status: 'identified',
           acceptanceCriteria: acceptanceCriteria.split('\\n').map(value => value.trim()).filter(Boolean),
           sourceRefs: [{ sourceType: 'manual' }],
@@ -451,7 +454,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存需求失败')
       setRequirements(previous => [result.requirement, ...previous])
-      setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria('')
+      setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria(''); setEditingRequirementId('')
       setMessage('需求已保存，可继续关联测试场景')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
@@ -466,7 +469,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       const response = await fetch('/api/test-studio/scenarios', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
+          ...(editingScenarioId ? { id: editingScenarioId } : {}), projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
           requirementIds: scenarioRequirementIds.split(',').map(value => value.trim()).filter(Boolean),
           tags: [], preconditions: [], steps, inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
           reviewStatus: 'draft', sourceRefs: [{ sourceType: 'manual' }],
@@ -475,10 +478,39 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
       setScenarios(previous => [result.scenario, ...previous])
-      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds('')
+      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setEditingScenarioId('')
       setMessage('测试场景已保存为草稿；尚未生成或执行自动化脚本')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
+  }
+
+
+  const editProject = () => {
+    const project = projects.find(item => item.id === projectId)
+    if (!project) return
+    setEditingProjectId(project.id); setProjectName(project.name); setProjectDescription(project.description ?? '')
+    setMessage('正在编辑项目；保存后会保留原有需求和用例')
+  }
+  const deleteProject = async () => {
+    if (!projectId) return
+    try {
+      const response = await fetch('/api/test-studio/projects/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: projectId }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除项目失败')
+      const remaining = projects.filter(item => item.id !== projectId)
+      setProjects(remaining); setProjectId(remaining[0]?.id ?? '')
+      setMessage('项目已删除')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+  const editRequirement = (item: typeof requirements[number]) => {
+    setEditingRequirementId(item.id); setRequirementKey(item.key); setRequirementTitle(item.title)
+    setRequirementDescription(item.description); setAcceptanceCriteria(item.acceptanceCriteria.join('\\n'))
+    setMessage(`正在编辑需求 ${item.key}`)
+  }
+  const editScenario = (item: typeof scenarios[number]) => {
+    setEditingScenarioId(item.id); setScenarioTitle(item.title); setScenarioDescription(item.description)
+    setScenarioType(item.scenarioType as typeof scenarioType); setScenarioRequirementIds(item.requirementIds.join(', '))
+    setStepsJson(JSON.stringify(item.steps, null, 2)); setMessage(`正在编辑测试场景 ${item.title}`)
   }
 
   const deleteRequirement = async (id: string) => {
@@ -508,7 +540,12 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
         <div className={css.editorField}><label>当前项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
         <div className={css.editorField}><label>新建项目名称</label><input value={projectName} onChange={event => setProjectName(event.target.value)} placeholder="例如：集中支付系统" /></div>
         <div className={css.editorField}><label>项目描述</label><input value={projectDescription} onChange={event => setProjectDescription(event.target.value)} placeholder="项目范围或被测系统说明" /></div>
-        <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !projectName.trim()} onClick={() => void createProject()}>{busy ? '保存中…' : '创建项目'}</button></div>
+        <div className={css.apiActions}>
+          <button className={css.primaryButton} type="button" disabled={busy || !projectName.trim()} onClick={() => void createProject()}>{busy ? '保存中…' : editingProjectId ? '保存项目修改' : '创建项目'}</button>
+          <button className={css.secondaryButton} type="button" disabled={!projectId} onClick={editProject}>编辑当前项目</button>
+          <button className={css.secondaryButton} type="button" disabled={!projectId} onClick={() => void deleteProject()}>删除当前项目</button>
+          {editingProjectId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingProjectId(''); setProjectName(''); setProjectDescription('') }}>取消编辑</button>}
+        </div>
       </div>
     </section>
     {!projectId ? <section className={css.panelCard}><div className={css.apiEmpty}>请先创建一个测试项目，再添加需求和用例。</div></section> : mode === 'requirements' ? <>
@@ -519,12 +556,13 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
           <div className={css.editorField}><label>需求标题</label><input value={requirementTitle} onChange={event => setRequirementTitle(event.target.value)} placeholder="简明描述业务需求" /></div>
           <div className={css.editorField}><label>需求描述</label><textarea rows={4} value={requirementDescription} onChange={event => setRequirementDescription(event.target.value)} /></div>
           <div className={css.editorField}><label>验收标准（每行一条）</label><textarea rows={4} value={acceptanceCriteria} onChange={event => setAcceptanceCriteria(event.target.value)} /></div>
-          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !requirementKey.trim() || !requirementTitle.trim()} onClick={() => void createRequirement()}>{busy ? '保存中…' : '保存需求'}</button></div>
+          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !requirementKey.trim() || !requirementTitle.trim()} onClick={() => void createRequirement()}>{busy ? '保存中…' : editingRequirementId ? '保存需求修改' : '保存需求'}</button>
+            {editingRequirementId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingRequirementId(''); setRequirementKey(''); setRequirementTitle(''); setRequirementDescription(''); setAcceptanceCriteria('') }}>取消编辑</button>}</div>
         </div>
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>需求清单</h2><span>{requirements.length} REQUIREMENTS</span></div>
-        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button></article>)}</div>}
+        {requirements.length === 0 ? <p>当前项目还没有需求记录。</p> : <div className={css.capabilityList}>{requirements.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.key} · {item.title}</strong><small>{item.status} · {item.priority} · {item.acceptanceCriteria.length} 条验收标准</small></span><button className={css.secondaryButton} type="button" onClick={() => editRequirement(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteRequirement(item.id)}>删除</button></article>)}</div>}
       </section>
     </> : <>
       <section className={css.panelCard}>
@@ -535,12 +573,13 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
           <div className={css.editorField}><label>场景描述</label><textarea rows={3} value={scenarioDescription} onChange={event => setScenarioDescription(event.target.value)} /></div>
           <div className={css.editorField}><label>关联需求 ID（多个用逗号分隔）</label><input value={scenarioRequirementIds} onChange={event => setScenarioRequirementIds(event.target.value)} placeholder={requirements.map(item => item.id).slice(0, 2).join(', ')} /></div>
           <div className={css.editorField}><label>测试步骤 JSON</label><textarea rows={7} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
-          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !scenarioTitle.trim()} onClick={() => void createScenario()}>{busy ? '保存中…' : '保存为草稿'}</button></div>
+          <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !scenarioTitle.trim()} onClick={() => void createScenario()}>{busy ? '保存中…' : editingScenarioId ? '保存场景修改' : '保存为草稿'}</button>
+            {editingScenarioId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingScenarioId(''); setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds('') }}>取消编辑</button>}</div>
         </div>
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
-        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
       </section>
     </>}
     {message && <p className={css.apiStatus}>{message}</p>}
