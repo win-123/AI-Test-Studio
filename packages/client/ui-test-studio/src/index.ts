@@ -174,7 +174,7 @@ export async function apply(ctx: Context): Promise<void> {
         description: typeof value.description === 'string' ? value.description : '',
         priority: value.priority === 'low' || value.priority === 'medium' || value.priority === 'critical' ? value.priority : 'high',
         status: value.status === 'analysed' || value.status === 'covered' || value.status === 'deferred' ? value.status : 'identified',
-        acceptanceCriteria: Array.isArray(value.acceptanceCriteria) ? value.acceptanceCriteria.filter((item): item is string => typeof item === 'string') : [],
+        acceptanceCriteria: Array.isArray(value.acceptanceCriteria) ? value.acceptanceCriteria : [],
         sourceRefs: Array.isArray(value.sourceRefs) ? value.sourceRefs : [],
         createdAt: current?.createdAt ?? now, updatedAt: now,
       }
@@ -206,7 +206,7 @@ export async function apply(ctx: Context): Promise<void> {
       const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `c-${randomUUID()}`
       const current = scenarios.get(id)
       if (current && current.projectId !== value.projectId) return jsonError('A scenario cannot be moved between projects.', 409)
-      const requirementIds = Array.isArray(value.requirementIds) ? value.requirementIds.filter((item): item is string => typeof item === 'string') : []
+      const requirementIds = Array.isArray(value.requirementIds) ? value.requirementIds : []
       for (const requirementId of requirementIds) {
         const requirement = requirements.get(requirementId)
         if (!requirement || requirement.projectId !== value.projectId) return jsonError(`Requirement is not part of this project: ${requirementId}`, 422)
@@ -216,15 +216,15 @@ export async function apply(ctx: Context): Promise<void> {
         id, projectId: value.projectId, requirementIds, title: value.title.trim(),
         description: typeof value.description === 'string' ? value.description : '',
         scenarioType: value.scenarioType === 'ui' || value.scenarioType === 'performance' || value.scenarioType === 'mixed' ? value.scenarioType : 'api',
-        tags: Array.isArray(value.tags) ? value.tags.filter((item): item is string => typeof item === 'string') : [],
-        preconditions: Array.isArray(value.preconditions) ? value.preconditions.filter((item): item is string => typeof item === 'string') : [],
+        tags: Array.isArray(value.tags) ? value.tags : [],
+        preconditions: Array.isArray(value.preconditions) ? value.preconditions : [],
         steps: Array.isArray(value.steps) ? value.steps : [],
         inputs: isRecord(value.inputs) ? value.inputs : {},
         assertions: Array.isArray(value.assertions) ? value.assertions : [],
-        testDataRefs: Array.isArray(value.testDataRefs) ? value.testDataRefs.filter((item): item is string => typeof item === 'string') : [],
+        testDataRefs: Array.isArray(value.testDataRefs) ? value.testDataRefs : [],
         ...(typeof value.environmentRef === 'string' ? { environmentRef: value.environmentRef } : {}),
         ...(typeof value.executorRef === 'string' ? { executorRef: value.executorRef } : {}),
-        assetRefs: Array.isArray(value.assetRefs) ? value.assetRefs.filter((item): item is string => typeof item === 'string') : [],
+        assetRefs: Array.isArray(value.assetRefs) ? value.assetRefs : [],
         version: current ? current.version + 1 : 1,
         reviewStatus: 'draft',
         sourceRefs: Array.isArray(value.sourceRefs) ? value.sourceRefs : [],
