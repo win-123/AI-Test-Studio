@@ -80,7 +80,7 @@ export function buildTestCaseGenerationPrompt(input: {
 
 export function parseGeneratedTestCases(raw: string): GeneratedTestCases {
   const trimmed = raw.trim()
-  const fenced = /^\`\`\`(?:json)?\\s*([\\s\\S]*?)\\s*\`\`\`$/i.exec(trimmed)
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
   const candidate = fenced?.[1] ?? trimmed
   return generatedTestCasesSchema.parse(JSON.parse(candidate) as unknown)
 }
