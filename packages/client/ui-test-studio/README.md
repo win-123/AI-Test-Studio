@@ -1,68 +1,79 @@
 ---
-description: "Manage API test environments and secrets, replay individual HTTP requests, and run sequential API workflows with assertions and redacted execution history."
+description: "Manage local test projects, requirements, versioned scenarios, API environments, secure credentials, and Host-executed API workflows in the Test Studio workspace."
 kind: "package-reference"
 ---
 
 # AI Test Studio Client Plugin
 
-The Host face exposes authenticated API test routes. HTTP requests are executed only by the Desktop Host and remain subject to the Host-owned origin policy (`AI_TEST_STUDIO_ALLOWED_ORIGINS`, with HTTP disabled unless `AI_TEST_STUDIO_ALLOW_HTTP=true`). Private, loopback, link-local and special-purpose destinations remain blocked by the API replay engine.
+English | [中文](README.zh.md)
 
 ## Summary
 
-Manage API test environments, store credentials without exposing secret material to the Renderer, and replay HTTP requests from the Desktop Host. Run sequential workflows with variable interpolation, response assertions, and extraction of values for later steps. Execution history is bounded and redacted before persistence. Network access remains subject to the Host-owned origin policy.
+Use the Test Studio workspace to manage projects, link requirements to versioned scenarios, configure API environments and secure credentials, and run API workflows through the Desktop Host. Project assets and execution history persist outside Session history. API traffic remains subject to Host-owned network policy.
 
 ## Table of Contents
 
-- [Summary](#summary)
-- [Phase 7](#phase-7)
-- [Project planning](#project-planning)
+- [Use this package](#use-this-package)
 - [Host routes](#host-routes)
-- [Workflow format](#workflow-format)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
 
 -----
 
-## Phase 7
+<a id="use-this-package"></a>
+## Use this package
 
-- Environment records and execution history use Harness `ctx.storageDomain` (`ai_test_studio`, per-record JSON backend); they do not enter Session history or the credential store.
-- Secret values are stored as `api-key` records through Harness `ctx.credentials`. The Renderer receives only secret IDs and labels; secret material is resolved inside Host immediately before execution.
-- API workflows run sequentially through the existing `ApiReplayExecutor`, including variable interpolation, secret references, JSONPath extraction, response assertions, progress events and cancellation on request disconnect.
-- Execution history retains a bounded set of redacted events. Response bodies are truncated before persistence; secret-like response fields and sensitive assertion paths are redacted.
+The workspace provides local project planning and API test execution surfaces. It keeps test assets separate from Agent Session history and sends network requests through authenticated Host routes.
 
-## Project planning
+### When to choose it
 
-The workspace stores projects, requirements, and test scenarios in the `ai_test_studio` domain. Domain format version 2 adds the `projects`, `requirements`, and `scenarios` tables and accepts version 1 data because the existing environment, secret, and execution record schemas remain unchanged. Project assets are saved independently of Session history.
+Choose this workspace when you need project-scoped requirements, reviewable test scenarios, HAR or OpenAPI imports, environment variables, secure credentials, sequential API replay, and bounded execution history. Use the existing Harness UI and Agent runtime for model conversations; this plugin does not add a test-specific Agent or prompt.
 
-The Requirements and Test Cases views support creating, editing, listing, and deleting records. A requirement cannot be deleted while a scenario references it. A project cannot be deleted while it contains requirements or scenarios. Saving an edited scenario increments its version and returns it to draft review status. Test steps are structured JSON and are validated before persistence.
+### Network authorization
+
+The Host reads the exact allowed origins from `AI_TEST_STUDIO_ALLOWED_ORIGINS`. HTTPS is the default. Set `AI_TEST_STUDIO_ALLOW_HTTP=true` only when an explicitly approved target requires HTTP. The replay engine continues to reject loopback, private, link-local, and special-purpose addresses.
 
 ## Host routes
 
-- `GET /api/test-studio/state` — project, environment, secret metadata, and recent execution summaries.
 - `GET /api/test-studio/projects` — list projects.
 - `POST /api/test-studio/projects` — create or update a project.
-- `POST /api/test-studio/projects/delete` — delete an empty project.
-- `GET /api/test-studio/assets?projectId=<project-id>` — list one project's requirements and scenarios.
+- `POST /api/test-studio/projects/delete` — delete a project with no requirements or scenarios.
+- `GET /api/test-studio/assets?projectId=<id>` — list one project's requirements and scenarios.
 - `POST /api/test-studio/requirements` — create or update a requirement.
 - `POST /api/test-studio/requirements/delete` — delete an unlinked requirement.
-- `POST /api/test-studio/scenarios` — create or update a test scenario.
+- `POST /api/test-studio/scenarios` — create or update a versioned scenario.
 - `POST /api/test-studio/scenarios/delete` — delete a scenario.
-- `POST /api/test-studio/environments` — create or update an environment.
-- `POST /api/test-studio/environments/delete` — delete an environment by ID.
-- `POST /api/test-studio/secrets` — save a secret to the Harness credential provider.
-- `POST /api/test-studio/secrets/delete` — delete a secret by ID.
-- `POST /api/test-studio/replay` — execute one request.
-- `POST /api/test-studio/workflow` — execute a sequence of 1–100 API steps.
-- `GET /api/test-studio/history?id=<execution-id>` — read one redacted execution's event details.
+- `POST /api/test-studio/replay` and `POST /api/test-studio/workflow` — execute API requests.
+- `GET /api/test-studio/state` and `GET /api/test-studio/history?id=<id>` — read workspace state and redacted execution history.
 
-The fetch transport supports GET/HEAD/POST only; mutation routes therefore use POST even for delete operations.
+## Understand the implementation
 
-## Workflow format
+<details>
+<summary>Implementation internals — click to expand</summary>
 
-Each step accepts `id`, `method`, `url`, optional `headers`, `body`, `expectedStatus`, `assertions` and `extract`. Header values may be strings or `{ "$secret": "secret-id" }`. Environment variables may be scalars or secret references. `${variable}` interpolation is supported in URL, headers and body. Use `${baseUrl}` for the saved environment base URL.
+The Host face owns durable domain access, credentials, and network execution. The Client face renders the project, requirement, scenario, and API workspaces. Project assets use the `ai_test_studio` domain rather than Session events.
 
-Assertions use `source: "status" | "header" | "json"`, an optional `path`, an operator supported by `api-replay`, and an optional `expected`. Extractions use `{ "name": "token", "path": "$.data.token" }` and become available to later steps as `${token}`.
+Domain version 2 adds project, requirement, and scenario tables. It accepts version 1 data because the existing environment, secret, and execution record schemas remain unchanged. The domain validates records at open and commits each write before updating in-memory state.
 
------
+Saving an edited scenario increments its version and returns it to draft review status. A requirement cannot be deleted while a scenario references it. A project cannot be deleted while it contains requirements or scenarios.
+
+</details>
+
+## Further Exploration
+
+- [API Import](../../test-studio/api-import/README.md) — convert HAR and OpenAPI 3 JSON documents into request assets.
+- [API Replay](../../test-studio/api-replay/README.md) — execute sequential API workflows under Host-owned network policy.
+- [Test Studio Domain](../../test-studio/domain/README.md) — shared project, requirement, scenario, and executor types.
+- [Storage Domain](../../storage/storage-domain/README.md) — durable schema-validated records.
+
+## Known Limitations and Deferred Work
+
+- Requirement files are not parsed yet; requirements are entered manually and AI-assisted analysis is not connected.
+- Scenario records are editable drafts; AI case generation, review workflows, and asset version history are not complete.
+- Playwright recording and replay, k6/JMeter execution, Java/WAR analysis, and test-specific Agent/Skill orchestration are not implemented.
+- The Reports and Extensions navigation entries remain placeholders; coverage stays unavailable without verified evidence.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -70,6 +81,6 @@ Assertions use `source: "status" | "header" | "json"`, an optional `path`, an op
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-Keep request execution and credential resolution in the Desktop Host. The Renderer should receive only secret identifiers and labels. Preserve the origin policy and redaction boundaries when extending replay or workflow behavior.
+None.
 
 </details>
