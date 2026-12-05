@@ -1,5 +1,12 @@
 import { z } from 'zod'
 
+const sourceReferenceSchema = z.object({
+  sourceType: z.enum(['document', 'url', 'har', 'openapi', 'manual', 'agent']),
+  sourceId: z.string().max(128).optional(),
+  locator: z.string().max(512).optional(),
+  excerpt: z.string().max(4000).optional(),
+}).strict()
+
 export const requirementAnalysisResultSchema = z.object({
   summary: z.string().min(1).max(4000),
   businessFlows: z.array(z.object({
@@ -44,6 +51,7 @@ export const requirementAnalysisRecordSchema = z.object({
   status: z.enum(['completed', 'reviewed', 'rejected']),
   model: z.object({ provider: z.string().min(1).max(120), name: z.string().min(1).max(160) }).strict(),
   inputHash: z.string().regex(/^[a-f0-9]{64}$/),
+  sourceRefs: z.array(sourceReferenceSchema).max(100),
   result: requirementAnalysisResultSchema,
   reviewNote: z.string().max(2000).optional(),
   createdAt: z.string(),
