@@ -1,6 +1,7 @@
 /** Durable AI Test Studio records, stored outside Session history. */
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { requirementAnalysisRecordSchema } from './requirement-analysis.js'
 
 const secretReferenceSchema = z.object({ $secret: z.string().regex(/^[a-z0-9-]{1,80}$/) }).strict()
 const environmentVariableSchema = z.union([z.string().max(4096), secretReferenceSchema])
@@ -110,19 +111,19 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 2 adds project, requirement, and scenario tables. Version 1 records
- * remain readable because the existing environment, secret, and run schemas
- * are unchanged; absent new tables are opened as empty tables by the domain
- * facility.
+ * Version 3 adds independently versioned requirement-analysis records. Older
+ * v1/v2 project, requirement, scenario, environment, secret, and execution
+ * records remain readable; the new table opens empty on older installations.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 2,
-  compatibleVersions: [1],
+  version: 3,
+  compatibleVersions: [1, 2],
   layout: 'per-record',
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
     requirements: domainTable<string, StoredRequirement>(requirementRecordSchema),
+    requirementAnalyses: domainTable<string, z.infer<typeof requirementAnalysisRecordSchema>>(requirementAnalysisRecordSchema),
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
