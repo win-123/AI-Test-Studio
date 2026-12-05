@@ -22,7 +22,7 @@ A user can query an existing payment.
       acceptanceCriteria: ['The amount must be positive.', 'The payment receives a unique identifier.'],
       locator: 'L3',
     })
-    expect(drafts[1].title).toBe('Query payment')
+    expect(drafts[1]!.title).toBe('Query payment')
   })
 
   it('does not parse headings or bullets inside fenced examples', () => {
@@ -37,20 +37,20 @@ Description.
 `, 'payment.md')
 
     expect(drafts).toHaveLength(1)
-    expect(drafts[0].acceptanceCriteria).toEqual(['Real acceptance criterion'])
+    expect(drafts[0]!.acceptanceCriteria).toEqual(['Real acceptance criterion'])
   })
 
   it('redacts token-like values from descriptions and source excerpts', () => {
     const drafts = parseRequirementDocument('## Authentication\nUse access_token=top-secret and Authorization: Bearer abc.def.ghi.', 'auth.md')
-    expect(drafts[0].description).not.toContain('top-secret')
-    expect(drafts[0].excerpt).not.toContain('abc.def.ghi')
+    expect(drafts[0]!.description).not.toContain('top-secret')
+    expect(drafts[0]!.excerpt).not.toContain('abc.def.ghi')
     expect(drafts[0].description).toContain('[REDACTED]')
   })
 
   it('creates one draft from plain text without Markdown headings', () => {
     const drafts = parseRequirementDocument('The system must reconcile a payment.', 'reconciliation.txt')
     expect(drafts).toHaveLength(1)
-    expect(drafts[0].title).toBe('reconciliation')
+    expect(drafts[0]!.title).toBe('reconciliation')
     expect(drafts[0].description).toBe('The system must reconcile a payment.')
   })
 })
