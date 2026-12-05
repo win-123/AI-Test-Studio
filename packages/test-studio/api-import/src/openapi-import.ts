@@ -92,7 +92,8 @@ function serverUrl(root: unknown, pathItem: RecordValue, operation: RecordValue,
   if (!url) return ''
   try { return new URL(url).toString().replace(/\/$/, '') } catch {
     warnings.push('The OpenAPI server URL is relative; configure an environment Base URL before replay.')
-    return ''
+    const relativePath = url.replace(/\/$/, '')
+    return relativePath.startsWith('/') ? relativePath : `/${relativePath}`
   }
 }
 
