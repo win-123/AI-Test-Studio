@@ -41,9 +41,10 @@ Description.
   })
 
   it('redacts token-like values from descriptions and source excerpts', () => {
-    const drafts = parseRequirementDocument('## Authentication\nUse access_token=top-secret and Authorization: Bearer abc.def.ghi.', 'auth.md')
+    const drafts = parseRequirementDocument('## Authentication\nUse access_token=top-secret, Authorization: Bearer abc.def.ghi, and JSON {\"password\":\"json-secret\"}.', 'auth.md')
     expect(drafts[0]!.description).not.toContain('top-secret')
     expect(drafts[0]!.excerpt).not.toContain('abc.def.ghi')
+    expect(drafts[0]!.excerpt).not.toContain('json-secret')
     expect(drafts[0]!.description).toContain('[REDACTED]')
   })
 
