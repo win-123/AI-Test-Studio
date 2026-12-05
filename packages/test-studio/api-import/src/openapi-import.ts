@@ -150,7 +150,7 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         if (!['header', 'query', 'path', 'cookie'].includes(location)) warnings.push(`Parameter "${name}" uses unsupported location "${location}".`)
         if (location === 'cookie') warnings.push(`Cookie parameter "${name}" was not imported; configure it as a secure credential.`)
       }
-      const urlPath = path.replace(/\\{([^}]+)\\}/g, (_match, name: string) => {
+      const urlPath = path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
         const value = pathValues.get(name)
         return value === undefined ? `{${name}}` : encodeURIComponent(value)
       })
