@@ -260,6 +260,13 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const safeSourceText = [safeRequirement.key + ' — ' + safeRequirement.title, safeRequirement.description, ...safeRequirement.acceptanceCriteria].filter(Boolean).join('\n')
       const controller = new AbortController()
+      const analysisSessionId = SessionId('tsa-' + randomUUID())
+      const assistantMessages: string[] = []
+      const disposeSessionEvents = ctx.on('session/event', (session, event) => {
+        if (session.id !== analysisSessionId || event.type !== 'assistant/message') return
+        const text = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('')
+        if (text) assistantMessages.push(text)
+      })
       const abort = () => {
         controller.abort(request.signal.reason)
         handle?.agent.cancel({ kind: 'user' })
@@ -268,7 +275,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (request.signal.aborted) abort()
       try {
         handle = await ctx.agents.create({
-          sessionId: SessionId('tsa-' + randomUUID()),
+          sessionId: analysisSessionId,
           agentOptions: { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) },
           signal: controller.signal,
           meta: { cwd: process.cwd() },
@@ -282,12 +289,7 @@ export async function apply(ctx: Context): Promise<void> {
         }))
         await handle.agent.whenIdle()
         if (controller.signal.aborted) return jsonError('Requirement analysis was cancelled.', 499)
-        const assistantText = handle.agent.session.snapshotEvents()
-          .filter(event => event.type === 'assistant/message')
-          .flatMap(event => event.type === 'assistant/message'
-            ? event.data.message.content.filter(block => block.type === 'text').map(block => block.text)
-            : [])
-          .join('\n')
+        const assistantText = assistantMessages.join('\n')
         if (!assistantText.trim()) return jsonError('The selected model returned no analysis text.', 502)
         const result = parseRequirementAnalysisOutput(assistantText)
         const evidenceIssues = validateAnalysisEvidence(result, safeSourceText)
@@ -308,6 +310,7 @@ export async function apply(ctx: Context): Promise<void> {
         return Response.json({ analysis: record }, { headers: { 'cache-control': 'no-store' } })
       } finally {
         request.signal.removeEventListener('abort', abort)
+        disposeSessionEvents()
       }
     } catch (error) {
       return jsonError(error instanceof Error ? error.message : 'Requirement analysis failed.', 422)
