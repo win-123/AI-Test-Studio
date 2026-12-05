@@ -458,7 +458,7 @@ export async function apply(ctx: Context): Promise<void> {
           redactText(latestRequirement.key) + ' — ' + redactText(latestRequirement.title),
           redactText(latestRequirement.description),
           ...latestRequirement.acceptanceCriteria.map(redactText),
-        ].filter(Boolean).join('\\n')
+        ].filter(Boolean).join('\n')
         const latestInputHash = createHash('sha256').update(latestSourceText).digest('hex')
         if (latestInputHash !== currentInputHash) {
           return jsonError('The requirement changed during generation. Re-analyze and review it before using these drafts.', 409)
