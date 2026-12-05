@@ -51,7 +51,7 @@ API Replay 包负责网络策略、请求执行和密钥解析。Desktop Host �
 ## 进一步探索
 
 - [API Replay](../api-replay/README.md)——在 Host 管理的网络策略下执行导入请求。
-- [AI Test Studio Client Plugin](../../client/ui-test-studio/README.md)——导入请求、配置环境并运行 API 工作流。
+- [AI Test Studio Client Plugin](../../client/ui-test-studio/README.zh.md)——导入请求、配置环境并运行 API 工作流。
 
 ## 已知限制与后续工作
 
