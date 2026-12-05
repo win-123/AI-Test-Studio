@@ -372,6 +372,15 @@ export async function apply(ctx: Context): Promise<void> {
       if (!latestAnalysis || latestAnalysis.status !== 'reviewed') {
         return jsonError('Review and confirm the latest requirement analysis before generating test cases.', 409)
       }
+      const currentSourceText = [
+        redactText(requirement.key) + ' — ' + redactText(requirement.title),
+        redactText(requirement.description),
+        ...requirement.acceptanceCriteria.map(redactText),
+      ].filter(Boolean).join('\n')
+      const currentInputHash = createHash('sha256').update(currentSourceText).digest('hex')
+      if (latestAnalysis && latestAnalysis.inputHash !== currentInputHash) {
+        return jsonError('The requirement changed after analysis. Re-analyze and review it before generating test cases.', 409)
+      }
       const sourceAgent = ctx.agents.get(SessionId(value.agentId))
       const selection = sourceAgent?.model.current()
       if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) {
