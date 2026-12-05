@@ -11,10 +11,10 @@ import type {} from '@deepseek-ai/dsh-credentials'
 import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
-import type { ExecutionEvent, ExecutionInput, TestScenario } from '@ai-test-studio/domain'
+import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
 import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
-import type { StoredEnvironment, StoredProject, StoredRequirement, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
+import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
 
@@ -196,7 +196,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = requirementRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Requirement record failed validation.')
-      const validation = validateRequirement(parsed.data)
+      const validation = validateRequirement(parsed.data as Requirement)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await requirements.put(id, parsed.data)
       return Response.json({ requirement: parsed.data }, { headers: { 'cache-control': 'no-store' } })
@@ -207,12 +207,13 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Requirement id is required.')
-      if (!requirements.get(value.id)) return jsonError('Requirement was not found.', 404)
-      if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(value.id))) return jsonError('Requirement is linked to one or more scenarios.', 409)
+      const requirementId = value.id
+      if (!requirements.get(requirementId)) return jsonError('Requirement was not found.', 404)
+      if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(requirementId))) return jsonError('Requirement is linked to one or more scenarios.', 409)
       for (const [analysisId, analysis] of requirementAnalyses.entries()) {
-        if (analysis.requirementId === value.id) await requirementAnalyses.delete(analysisId)
+        if (analysis.requirementId === requirementId) await requirementAnalyses.delete(analysisId)
       }
-      await requirements.delete(value.id)
+      await requirements.delete(requirementId)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete requirement.') }
   }), 'ai-test-studio: requirement deletion')
@@ -220,11 +221,10 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/analysis/agents', ['GET'], async () => {
     const agents = ctx.agents.list()
       .filter(agent => agent.session.header.origin !== 'subagent')
-      .map(agent => {
+      .flatMap(agent => {
         const selection = agent.model.current()
-        return selection ? { id: agent.id, provider: selection.provider, model: selection.model, status: agent.status } : undefined
+        return selection ? [{ id: String(agent.id), provider: String(selection.provider), model: String(selection.model), status: String(agent.status) }] : []
       })
-      .filter((item): item is { id: string; provider: string; model: string; status: string } => item !== undefined)
     return Response.json({ agents }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: available analysis models')
 
@@ -346,7 +346,8 @@ export async function apply(ctx: Context): Promise<void> {
       const current = requirementAnalyses.get(value.id)
       if (!current) return jsonError('Analysis record was not found.', 404)
       if (value.note !== undefined && (typeof value.note !== 'string' || value.note.length > 2000)) return jsonError('Review note is invalid.')
-      const updated = { ...current, status: value.status, ...(typeof value.note === 'string' && value.note.trim() ? { reviewNote: value.note.trim() } : {}), updatedAt: new Date().toISOString() }
+      const status = value.status as 'reviewed' | 'rejected'
+      const updated = { ...current, status, ...(typeof value.note === 'string' && value.note.trim() ? { reviewNote: value.note.trim() } : {}), updatedAt: new Date().toISOString() }
       await requirementAnalyses.put(updated.id, updated)
       return Response.json({ analysis: updated }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save analysis review.') }
@@ -501,7 +502,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = scenarioRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('Scenario record failed validation.')
-      const validation = validateScenario(parsed.data)
+      const validation = validateScenario(parsed.data as TestScenario)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       await scenarios.put(id, parsed.data)
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
