@@ -127,13 +127,10 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
       const entryIndex = operationIndex++
       const method = methodName.toUpperCase()
       const warnings: string[] = []
-      const urlPath = path.replace(/\{([^}]+)\}/g, '${$1}')
-      const base = serverUrl(root, operation)
-      const url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : urlPath
-      if (!base) warnings.push('No OpenAPI server URL was defined; configure an environment Base URL before replay.')
       const headers: ApiHeader[] = []
       const query: ApiQueryParameter[] = []
       const pathParameters = operationParameters(root, pathItem, operation)
+      const pathValues = new Map<string, string>()
       for (const parameter of pathParameters) {
         const name = text(parameter.name)
         const location = text(parameter.in)
@@ -143,11 +140,28 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         const value = redact ? '[REDACTED]' : rawValue
         if (redact) redactedValues += 1
         if (location === 'header') headers.push({ name, value, ...(redact ? { redacted: true } : {}) })
-        if (location === 'query') query.push({ name, value, ...(redact ? { redacted: true } : {}) })
-        if (location === 'path' && !rawValue) warnings.push(`Path parameter "${name}" needs a value before replay.`)
+        if (location === 'query') {
+          query.push({ name, value, ...(redact ? { redacted: true } : {}) })
+        }
+        if (location === 'path') {
+          if (!rawValue) warnings.push(`Path parameter "${name}" needs a value before replay.`)
+          else pathValues.set(name, rawValue)
+        }
         if (!['header', 'query', 'path', 'cookie'].includes(location)) warnings.push(`Parameter "${name}" uses unsupported location "${location}".`)
         if (location === 'cookie') warnings.push(`Cookie parameter "${name}" was not imported; configure it as a secure credential.`)
       }
+      const urlPath = path.replace(/\\{([^}]+)\\}/g, (_match, name: string) => {
+        const value = pathValues.get(name)
+        return value === undefined ? `{${name}}` : encodeURIComponent(value)
+      })
+      const base = serverUrl(root, operation)
+      let url = base ? `${base}${urlPath.startsWith('/') ? urlPath : `/${urlPath}`}` : urlPath
+      if (query.length) {
+        const queryString = query.map(parameter => `${encodeURIComponent(parameter.name)}=${encodeURIComponent(parameter.value)}`).join('&')
+        url += `${url.includes('?') ? '&' : '?'}${queryString}`
+      }
+      if (!base) warnings.push('No OpenAPI server URL was defined; configure an environment Base URL before replay.')
+
       if (Array.isArray(operation.security) || Array.isArray(root.security)) {
         const security = Array.isArray(operation.security) ? operation.security : root.security
         if (Array.isArray(security) && security.length) warnings.push('Authentication is required by the OpenAPI security declaration; configure credentials in the secure vault.')
@@ -187,7 +201,7 @@ export function importOpenApi(input: unknown, options: OpenApiImportOptions = {}
         ...(body ? { body } : {}),
         ...(responseStatus ? { expectedResponse: { status: responseStatus, ...(responseMime ? { mimeType: responseMime } : {}) } } : {}),
         source: { format: 'openapi', path, method, ...(operationId ? { operationId } : {}) },
-        reviewRequired: warnings.length > 0 || redactedValues > 0,
+        reviewRequired: warnings.length > 0 || headers.some(item => item.redacted) || query.some(item => item.redacted) || Boolean(body?.redacted),
         warnings,
       })
     }
