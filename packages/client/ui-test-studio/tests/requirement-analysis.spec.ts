@@ -48,6 +48,7 @@ describe('requirement analysis', () => {
     const record = {
       id: 'ra-test', projectId: 'p-test', requirementId: 'r-test', version: 1, status: 'completed',
       model: { provider: 'deepseek', name: 'deepseek-chat' }, inputHash: 'a'.repeat(64),
+      sourceRefs: [{ sourceType: 'document', sourceId: 'requirements.md', locator: 'L1-L2', excerpt: '查询区支持多选' }],
       result: validResult, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(),
     }
     expect(requirementAnalysisRecordSchema.parse(record)).toEqual(record)
