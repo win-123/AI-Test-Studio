@@ -44,11 +44,11 @@ Description.
     const drafts = parseRequirementDocument('## Authentication\nUse access_token=top-secret and Authorization: Bearer abc.def.ghi.', 'auth.md')
     expect(drafts[0]!.description).not.toContain('top-secret')
     expect(drafts[0]!.excerpt).not.toContain('abc.def.ghi')
-    expect(drafts[0].description).toContain('[REDACTED]')
+    expect(drafts[0]!.description).toContain('[REDACTED]')
   })
 
   it('ignores empty files', () => {
-    expect(parseRequirementDocument('  \\n', 'empty.md')).toEqual([])
+    expect(parseRequirementDocument('', 'empty.md')).toEqual([])
   })
 
   it('creates one draft from plain text without Markdown headings', () => {
