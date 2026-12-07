@@ -857,7 +857,7 @@ export async function apply(ctx: Context): Promise<void> {
     let abort: (() => void) | undefined
     try {
       const value = await readJson(request)
-      if (!isRecord(value) || typeof value.assetRevisionId !== 'string') return jsonError('assetRevisionId is required.')
+      if (!isRecord(value) || typeof value.assetRevisionId !== 'string' || value.captureTrace !== undefined && typeof value.captureTrace !== 'boolean') return jsonError('assetRevisionId and an optional captureTrace flag are required.')
       const asset = uiAutomationAssets.get(value.assetRevisionId)
       if (!asset) return jsonError('UI automation asset revision was not found.', 404)
       if (asset.reviewStatus !== 'approved') return jsonError('Only an approved UI automation revision can be executed.', 409)
@@ -878,6 +878,7 @@ export async function apply(ctx: Context): Promise<void> {
           workspaceRoot: project.workspacePath,
           allowedOrigins: policy.allowedOrigins,
           allowHttp: policy.allowHttp,
+          captureTrace: value.captureTrace === true,
           resolveSecret: async reference => {
             if (!/^[a-z0-9-]{1,80}$/.test(reference) || !secrets.get(reference)) throw new Error('UI automation secret reference is invalid or unavailable.')
             const record = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${reference}`))
