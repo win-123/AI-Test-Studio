@@ -1399,7 +1399,7 @@ function PerformanceWorkspace(): ReactNode {
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { setSelectedBaselineId(''); setSelectedCompareId(''); setCurrentMetrics(null); void loadHistory() }, [loadHistory])
   useEffect(() => {
-    if (!runId || (!busy && liveLogs.length === 0)) return
+    if (!runId) return
     let stopped = false
     let cursor = 0
     let timer: ReturnType<typeof setTimeout> | undefined
