@@ -82,7 +82,7 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 - The UI can select a project workspace through the Desktop native directory picker; Host canonicalizes the selected directory and persists it on the project.
 - Harness-agent AI step generation is available only from an approved UI scenario; it currently uses scenario text and a user instruction (not captured page evidence). Generated JSON is schema-validated and every generated navigation URL must match the Host origin allowlist before it is returned as an editable draft.
 - The UI now supports project/scenario selection, JSON step editing, draft version creation, review promotion, approved-version execution, cancellation, and run-history summaries.
-- A visible local Chromium recording workflow now captures navigation, semantic clicks, text/select changes, and checkbox actions. It returns editable Playwright steps to the UI editor; recording values is opt-in and defaults off, while password/OTP/token-like fields are always excluded.
+- A visible local Chromium recording workflow now captures navigation, semantic clicks, text/select changes, and checkbox actions. It returns editable Playwright steps to the UI editor; recording values is opt-in and defaults off, while password/OTP/token-like fields are always excluded. URL query strings and fragments are stripped from recorded navigation steps to avoid persisting bearer tokens or session values; users can add safe required parameters manually.
 - Opt-in local fixture and redirect-denial Playwright integration tests have been added.
 - Project/scenario deletion is blocked while UI automation revisions still reference them.
 
@@ -92,12 +92,12 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 - DNS/private-network checks beyond the explicit origin allowlist, and a security review of browser navigation edge cases.
 - Run the opt-in fixture suite with `TEST_UI_AUTOMATION_BROWSER=1 pnpm exec vitest run packages/client/ui-test-studio/tests/ui-automation.executor.integration.spec.ts` after Chromium is installed. This has not yet been executed on macOS; Windows CI coverage is also pending.
 - No Playwright browser run, typecheck, lint, or build has yet been verified for this branch.
-- Trace/video capture and richer run inspection are not implemented yet; screenshot evidence can now be opened through a Host endpoint that only serves files recorded for that run and verified inside the authorized workspace.
+- Video capture is not implemented. Trace ZIP capture is now enabled for UI runs and can be downloaded through a bounded Host endpoint; screenshot and trace files are resolved and verified inside the authorized workspace.
 
 ### Still pending in 12.3/12.4
 
 - Recording-time page evidence (before/after screenshots), improved locator disambiguation, and browser popup handling (12.3).
-- Playwright trace/video capture and richer run inspection (12.4).
+- Video capture and richer run inspection (12.4).
 
 ## Security and compatibility invariants
 
