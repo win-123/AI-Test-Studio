@@ -15,17 +15,24 @@ function classFixture(): Uint8Array {
   utf('run'); utf('()V'); utf('Code'); utf('target');
   u1(12); u2(8); u2(6);
   u1(10); u2(2); u2(9);
-  utf('LineNumberTable'); utf('SourceFile'); utf('Foo.java');\n  utf('RuntimeVisibleAnnotations');\n  utf('Lorg/springframework/web/bind/annotation/RestController;');\n  utf('Lorg/springframework/web/bind/annotation/GetMapping;');
+  utf('LineNumberTable'); utf('SourceFile'); utf('Foo.java');
+  utf('RuntimeVisibleAnnotations');
+  utf('Lorg/springframework/web/bind/annotation/RestController;');
+  utf('Lorg/springframework/web/bind/annotation/GetMapping;');
   u2(0x0021); u2(2); u2(4); u2(0); u2(0); u2(2);
   // run(): aload_0; invokevirtual sample/Foo.target()V; return
   u2(0x0001); u2(5); u2(6); u2(2); u2(7); u4(29);
   u2(1); u2(1); u4(5); u1(0x2a); u1(0xb6); u2(10); u1(0xb1);
-  u2(0); u2(1); u2(11); u4(6); u2(1); u2(0); u2(42);\n  // Runtime-visible @GetMapping on run().\n  u2(14); u4(6); u2(1); u2(16); u2(0);
+  u2(0); u2(1); u2(11); u4(6); u2(1); u2(0); u2(42);
+  // Runtime-visible @GetMapping on run().
+  u2(14); u4(6); u2(1); u2(16); u2(0);
   // target(): return
   u2(0x0001); u2(8); u2(6); u2(1); u2(7); u4(13);
   u2(0); u2(1); u4(1); u1(0xb1); u2(0); u2(0);
   // SourceFile class attribute
-  u2(2); u2(12); u4(2); u2(13);\n  // Runtime-visible @RestController on the class.\n  u2(14); u4(6); u2(1); u2(15); u2(0);
+  u2(2); u2(12); u4(2); u2(13);
+  // Runtime-visible @RestController on the class.
+  u2(14); u4(6); u2(1); u2(15); u2(0);
   return new Uint8Array(bytes);
 }
 
