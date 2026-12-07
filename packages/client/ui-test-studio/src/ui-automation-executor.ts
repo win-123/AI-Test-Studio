@@ -296,7 +296,7 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
         const el = element as HTMLInputElement
         const type = (el.getAttribute('type') || '').toLowerCase()
         const metadata = [type, el.name, el.id, el.labels?.[0]?.textContent, el.getAttribute('autocomplete'), el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' ')
-        const sensitive = /password|one-time-code|otp|token|secret|authorization|card|cvv|密码|口令|验证码|动态码|令牌|密钥|安全码/i.test(metadata)
+        const sensitive = /password|one-time-code|otp|token|secret|authorization|verification|authcode|card|cvv|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i.test(metadata)
         if (sensitive) return { sensitive: true, locator: { strategy: 'label', value: el.labels?.[0]?.textContent?.trim() || el.getAttribute('aria-label') || el.name || el.id || 'Sensitive field' } }
         const testId = el.getAttribute('data-testid')
         if (testId) return { locator: { strategy: 'test_id', value: testId } }
@@ -458,7 +458,7 @@ export async function executeUiAutomationAsset(
     })
     const closeOnAbort = () => { void browser?.close().catch(() => undefined) }
     signal.addEventListener('abort', closeOnAbort, { once: true })
-    const mask = page.locator('input[type="password"], input[autocomplete="current-password"], input[autocomplete="new-password"], input[autocomplete="one-time-code"], input[autocomplete="cc-number"], input[autocomplete="cc-csc"], input[name*="password" i], input[name*="token" i], input[name*="secret" i], [aria-label*="password" i], [aria-label*="token" i], [aria-label*="secret" i], [placeholder*="password" i], [placeholder*="token" i], [placeholder*="secret" i], [aria-label*="密码" i], [aria-label*="验证码" i], [aria-label*="令牌" i], [aria-label*="密钥" i], [placeholder*="密码" i], [placeholder*="验证码" i], [placeholder*="令牌" i], [placeholder*="密钥" i], [data-sensitive], [data-private], [data-secret]')
+    const mask = page.locator('input[type="password"], input[autocomplete="current-password"], input[autocomplete="new-password"], input[autocomplete="one-time-code"], input[autocomplete="cc-number"], input[autocomplete="cc-csc"], input[name*="password" i], input[name*="token" i], input[name*="secret" i], input[name*="otp" i], input[name*="verification" i], input[name*="authcode" i], input[name*="cvv" i], [aria-label*="password" i], [aria-label*="token" i], [aria-label*="secret" i], [aria-label*="otp" i], [aria-label*="verification" i], [aria-label*="cvv" i], [placeholder*="password" i], [placeholder*="token" i], [placeholder*="secret" i], [placeholder*="otp" i], [placeholder*="verification" i], [placeholder*="cvv" i], [aria-label*="密码" i], [aria-label*="验证码" i], [aria-label*="动态码" i], [aria-label*="口令" i], [aria-label*="令牌" i], [aria-label*="密钥" i], [aria-label*="安全码" i], [placeholder*="密码" i], [placeholder*="验证码" i], [placeholder*="动态码" i], [placeholder*="口令" i], [placeholder*="令牌" i], [placeholder*="密钥" i], [placeholder*="安全码" i], [data-sensitive], [data-private], [data-secret]')
 
     try {
       for (let index = 0; index < asset.steps.length; index += 1) {
