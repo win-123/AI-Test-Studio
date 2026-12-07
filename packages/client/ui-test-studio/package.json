@@ -43,7 +43,8 @@
   "bundledDependencies": [
     "@ai-test-studio/api-replay",
     "@ai-test-studio/domain",
-    "@ai-test-studio/performance-engine"
+    "@ai-test-studio/performance-engine",
+    "@ai-test-studio/java-coverage"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -71,7 +72,8 @@
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "zod": "4.6.6",
     "@deepseek-ai/dsh-llm": "workspace:*",
-    "playwright": "1.61.1"
+    "playwright": "1.61.1",
+    "@ai-test-studio/java-coverage": "workspace:*"
   },
   "files": [
     "lib/index.js",
