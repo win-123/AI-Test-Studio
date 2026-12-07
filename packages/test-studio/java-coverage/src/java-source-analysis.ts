@@ -253,13 +253,6 @@ export function analyzeJavaSource(source: string, sourceFile = 'Unknown.java'): 
   return { packageName, types, methods, calls, diagnostics };
 }
 
-function callArgumentCount(tokens: Token[], line: number, name: string): number {
-  const index = tokens.findIndex((token, i) => token.line === line && token.value === name && tokens[i + 1]?.value === '(');
-  if (index < 0) return -1;
-  const end = matching(tokens, index + 1, '(', ')');
-  return end < 0 ? -1 : countParameters(tokens, index + 1, end);
-}
-
 export interface UncoveredMethodSourceLink {
   className: string;
   methodName: string;
