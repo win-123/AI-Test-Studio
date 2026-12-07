@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema, uiAutomationStepSchema } from '../src/ui-automation.js'
-import { buildRecordedUiAutomationSteps, isAllowedUiAutomationUrl, matchesUiAutomationUrlPattern } from '../src/ui-automation-executor.js'
+import { buildRecordedUiAutomationSteps, isAllowedUiAutomationUrl, matchesUiAutomationUrlPattern, sanitizeRecordedUiUrl } from '../src/ui-automation-executor.js'
 
 const validStep = {
   id: 'step-1',
@@ -8,6 +8,13 @@ const validStep = {
   title: 'Open account menu',
   locator: { strategy: 'role', role: 'button', value: 'Account' },
 }
+
+describe('recorded URL privacy', () => {
+  it('removes query parameters and fragments that may contain tokens', () => {
+    expect(sanitizeRecordedUiUrl('https://example.test/login?token=secret&next=%2Fhome#access_token=secret'))
+      .toBe('https://example.test/login')
+  })
+})
 
 describe('UI browser recording conversion', () => {
   it('converts semantic actions and excludes sensitive field actions', () => {
