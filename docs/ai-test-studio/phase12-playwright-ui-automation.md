@@ -92,7 +92,7 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 - DNS/private-network checks beyond the explicit origin allowlist, and a security review of browser navigation edge cases.
 - Run the opt-in fixture suite with `TEST_UI_AUTOMATION_BROWSER=1 pnpm exec vitest run packages/client/ui-test-studio/tests/ui-automation.executor.integration.spec.ts` after Chromium is installed. This has not yet been executed on macOS; Windows CI coverage is also pending.
 - No Playwright browser run, typecheck, lint, or build has yet been verified for this branch.
-- Video capture is not implemented. Trace ZIP capture is now enabled for UI runs and can be downloaded through a bounded Host endpoint; screenshot and trace files are resolved and verified inside the authorized workspace.
+- Video capture is not implemented. Trace ZIP capture is available only after an explicit per-run UI opt-in; DOM snapshots and screenshots are disabled in trace collection, but network metadata may still be present. Trace files are downloaded through a bounded Host endpoint and resolved inside the authorized workspace.
 
 ### Still pending in 12.3/12.4
 
