@@ -76,7 +76,7 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 - Host APIs for listing and inspecting asset revisions, saving drafts, and reviewing revisions.
 - Domain v5 adds durable UI run records; v1-v4 compatibility is retained, including legacy v4 assets without the newer `assetId`.
 - Pinned Playwright 1.61.1 dependency and a Host-only local executor for navigation, locator actions, assertions, waits, screenshots, and cancellation.
-- Exact-origin checks apply to browser requests and WebSockets. HTTP is denied unless `AI_TEST_STUDIO_ALLOW_HTTP=true`; the configured origin must also be present in `AI_TEST_STUDIO_ALLOWED_ORIGINS`.
+- Exact-origin checks apply to browser requests and WebSockets. HTTP is denied unless `AI_TEST_STUDIO_ALLOW_HTTP=true`; the configured origin must also be present in `AI_TEST_STUDIO_ALLOWED_ORIGINS`. DNS resolution blocks private/reserved addresses by default; explicitly approved intranet testing additionally requires `AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK=true`. DNS is still resolved by Chromium after the preflight, so OS/network egress controls remain necessary against DNS rebinding.
 - Sensitive UI fill steps use references to the existing Host credential vault; plaintext values are rejected for password/token/OTP-like locators. Secret values never enter the asset or run event log, and screenshots mask common sensitive fields.
 - Run history and detail APIs persist summaries, bounded events, and workspace-relative evidence paths.
 - The UI can select a project workspace through the Desktop native directory picker; Host canonicalizes the selected directory and persists it on the project.
@@ -89,7 +89,7 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 ### Still pending before 12.2 acceptance
 
 - Automatic browser installation is not included. The UI now checks whether the pinned Chromium executable exists and shows the setup command; install Chromium with `pnpm --filter @deepseek-ai/dsh-client-ui-test-studio exec playwright install chromium`.
-- DNS/private-network checks beyond the explicit origin allowlist, and a security review of browser navigation edge cases.
+- A deeper DNS-pinning/egress-proxy design for environments where DNS rebinding is in scope.
 - Run the opt-in fixture suite with `TEST_UI_AUTOMATION_BROWSER=1 pnpm exec vitest run packages/client/ui-test-studio/tests/ui-automation.executor.integration.spec.ts` after Chromium is installed. This has not yet been executed on macOS; Windows CI coverage is also pending.
 - No Playwright browser run, typecheck, lint, or build has yet been verified for this branch.
 - Video capture is not implemented. Trace ZIP capture is available only after an explicit per-run UI opt-in; DOM snapshots and screenshots are disabled in trace collection, but network metadata may still be present. Trace files are downloaded through a bounded Host endpoint and resolved inside the authorized workspace. Run detail UI now displays persisted redacted step events. Run history now opens persisted, redacted step events alongside screenshot and trace evidence.
