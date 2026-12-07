@@ -1354,8 +1354,19 @@ export async function apply(ctx: Context): Promise<void> {
         total: run.total, passed: run.passed, failed: run.failed, message: run.message,
       })
     }
+    for (const [, run] of executions.entries()) {
+      if (run.projectId !== projectId) continue
+      reports.push({
+        id: run.id, projectId, category: 'api', status: run.status,
+        startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs,
+        title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow',
+        scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion,
+        total: run.total, passed: run.passed, failed: run.failed, message: run.message,
+      })
+    }
     try {
-      const root = await realpath(project.workspacePath)
+      if (project.workspacePath) {
+        const root = await realpath(project.workspacePath)
       const directory = resolve(root, '.ai-test-studio', 'artifacts', 'performance')
       const actualDirectory = await realpath(directory)
       const relativeDirectory = relative(root, actualDirectory)
@@ -1387,7 +1398,7 @@ export async function apply(ctx: Context): Promise<void> {
     const projectId = new URL(request.url).searchParams.get('projectId')
     if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
     const project = projects.get(projectId)
-    if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before reading reports.', 409)
+    if (!project) return jsonError('Project was not found.', 404)
     const reports: Array<Record<string, unknown>> = []
     for (const [, run] of uiAutomationRuns.entries()) {
       if (run.projectId !== projectId) continue
@@ -1426,15 +1437,16 @@ export async function apply(ctx: Context): Promise<void> {
           } catch { /* Ignore incomplete or unsafe report files. */ }
         }
       }
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return jsonError(error instanceof Error ? error.message : 'Unable to read performance reports.', 422)
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
     return Response.json({
       reports: reports.slice(0, 100),
-      availableCategories: ['ui', 'performance'],
-      omittedCategories: ['api'],
-      note: 'API replay records are not yet linked to a project id in the durable execution schema, so they are intentionally excluded rather than attributed to the wrong project.',
+      availableCategories: ['ui', 'api', 'performance'],
+      omittedCategories: [],
+      note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.',
     }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: unified project report center')
 
