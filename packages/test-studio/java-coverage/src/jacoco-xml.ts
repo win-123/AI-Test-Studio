@@ -39,7 +39,7 @@ function decodeXml(value: string): string {
       || (codePoint >= 0xe000 && codePoint <= 0xfffd)
       || (codePoint >= 0x10000 && codePoint <= 0x10ffff);
     if (!Number.isInteger(codePoint) || !validXmlCharacter) {
-      throw new Error(\`Invalid XML character reference: &\${token};\`);
+      throw new Error(`Invalid XML character reference: &\${token};`);
     }
     return String.fromCodePoint(codePoint);
   });
@@ -53,7 +53,7 @@ function parseAttributes(source: string): Record<string, string> {
   while ((match = pattern.exec(source)) !== null) {
     if (source.slice(consumed, match.index).trim()) throw new Error('Malformed XML attribute list');
     const name = match[1]!;
-    if (Object.hasOwn(attributes, name)) throw new Error(\`Duplicate XML attribute: \${name}\`);
+    if (Object.hasOwn(attributes, name)) throw new Error(`Duplicate XML attribute: \${name}`);
     const quoted = match[2]!;
     attributes[name] = decodeXml(quoted.slice(1, -1));
     consumed = pattern.lastIndex;
