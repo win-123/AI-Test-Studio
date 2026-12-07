@@ -69,3 +69,13 @@ Static source indexing is separate from JaCoCo runtime coverage. It does not cla
 `linkUncoveredJaCoCoMethods(report, analyses)` matches uncovered JaCoCo methods to indexed Java methods using the JVM method descriptor's parameter arity. It only returns a source method ID when exactly one candidate exists. Same-name, same-arity overloads remain `ambiguous`; synthetic methods, inherited methods and unavailable sources remain `not_found`.
 
 This conservative link is useful for navigation and gap triage, but it is not test-to-method attribution and does not identify which test should cover a method.
+
+## Java class-file analysis
+
+`analyzeJavaClassFile(bytes, options?)` parses a bounded Java `.class` byte array without loading or executing the class. It reports class/superclass/interface metadata, method descriptors and access flags, bytecode invocation instructions, bytecode offsets, and source lines when a `LineNumberTable` is present. The default class-file size limit is 64 MiB and can be lowered or raised explicitly.
+
+`buildJavaBytecodeCallGraph(analyses)` links symbolic method references across the supplied class files by exact JVM owner, name and descriptor. Calls to classes not included in the input remain external; `invokedynamic` sites remain dynamic and unresolved.
+
+`linkJavaBytecodeMethodsToSource(bytecode, sources)` correlates methods with the source index using class name, method name and descriptor parameter arity. Ambiguous overloads remain ambiguous because the lightweight source index does not perform Java type resolution.
+
+This parser is a static bytecode index, not a JVM verifier or execution engine. It does not evaluate control flow, resolve reflection, infer runtime dispatch targets, unpack JAR/WAR files, or provide runtime coverage. JaCoCo instrumentation data remains the source of runtime coverage.
