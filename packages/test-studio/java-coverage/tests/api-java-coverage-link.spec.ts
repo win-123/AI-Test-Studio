@@ -126,6 +126,24 @@ describe('linkApiCasesToSpringJavaCoverage', () => {
     expect(link?.coverage.status).toBe('not_linked');
   });
 
+  it('keeps a declared route ambiguous when an overlapping mapping has no declared method', () => {
+    const [link] = linkApiCasesToSpringJavaCoverage([{
+      id: 'case-overlap-unknown', method: 'GET', url: '/api/payments/42',
+    }], framework([
+      endpoint(),
+      endpoint({
+        id: 'sample/LegacyController#route()V /api/payments/{id}',
+        controllerClass: 'sample/LegacyController',
+        httpMethods: [],
+      }),
+    ]));
+
+    expect(link?.status).toBe('ambiguous');
+    expect(link?.endpointIds).toEqual([]);
+    expect(link?.candidateEndpointIds).toHaveLength(2);
+    expect(link?.coverage.status).toBe('not_linked');
+  });
+
   it('rejects malformed URLs and credential-bearing URLs', () => {
     const links = linkApiCasesToSpringJavaCoverage([
       { id: 'bad-url', method: 'GET', url: 'http://[' },
