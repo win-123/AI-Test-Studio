@@ -295,7 +295,7 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
       const identify = (element: Element): Record<string, unknown> | null => {
         const el = element as HTMLInputElement
         const type = (el.getAttribute('type') || '').toLowerCase()
-        const metadata = [type, el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' ')
+        const metadata = [type, el.name, el.id, el.labels?.[0]?.textContent, el.getAttribute('autocomplete'), el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' ')
         const sensitive = /password|one-time-code|otp|token|secret|authorization|card|cvv|密码|口令|验证码|动态码|令牌|密钥|安全码/i.test(metadata)
         if (sensitive) return { sensitive: true, locator: { strategy: 'label', value: el.labels?.[0]?.textContent?.trim() || el.getAttribute('aria-label') || el.name || el.id || 'Sensitive field' } }
         const testId = el.getAttribute('data-testid')
