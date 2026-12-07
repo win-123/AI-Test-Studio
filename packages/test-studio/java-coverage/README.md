@@ -79,3 +79,21 @@ This conservative link is useful for navigation and gap triage, but it is not te
 `linkJavaBytecodeMethodsToSource(bytecode, sources)` correlates methods with the source index using class name, method name and descriptor parameter arity. Ambiguous overloads remain ambiguous because the lightweight source index does not perform Java type resolution.
 
 This parser is a static bytecode index, not a JVM verifier or execution engine. It does not evaluate control flow, resolve reflection, infer runtime dispatch targets, unpack JAR/WAR files, or provide runtime coverage. JaCoCo instrumentation data remains the source of runtime coverage.
+
+## WAR/JAR archive inventory
+
+`inspectJavaArchive(bytes, options?)` reads ZIP end records, the central directory, and each local file header to produce a metadata-only inventory for JAR and WAR archives. Pass the original filename through `fileName` to label the archive as `jar`, `war`, or generic `zip`.
+
+The inventory classifies `WEB-INF/classes` application classes, `WEB-INF/lib` dependency JARs, `WEB-INF/web.xml`, `META-INF/MANIFEST.MF`, class files, and nested JARs. It does not extract or inflate entries, create files, load Java classes, execute bytecode, or invoke shell utilities.
+
+Security boundaries:
+
+- Archive bytes default to a 128 MiB maximum; entry count defaults to 20,000.
+- A single declared uncompressed entry defaults to at most 64 MiB; aggregate declared uncompressed size defaults to 512 MiB.
+- Declared compression ratio defaults to at most 200:1.
+- ZIP64 and multi-disk archives are rejected rather than partially interpreted.
+- Central-directory and local-header metadata, offsets, names, sizes and CRC declarations are checked for consistency.
+- Absolute paths, drive-prefixed paths, NULs, dot segments and parent traversal are marked unsafe. Duplicate names, encrypted entries and Unix symbolic links are reported in diagnostics and are never followed.
+- Only ASCII or UTF-8 entry names are accepted. Unsupported compression methods are inventoried but never decompressed.
+
+The inventory is a structural index, not proof that archive contents are valid Java classes or safe to execute. A later extraction phase, if introduced, must independently enforce streaming decompression limits, CRC verification, path containment and workspace authorization. Static archive inventory must not be represented as JaCoCo runtime coverage.
