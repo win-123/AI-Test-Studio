@@ -1191,6 +1191,11 @@ export async function apply(ctx: Context): Promise<void> {
       const allowedOrigins = new Set(policy.allowedOrigins.map(origin => { try { return new URL(origin).origin } catch { return '' } }).filter(Boolean))
       for (const item of scenario.requests) {
         if (!item || typeof item.url !== 'string') return jsonError('Invalid performance request URL.')
+        for (const [headerName, headerValue] of Object.entries(item.headers ?? {})) {
+          if (SENSITIVE_FIELD.test(headerName) && typeof headerValue === 'string' && headerValue.length > 0) {
+            return jsonError('Do not embed credentials in performance scripts. Secret injection must be configured through a protected runtime adapter.', 422)
+          }
+        }
         let target: URL
         try { target = new URL(item.url, scenario.baseUrl) } catch { return jsonError('Performance request URL is invalid.') }
         if (target.username || target.password || !['http:', 'https:'].includes(target.protocol)
