@@ -412,7 +412,7 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
         const target = event.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null
         if (!target) return
         if (target instanceof HTMLSelectElement) send('select', target, target.value)
-        else if (target.type === 'checkbox' || target.type === 'radio') send(target.checked ? 'check' : 'uncheck', target)
+        else if (target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')) send(target.checked ? 'check' : 'uncheck', target)
         else if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) send('fill', target, target.value)
       }, true)
     }, options.captureTextValues === true)
