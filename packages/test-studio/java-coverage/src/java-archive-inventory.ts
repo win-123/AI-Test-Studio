@@ -140,7 +140,7 @@ function normalizeEntryPath(path: string): { normalizedPath: string; safe: boole
   const safe = !normalizedPath.includes('\0')
     && !normalizedPath.startsWith('/')
     && !/^[a-zA-Z]:/.test(normalizedPath)
-    && !segments.some(segment => segment === '..');
+    && !segments.some(segment => segment === '..' || segment === '.');
   return { normalizedPath, safe };
 }
 
@@ -228,7 +228,7 @@ export function inspectJavaArchive(
     const flags = central.u2();
     const compressionMethod = central.u2();
     central.u2(); central.u2(); // modification time/date
-    central.u4(); // CRC-32
+    const centralCrc = central.u4(); // CRC-32
     const compressedSize = central.u4();
     const uncompressedSize = central.u4();
     const nameLength = central.u2();
@@ -290,12 +290,8 @@ export function inspectJavaArchive(
       throw new Error(`ZIP local and central headers disagree: ${path}`);
     }
     if ((flags & 0x0008) === 0
-      && (localCrc !== readU4(bytes, centralOffset + 0) /* replaced below */
-        || localCompressed !== compressedSize || localUncompressed !== uncompressedSize)) {
-      // CRC is checked against the central record below; size fields must agree when no data descriptor is used.
-      if (localCompressed !== compressedSize || localUncompressed !== uncompressedSize) {
-        throw new Error(`ZIP local and central sizes disagree: ${path}`);
-      }
+      && (localCrc !== centralCrc || localCompressed !== compressedSize || localUncompressed !== uncompressedSize)) {
+      throw new Error(`ZIP local and central metadata disagree: ${path}`);
     }
     const dataStart = local.offset;
     const dataEnd = dataStart + compressedSize;
