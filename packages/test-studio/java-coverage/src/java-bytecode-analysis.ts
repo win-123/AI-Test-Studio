@@ -45,7 +45,7 @@ type CpEntry =
   | { tag: 9 | 10 | 11; classIndex: number; nameAndTypeIndex: number }
   | { tag: 12; nameIndex: number; descriptorIndex: number }
   | { tag: 17 | 18; bootstrapIndex: number; nameAndTypeIndex: number }
-  | { tag: number };
+  | { tag: 3 | 4 | 5 | 6 | 8 | 15 | 16 | 19 | 20 };
 
 class ClassReader {
   offset = 0;
