@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema, uiAutomationStepSchema } from '../src/ui-automation.js'
-import { buildRecordedUiAutomationSteps, isAllowedUiAutomationUrl, matchesUiAutomationUrlPattern, sanitizeRecordedUiUrl } from '../src/ui-automation-executor.js'
+import { buildRecordedUiAutomationSteps, isAllowedUiAutomationUrl, isAllowedUiAutomationRequestUrl, isPrivateUiAutomationIpAddress, matchesUiAutomationUrlPattern, sanitizeRecordedUiUrl } from '../src/ui-automation-executor.js'
 
 const validStep = {
   id: 'step-1',
@@ -84,6 +84,16 @@ describe('UI automation asset schema', () => {
     ]))
     expect(steps).toHaveLength(2)
     expect(() => parseGeneratedUiAutomationSteps(JSON.stringify([{ id: 'step-1', kind: 'shell', title: 'Run shell' }]))).toThrow()
+  })
+
+  it('blocks private and reserved IP ranges unless private-network access is explicitly enabled', async () => {
+    for (const address of ['127.0.0.1', '10.0.0.8', '172.16.0.1', '192.168.1.2', '169.254.169.254', '::1', 'fc00::1', 'fe80::1']) {
+      expect(isPrivateUiAutomationIpAddress(address)).toBe(true)
+    }
+    expect(isPrivateUiAutomationIpAddress('1.1.1.1')).toBe(false)
+    expect(isPrivateUiAutomationIpAddress('2606:4700:4700::1111')).toBe(false)
+    expect(await isAllowedUiAutomationRequestUrl('http://127.0.0.1:4173/', ['http://127.0.0.1:4173'], true)).toBe(false)
+    expect(await isAllowedUiAutomationRequestUrl('http://127.0.0.1:4173/', ['http://127.0.0.1:4173'], true, true)).toBe(true)
   })
 
   it('requires explicit HTTPS origins and blocks credentials or non-web protocols', () => {
