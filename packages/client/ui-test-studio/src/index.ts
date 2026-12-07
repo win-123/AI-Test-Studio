@@ -1252,7 +1252,13 @@ export async function apply(ctx: Context): Promise<void> {
           scenarioId: scenario.id,
           scenarioName: scenario.name,
           engine: value.engine,
-          run: safeResult,
+          run: {
+            id: safeResult.id, engine: safeResult.engine, status: safeResult.status,
+            startedAt: safeResult.startedAt, finishedAt: safeResult.finishedAt,
+            durationMs: safeResult.durationMs, exitCode: safeResult.exitCode,
+            outputTruncated: safeResult.outputTruncated, message: safeResult.message,
+            artifacts: safeResult.artifacts,
+          },
           metrics: metrics ?? null,
           warnings: reportWarnings,
           savedAt: new Date().toISOString(),
@@ -1296,13 +1302,15 @@ export async function apply(ctx: Context): Promise<void> {
       if (!relativeDirectory || relativeDirectory.startsWith('..') || isAbsolute(relativeDirectory)) return jsonError('Performance history path escaped the selected workspace.', 403)
       const entries = await readdir(actualDirectory, { withFileTypes: true })
       const reports: JsonRecord[] = []
-      for (const entry of entries) {
+      for (const entry of entries.filter(item => item.isDirectory()).slice(0, 200)) {
         if (!entry.isDirectory() || !/^[a-zA-Z0-9-]{8,80}$/.test(entry.name)) continue
         try {
           const reportPath = resolve(actualDirectory, entry.name, 'report.json')
           const actualReportPath = await realpath(reportPath)
           const reportRelative = relative(actualDirectory, actualReportPath)
           if (!reportRelative || reportRelative.startsWith('..') || isAbsolute(reportRelative)) continue
+          const reportInfo = await stat(actualReportPath)
+          if (!reportInfo.isFile() || reportInfo.size > 256 * 1024) continue
           const report = JSON.parse(await readFile(actualReportPath, 'utf8')) as unknown
           if (isRecord(report) && report.projectId === projectId && report.schemaVersion === 1) reports.push(report)
         } catch { /* Ignore incomplete or unreadable report directories. */ }
