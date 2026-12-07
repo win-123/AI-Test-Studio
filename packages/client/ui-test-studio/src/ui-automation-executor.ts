@@ -178,6 +178,7 @@ export interface UiAutomationRecordingOptions {
   allowedOrigins: string[]
   allowHttp?: boolean
   startUrl: string
+  headless?: boolean
   captureTextValues?: boolean
   onStopped?: (recordingId: string) => void
 }
@@ -219,12 +220,12 @@ export function sanitizeRecordedUiUrl(value: string): string {
  * Opens a visible local Chromium window and records semantic browser actions.
  * Text values are excluded by default; sensitive fields are never captured.
  */
-export async function startUiAutomationRecording(options: UiAutomationRecordingOptions): Promise<{ recordingId: string; startedAt: string }> {
+export async function startUiAutomationRecording(options: UiAutomationRecordingOptions): Promise<{ recordingId: string; startedAt: string; page: Page }> {
   if (activeRecordings.size >= MAX_ACTIVE_RECORDINGS) throw new Error('A UI recording session is already active.')
   if (!isAllowedUiAutomationUrl(options.startUrl, options.allowedOrigins, options.allowHttp)) {
     throw new Error('Recording start URL is not in the explicit origin allowlist.')
   }
-  const browser = await chromium.launch({ headless: false, timeout: 30_000 })
+  const browser = await chromium.launch({ headless: options.headless ?? false, timeout: 30_000 })
   let recordingId: string | undefined
   try {
     const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', ignoreHTTPSErrors: false })
@@ -344,7 +345,7 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
       if (session.timer) clearTimeout(session.timer)
       session.onStopped?.(recordingId!)
     })
-    return { recordingId, startedAt: new Date(session.startedAt).toISOString() }
+    return { recordingId, startedAt: new Date(session.startedAt).toISOString(), page }
   } catch (error) {
     if (recordingId) {
       const session = activeRecordings.get(recordingId)
