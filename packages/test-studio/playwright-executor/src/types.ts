@@ -28,6 +28,8 @@ export interface PlaywrightSession {
 export interface PlaywrightExecutorOptions {
   /** Host-owned browser launch. Do not accept executable paths or launch args from Renderer. */
   launch(input: { executionId: EntityId; workspaceRoot: string; signal: AbortSignal }): Promise<PlaywrightSession>;
+  /** Enforce the Host-owned origin allowlist and DNS/IP egress policy before each navigation. */
+  assertNavigationAllowed(url: string, input: { executionId: EntityId; projectId: EntityId }): Promise<void>;
   /** Host validates and persists bytes inside the authorized execution artifact directory. */
   saveArtifact(input: {
     executionId: EntityId;
