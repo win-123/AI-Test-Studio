@@ -257,6 +257,10 @@ describe('package dependency scope', () => {
       .toEqual(['SESSION_FORMAT_VERSION', 'appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-session-title']).toEqual(['normalizeSessionTitle'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-timeout']).toEqual(['deadline', 'timeoutOf'])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@ai-test-studio/performance-engine']).toEqual([
+      'detectPerformanceRuntimes', 'generateJMeterPlan', 'generateK6Script',
+      'runPerformanceProcess', 'analyzePerformanceOutput', 'evaluatePerformanceQualityGate',
+    ])
   })
 
   it('discovers the Client directory, dsh.client declarations, and configured Host packages', () => {
