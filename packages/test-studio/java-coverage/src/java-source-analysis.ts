@@ -173,7 +173,7 @@ export function analyzeJavaSource(source: string, sourceFile = 'Unknown.java'): 
   }
   const packageName = packageParts.join('.');
   const types: JavaSourceType[] = [];
-  const typeKeywords = new Map([['class', 'class'], ['interface', 'interface'], ['enum', 'enum'], ['record', 'record']] as const);
+  const typeKeywords = new Map<string, JavaSourceType['kind']>([['class', 'class'], ['interface', 'interface'], ['enum', 'enum'], ['record', 'record']]);
 
   for (let i = 0; i < tokens.length - 2; i++) {
     const kind = typeKeywords.get(tokens[i]!.value);
