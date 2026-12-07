@@ -9,7 +9,7 @@ function classFixture(): Uint8Array {
   const u2 = (n: number) => { u1(n >>> 8); u1(n); };
   const u4 = (n: number) => { u1(n >>> 24); u1(n >>> 16); u1(n >>> 8); u1(n); };
   const utf = (value: string) => { u1(1); u2(value.length); for (const ch of value) u1(ch.charCodeAt(0)); };
-  u4(0xcafebabe); u2(0); u2(61); u2(17);
+  u4(0xcafebabe); u2(0); u2(61); u2(22);
   utf('sample/Foo'); u1(7); u2(1);
   utf('java/lang/Object'); u1(7); u2(3);
   utf('run'); utf('()V'); utf('Code'); utf('target');
@@ -19,20 +19,24 @@ function classFixture(): Uint8Array {
   utf('RuntimeVisibleAnnotations');
   utf('Lorg/springframework/web/bind/annotation/RestController;');
   utf('Lorg/springframework/web/bind/annotation/GetMapping;');
+  utf('value'); utf('/payments');
+  utf('Lorg/springframework/web/bind/annotation/RequestMapping;');
+  utf('path'); utf('/api');
   u2(0x0021); u2(2); u2(4); u2(0); u2(0); u2(2);
   // run(): aload_0; invokevirtual sample/Foo.target()V; return
   u2(0x0001); u2(5); u2(6); u2(2); u2(7); u4(29);
   u2(1); u2(1); u4(5); u1(0x2a); u1(0xb6); u2(10); u1(0xb1);
   u2(0); u2(1); u2(11); u4(6); u2(1); u2(0); u2(42);
   // Runtime-visible @GetMapping on run().
-  u2(14); u4(6); u2(1); u2(16); u2(0);
+  u2(14); u4(12); u2(1); u2(16); u2(1); u2(17); u1(91); u2(1); u1(115); u2(18);
   // target(): return
   u2(0x0001); u2(8); u2(6); u2(1); u2(7); u4(13);
   u2(0); u2(1); u4(1); u1(0xb1); u2(0); u2(0);
   // SourceFile class attribute
   u2(2); u2(12); u4(2); u2(13);
-  // Runtime-visible @RestController on the class.
-  u2(14); u4(6); u2(1); u2(15); u2(0);
+  // Runtime-visible @RestController and class-level @RequestMapping(path = ["/api"]).
+  u2(14); u4(18); u2(2); u2(15); u2(0);
+  u2(19); u2(1); u2(20); u1(91); u2(1); u1(115); u2(21);
   return new Uint8Array(bytes);
 }
 
@@ -55,6 +59,7 @@ describe('analyzeJavaClassFile', () => {
     const result = analyzeJavaClassFile(classFixture());
     expect(result.annotations.map(annotation => annotation.descriptor)).toEqual([
       'Lorg/springframework/web/bind/annotation/RestController;',
+      'Lorg/springframework/web/bind/annotation/RequestMapping;',
     ]);
     expect(result.methods[0]?.annotations.map(annotation => annotation.descriptor)).toEqual([
       'Lorg/springframework/web/bind/annotation/GetMapping;',
@@ -88,7 +93,7 @@ describe('analyzeJavaClassFile', () => {
       controllerClass: 'sample/Foo',
       methodName: 'run',
       httpMethods: ['GET'],
-      path: '',
+      path: '/api/payments',
       downstreamComponents: ['sample/PaymentService'],
       reachableMethodIds: ['sample/Foo#run()V', 'sample/PaymentService#save()V'],
     });
