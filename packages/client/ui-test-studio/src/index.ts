@@ -1286,7 +1286,11 @@ export async function apply(ctx: Context): Promise<void> {
           if (runLog.events.length > MAX_PERFORMANCE_LOG_EVENTS) runLog.events.splice(0, runLog.events.length - MAX_PERFORMANCE_LOG_EVENTS)
         }
         completedPerformanceRuns.set(value.runId, safeResult)
-        while (completedPerformanceRuns.size > 50) completedPerformanceRuns.delete(completedPerformanceRuns.keys().next().value!)
+        while (completedPerformanceRuns.size > 50) {
+          const oldestId = completedPerformanceRuns.keys().next().value!
+          completedPerformanceRuns.delete(oldestId)
+          performanceRunLogs.delete(oldestId)
+        }
         return Response.json({ run: safeResult, metrics: metrics ?? null, qualityGate, outcome, warnings: reportWarnings, report }, { headers: { 'cache-control': 'no-store' } })
       } finally {
         activePerformanceRuns.delete(value.runId)
