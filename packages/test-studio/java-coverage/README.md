@@ -39,3 +39,27 @@ The importer accepts JaCoCo XML text and does not read files, execute Java, extr
 - `pnpm --filter @ai-test-studio/java-coverage test`
 
 This package reports runtime coverage only from imported JaCoCo instrumentation output. Static Java/WAR inspection must remain a separate analysis capability and must not be presented as execution coverage.
+
+## Java source indexing (static analysis)
+
+`analyzeJavaSource(source, sourceFile?)` provides a dependency-free, best-effort source index:
+
+- package and top-level class/interface/enum/record declarations;
+- method names, source line numbers and parameter counts;
+- method call sites with receiver and argument count;
+- conservative same-class call resolution when exactly one method matches by name and arity.
+
+Example:
+
+```ts
+import { analyzeJavaSource } from '@ai-test-studio/java-coverage';
+
+const index = analyzeJavaSource(javaSource, 'PaymentService.java');
+console.log(index.methods);
+console.log(index.calls);
+console.log(index.diagnostics);
+```
+
+This is a lightweight lexical index, not a full Java compiler AST. It does not resolve overloads by Java type system, inherited methods, reflection, dynamic dispatch, lambdas, generated code or cross-module symbols. Unresolved targets remain `null`; consumers must not infer a confirmed call edge from a name-only match. Use compiler-backed analysis for refactoring-grade semantics.
+
+Static source indexing is separate from JaCoCo runtime coverage. It does not claim that any method or branch executed.
