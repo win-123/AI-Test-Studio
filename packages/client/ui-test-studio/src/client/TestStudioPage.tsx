@@ -5,6 +5,12 @@ import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './TestStudioPage.module.css'
 
+declare global {
+  interface Window {
+    __DSH_DIRECTORY_PICKER__?: { pick(): Promise<string | null> }
+  }
+}
+
 type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'performance' | 'runs' | 'reports' | 'extensions'
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
@@ -169,6 +175,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
         />
       ) : active === 'requirements' || active === 'cases' ? (
         <PlanningWorkspace mode={active} />
+      ) : active === 'ui' ? (
+        <UiAutomationWorkspace />
       ) : (
         <div className={css.content}>
           <section className={css.moduleHero}>
@@ -387,6 +395,305 @@ function ApiWorkspace(props: {
   </div>
 }
 
+
+
+type UiProject = { id: string; name: string; workspacePath?: string }
+type UiScenario = { id: string; title: string; scenarioType: string; version: number; reviewStatus: string }
+type UiAsset = { assetId?: string; id: string; projectId: string; scenarioId: string; scenarioVersion: number; name: string; version: number; reviewStatus: string; source: string; steps: Array<Record<string, unknown>> }
+type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; evidence: Array<{ kind: string; path: string }> }
+
+function UiAutomationWorkspace(): ReactNode {
+  const [projects, setProjects] = useState<UiProject[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [scenarios, setScenarios] = useState<UiScenario[]>([])
+  const [scenarioId, setScenarioId] = useState('')
+  const [assets, setAssets] = useState<UiAsset[]>([])
+  const [selectedAssetRevisionId, setSelectedAssetRevisionId] = useState('')
+  const [assetName, setAssetName] = useState('新建 UI 自动化流程')
+  const [stepsJson, setStepsJson] = useState(JSON.stringify([
+    { id: 'step-1', kind: 'navigate', title: '打开页面', url: 'https://example.test/' },
+    { id: 'step-2', kind: 'assert', title: '验证页面地址', assertion: { operator: 'url_matches', expected: 'https://example.test/*' } },
+  ], null, 2))
+  const [runs, setRuns] = useState<UiRun[]>([])
+  const [agents, setAgents] = useState<Array<{ id: string; provider: string; model: string; status: string }>>([])
+  const [agentId, setAgentId] = useState('')
+  const [generationInstruction, setGenerationInstruction] = useState('根据场景描述生成可重复执行的 UI 测试步骤，覆盖主要成功路径和关键校验。')
+  const [targetUrl, setTargetUrl] = useState('')
+  const [generating, setGenerating] = useState(false)
+  const [browserStatus, setBrowserStatus] = useState<{ available: boolean; message: string }>({ available: false, message: '正在检查 Chromium…' })
+  const [message, setMessage] = useState('选择项目和 UI 场景，创建可审核的 Playwright 测试资产。')
+  const [busy, setBusy] = useState(false)
+  const [running, setRunning] = useState(false)
+  const executionController = useRef<AbortController | null>(null)
+  const selectedAsset = assets.find(asset => asset.id === selectedAssetRevisionId && asset.scenarioId === scenarioId)
+  const selectedScenario = scenarios.find(scenario => scenario.id === scenarioId)
+  const selectedProject = projects.find(project => project.id === projectId)
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/ui-automation/browser/status').then(async response => {
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '检查 Chromium 状态失败')
+      return result as { available: boolean; message: string }
+    }).then(result => { if (alive) setBrowserStatus(result) })
+      .catch(error => { if (alive) setBrowserStatus({ available: false, message: error instanceof Error ? error.message : String(error) }) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/analysis/agents').then(async response => {
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取可用模型失败')
+      return result as { agents?: Array<{ id: string; provider: string; model: string; status: string }> }
+    }).then(result => {
+      if (!alive) return
+      const available = result.agents ?? []
+      setAgents(available)
+      setAgentId(current => available.some(item => item.id === current) ? current : available[0]?.id ?? '')
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取项目失败')
+      return result as { projects?: UiProject[] }
+    }).then(result => {
+      if (!alive) return
+      const items = result.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (!projectId) { setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId(''); return }
+    let alive = true
+    setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId('')
+    void Promise.all([
+      fetch('/api/test-studio/assets?projectId=' + encodeURIComponent(projectId)).then(async response => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error ?? '读取测试场景失败')
+        return result as { scenarios?: UiScenario[] }
+      }),
+      fetch('/api/test-studio/ui-automation/assets?projectId=' + encodeURIComponent(projectId)).then(async response => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error ?? '读取 UI 自动化资产失败')
+        return result as { assets?: UiAsset[] }
+      }),
+      fetch('/api/test-studio/ui-automation/runs?projectId=' + encodeURIComponent(projectId)).then(async response => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error ?? '读取 UI 执行记录失败')
+        return result as { runs?: UiRun[] }
+      }),
+    ]).then(([scenarioResult, assetResult, runResult]) => {
+      if (!alive) return
+      const uiScenarios = (scenarioResult.scenarios ?? []).filter(item => item.scenarioType === 'ui')
+      const nextAssets = assetResult.assets ?? []
+      setScenarios(uiScenarios)
+      setScenarioId(current => uiScenarios.some(item => item.id === current) ? current : uiScenarios[0]?.id ?? '')
+      setAssets(nextAssets)
+      setSelectedAssetRevisionId(current => nextAssets.some(item => item.id === current) ? current : nextAssets[0]?.id ?? '')
+      setRuns(runResult.runs ?? [])
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  useEffect(() => {
+    const firstRevision = assets.find(asset => asset.scenarioId === scenarioId)
+    setSelectedAssetRevisionId(current => assets.some(asset => asset.id === current && asset.scenarioId === scenarioId) ? current : firstRevision?.id ?? '')
+  }, [scenarioId, assets])
+
+  useEffect(() => {
+    if (!selectedAsset) {
+      setAssetName('新建 UI 自动化流程')
+      setStepsJson(JSON.stringify([
+        { id: 'step-1', kind: 'navigate', title: '打开页面', url: 'https://example.test/' },
+        { id: 'step-2', kind: 'assert', title: '验证页面地址', assertion: { operator: 'url_matches', expected: 'https://example.test/*' } },
+      ], null, 2))
+      return
+    }
+    setAssetName(selectedAsset.name)
+    setStepsJson(JSON.stringify(selectedAsset.steps, null, 2))
+  }, [selectedAssetRevisionId, scenarioId, selectedAsset])
+
+  const chooseWorkspace = async () => {
+    if (!projectId) { setMessage('请先创建或选择项目。'); return }
+    try {
+      const picker = window.__DSH_DIRECTORY_PICKER__
+      if (!picker) throw new Error('目录选择仅在 AI Test Studio 桌面版中可用。')
+      const workspacePath = await picker.pick()
+      if (!workspacePath) return
+      setBusy(true)
+      const response = await fetch('/api/test-studio/projects/workspace', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, workspacePath }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '授权项目工作区失败')
+      setProjects(previous => previous.map(item => item.id === projectId ? result.project : item))
+      setMessage('项目工作区已通过 Desktop 原生目录选择器授权。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const generateSteps = async () => {
+    if (!scenarioId || !agentId || !generationInstruction.trim()) {
+      setMessage('请选择 UI 场景、可用模型，并填写生成要求。')
+      return
+    }
+    setGenerating(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/generate', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ scenarioId, agentId, instruction: generationInstruction, ...(targetUrl.trim() ? { targetUrl: targetUrl.trim() } : {}) }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'AI 生成 UI 步骤失败')
+      setStepsJson(JSON.stringify(result.steps, null, 2))
+      setMessage('AI 已生成 ' + result.steps.length + ' 个步骤草稿。请检查定位器和断言后再保存、审核。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setGenerating(false) }
+  }
+
+  const saveDraft = async () => {
+    if (!projectId || !scenarioId) { setMessage('请先选择一个 UI 类型的测试场景。'); return }
+    let steps: unknown
+    try { steps = JSON.parse(stepsJson) } catch { setMessage('步骤 JSON 格式无效。'); return }
+    if (!Array.isArray(steps)) { setMessage('步骤必须是 JSON 数组。'); return }
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/assets', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId, scenarioId, name: assetName, steps, source: 'manual',
+          ...(selectedAsset ? { assetId: selectedAsset.assetId ?? selectedAsset.id, expectedVersion: selectedAsset.version } : {}),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存 UI 自动化草稿失败')
+      const asset = result.asset as UiAsset
+      setAssets(previous => [asset, ...previous.filter(item => item.id !== asset.id)])
+      setSelectedAssetRevisionId(asset.id)
+      setMessage('草稿已保存为 v' + asset.version + '。历史版本不会被覆盖。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const reviewAsset = async (reviewStatus: 'in_review' | 'approved' | 'rejected') => {
+    if (!selectedAsset) return
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/assets/review', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ assetId: selectedAsset.assetId ?? selectedAsset.id, expectedVersion: selectedAsset.version, reviewStatus }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '审核 UI 自动化资产失败')
+      const asset = result.asset as UiAsset
+      setAssets(previous => [asset, ...previous.filter(item => item.id !== asset.id)])
+      setSelectedAssetRevisionId(asset.id)
+      setMessage('审核状态已保存为新版本 v' + asset.version + '。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const executeAsset = async () => {
+    if (!selectedAsset) return
+    const controller = new AbortController()
+    executionController.current = controller
+    setBusy(true); setRunning(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/execute', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ assetRevisionId: selectedAsset.id }),
+        signal: controller.signal,
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Playwright 执行失败')
+      const run = result.run as UiRun
+      setRuns(previous => [run, ...previous.filter(item => item.id !== run.id)].slice(0, 100))
+      setMessage('执行完成：' + run.status + '，通过 ' + run.passed + '/' + run.total + '，失败 ' + run.failed + '。')
+    } catch (error) {
+      setMessage(error instanceof Error && error.name === 'AbortError' ? '已请求取消执行；Host 正在清理浏览器并保存取消状态。' : error instanceof Error ? error.message : String(error))
+      if (controller.signal.aborted && projectId) {
+        void fetch('/api/test-studio/ui-automation/runs?projectId=' + encodeURIComponent(projectId)).then(response => response.json()).then(result => setRuns(result.runs ?? [])).catch(() => undefined)
+      }
+    } finally {
+      if (executionController.current === controller) executionController.current = null
+      setRunning(false); setBusy(false)
+    }
+  }
+
+  return (
+    <div className={css.content}>
+      <div className={css.apiToolbar}>
+        <div><span className={css.sectionKicker}>PLAYWRIGHT · LOCAL HOST</span><h2>UI 自动化资产与执行</h2><p>编辑步骤、审核固定版本，再由 Desktop Host 在本地运行浏览器。</p></div>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => { setProjectId(''); setMessage('请选择一个项目。') }}>重置选择</button></div>
+      </div>
+      <section className={css.panelCard}>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+          <div className={css.editorField}><label>UI 测试场景</label><select value={scenarioId} onChange={event => setScenarioId(event.target.value)}><option value="">选择 UI 场景</option>{scenarios.map(item => <option key={item.id} value={item.id}>{item.title} · v{item.version} · {item.reviewStatus}</option>)}</select></div>
+          <div className={css.editorField}><label>资产名称</label><input value={assetName} onChange={event => setAssetName(event.target.value)} maxLength={240} /></div>
+          <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={!projectId || busy} onClick={() => void chooseWorkspace()}>选择项目工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权工作区'}</span></div>
+        </div>
+      </section>
+      <div className={css.uiAutomationLayout}>
+        <section className={css.panelCard}>
+          <div className={css.listHeading}>资产版本 <span>{assets.length}</span></div>
+          {assets.filter(asset => asset.scenarioId === scenarioId).length === 0 ? <div className={css.apiEmpty}>当前 UI 场景还没有自动化资产。</div> : assets.filter(asset => asset.scenarioId === scenarioId).map(asset => (
+            <button className={css.historyItem} type="button" key={asset.id} onClick={() => setSelectedAssetRevisionId(asset.id)}>
+              <span className={css.capabilityDot} />
+              <span><strong>{asset.name} · v{asset.version}</strong><small>{asset.reviewStatus} · {asset.source}</small></span>
+              <span>{selectedAssetRevisionId === asset.id ? '已选' : '打开'}</span>
+            </button>
+          ))}
+        </section>
+        <section className={css.panelCard}>
+          <div className={css.panelTitle}><h2>步骤编辑器</h2><span>{selectedAsset ? 'REVISION v' + selectedAsset.version : 'NEW DRAFT'}</span></div>
+          <div className={css.editorGrid}>
+            <div className={css.editorField}><label>Harness 模型会话</label><select value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">选择模型会话</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.provider} · {agent.model}</option>)}</select></div>
+            <div className={css.editorField}><label>起始 URL（必须在 Host 白名单内）</label><input value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://your-authorized-site.example" /></div>
+          </div>
+          <div className={css.editorField}><label>AI 生成要求</label><textarea rows={3} value={generationInstruction} onChange={event => setGenerationInstruction(event.target.value)} maxLength={5000} /></div>
+          <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={generating || !agentId || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void generateSteps()}>{generating ? '生成中…' : 'AI 生成步骤'}</button><span className={css.apiStatus}>{agents.length ? agents.length + ' 个可用 Harness 模型会话' : '请先打开已配置模型的对话'}</span></div>
+          <div className={css.editorField}><label>Playwright 步骤 JSON（保存时由 Host 严格校验；密码、Token、OTP 等敏感字段必须使用 secretRef，禁止明文）</label><textarea rows={18} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <div className={css.apiActions}>
+            <button className={css.primaryButton} type="button" disabled={busy || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void saveDraft()}>保存新版本草稿</button>
+            <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('in_review')}>提交审核</button>
+            <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('approved')}>审核通过</button>
+            {running
+              ? <button className={css.secondaryButton} type="button" onClick={() => executionController.current?.abort()}>取消执行</button>
+              : <button className={css.primaryButton} type="button" disabled={busy || !browserStatus.available || !selectedAsset || selectedAsset.reviewStatus !== 'approved' || !selectedProject?.workspacePath} onClick={() => void executeAsset()}>运行 Playwright</button>}
+          </div>
+          <div className={css.apiStatus}>{message}</div>
+          {selectedAsset && <div className={css.apiWarning}>当前选中 v{selectedAsset.version} · {selectedAsset.reviewStatus} · 关联场景版本 v{selectedAsset.scenarioVersion}。已批准版本不可覆盖，修改会生成新的草稿版本。</div>}
+        </section>
+      </div>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>最近 UI 执行</h2><span>{runs.length} RUNS</span></div>
+        {runs.length === 0 ? <div className={css.apiEmpty}>尚无 UI 执行记录。</div> : runs.map(run => (
+          <div className={css.historyItem} key={run.id}>
+            <span className={css.capabilityDot} />
+            <span><strong>{run.status} · {run.message}</strong><small>{new Date(run.startedAt).toLocaleString()} · {run.passed}/{run.total} 通过 · {run.durationMs} ms</small></span>
+            <span className={css.evidenceLinks}>
+              {run.evidence.filter(item => item.kind === 'screenshot').map(item => (
+                <a key={item.path} href={'/api/test-studio/ui-automation/evidence?runId=' + encodeURIComponent(run.id) + '&path=' + encodeURIComponent(item.path)} target="_blank" rel="noreferrer">查看截图</a>
+              ))}
+              {run.evidence.length === 0 ? '无证据' : run.evidence.length + ' 份证据'}
+            </span>
+          </div>
+        ))}
+      </section>
+      <section className={css.hostPolicy}><div><strong>执行安全策略</strong><p>仅批准版本可运行。Host 按 AI_TEST_STUDIO_ALLOWED_ORIGINS 拦截未授权请求与 WebSocket；HTTP 目标还需要显式启用 AI_TEST_STUDIO_ALLOW_HTTP=true。</p><p>{browserStatus.message}</p></div><span>{browserStatus.available ? 'Chromium ready' : 'Browser setup required'}</span></section>
+    </div>
+  )
+}
 
 type PlanningMode = 'requirements' | 'cases'
 
@@ -691,6 +998,19 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
   }
 
+  const reviewScenario = async (item: typeof scenarios[number], reviewStatus: 'approved' | 'rejected') => {
+    try {
+      const response = await fetch('/api/test-studio/scenarios/review', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: item.id, expectedVersion: item.version, reviewStatus }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '审核测试场景失败')
+      setScenarios(previous => previous.map(scenario => scenario.id === item.id ? result.scenario : scenario))
+      setMessage(reviewStatus === 'approved' ? '测试场景已批准；可用于生成和审核 UI 自动化资产。' : '测试场景已驳回，关联的旧 UI 自动化资产将不能继续执行。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
   const deleteScenario = async (id: string) => {
     try {
       const response = await fetch('/api/test-studio/scenarios/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) })
@@ -866,7 +1186,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
-        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button><button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button>{item.reviewStatus !== 'approved' ? <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'approved')}>审核通过</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
       </section>
     </>}
     {analysisMessage && <p className={css.apiStatus}>{analysisMessage}</p>}
