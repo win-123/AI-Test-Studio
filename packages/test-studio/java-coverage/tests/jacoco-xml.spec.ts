@@ -11,9 +11,14 @@ const fixture = `<?xml version="1.0" encoding="UTF-8"?>
       <method name="refund" desc="(Ljava/lang/String;)V" line="30">
         <counter type="METHOD" missed="1" covered="0"/>
       </method>
+      <sourcefile name="PaymentService.java">
       <line nr="12" mi="0" ci="3" mb="0" cb="2"/>
       <line nr="30" mi="2" ci="0" mb="1" cb="0"/>
       <counter type="INSTRUCTION" missed="2" covered="3"/>
+      <counter type="BRANCH" missed="1" covered="2"/>
+      <counter type="LINE" missed="1" covered="1"/>
+    </sourcefile>
+    <counter type="INSTRUCTION" missed="2" covered="3"/>
       <counter type="BRANCH" missed="1" covered="2"/>
       <counter type="LINE" missed="1" covered="1"/>
       <counter type="METHOD" missed="1" covered="1"/>
