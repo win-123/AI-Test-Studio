@@ -82,6 +82,7 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 - The UI can select a project workspace through the Desktop native directory picker; Host canonicalizes the selected directory and persists it on the project.
 - Harness-agent AI step generation is available only from an approved UI scenario; it currently uses scenario text and a user instruction (not captured page evidence). Generated JSON is schema-validated and every generated navigation URL must match the Host origin allowlist before it is returned as an editable draft.
 - The UI now supports project/scenario selection, JSON step editing, draft version creation, review promotion, approved-version execution, cancellation, and run-history summaries.
+- A visible local Chromium recording workflow now captures navigation, semantic clicks, text/select changes, and checkbox actions. It returns editable Playwright steps to the UI editor; recording values is opt-in and defaults off, while password/OTP/token-like fields are always excluded.
 - Opt-in local fixture and redirect-denial Playwright integration tests have been added.
 - Project/scenario deletion is blocked while UI automation revisions still reference them.
 
@@ -95,7 +96,7 @@ Agent/Session history and do not make the UI depend directly on MCP tool names.
 
 ### Still pending in 12.3/12.4
 
-- Real browser action recording with stable locator capture, captured page evidence, and secret-field exclusion (12.3).
+- Recording-time page evidence (before/after screenshots), improved locator disambiguation, and browser popup handling (12.3).
 - Playwright trace/video capture and richer run inspection (12.4).
 
 ## Security and compatibility invariants
