@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateJMeterPlan, generateK6Script, validatePerformanceScenario } from '../src/index.js';
-import type { PerformanceScenario } from '../src/index.js';
+import type { PerformanceScenario } from '../src/types.js';
 
 const scenario: PerformanceScenario = {
   id: 'perf-1',
@@ -32,7 +32,8 @@ describe('performance script generation', () => {
     expect(result.content).toContain('A&amp;B');
     expect(result.content).toContain('Create order');
     expect(result.content).not.toContain('secret://token');
-    expect(result.content).toContain('<ThreadGroup');\n    expect(result.content).toContain('<stringProp name="ThreadGroup.duration">120</stringProp>');
+    expect(result.content).toContain('<ThreadGroup');
+    expect(result.content).toContain('<stringProp name="ThreadGroup.duration">120</stringProp>');
   });
 
   it('rejects duplicate request identifiers and unsafe headers', () => {
