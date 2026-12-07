@@ -12,6 +12,7 @@ export interface JavaSourceCall {
   calleeName: string;
   receiver: string | null;
   line: number;
+  argumentCount: number;
   resolvedTargetMethodId: string | null;
 }
 
@@ -223,6 +224,7 @@ export function analyzeJavaSource(source: string, sourceFile = 'Unknown.java'): 
           calleeName,
           receiver,
           line: tokens[k]!.line,
+          argumentCount: countParameters(tokens, k + 1, callEnd),
           resolvedTargetMethodId: null,
         });
       }
@@ -236,9 +238,11 @@ export function analyzeJavaSource(source: string, sourceFile = 'Unknown.java'): 
   const methods = types.flatMap((type) => type.methods);
   const calls = methods.flatMap((method) => method.calls);
   for (const call of calls) {
+    const caller = methods.find((method) => method.id === call.callerMethodId);
     const candidates = methods.filter((method) =>
-      method.name === call.calleeName
-      && method.parameterCount === callArgumentCount(tokens, call.line, call.calleeName),
+      method.className === caller?.className
+      && method.name === call.calleeName
+      && method.parameterCount === call.argumentCount,
     );
     if (candidates.length === 1 && call.receiver === null) {
       call.resolvedTargetMethodId = candidates[0]!.id;
