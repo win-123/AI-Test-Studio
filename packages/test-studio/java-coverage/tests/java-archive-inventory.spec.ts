@@ -9,6 +9,8 @@ interface FixtureEntry {
   uncompressedSize?: number;
   externalAttributes?: number;
   badLocalOffset?: boolean;
+  dataDescriptor?: boolean;
+  badDescriptor?: boolean;
 }
 
 function pushU2(target: number[], value: number): void {
@@ -26,7 +28,7 @@ function zipFixture(items: FixtureEntry[]): Uint8Array {
   for (const item of items) {
     const name = encoder.encode(item.name);
     const data = encoder.encode(item.data ?? '');
-    const flags = item.flags ?? 0x0800;
+    const flags = item.flags ?? (item.dataDescriptor ? 0x0808 : 0x0800);
     const method = item.method ?? 0;
     const uncompressedSize = item.uncompressedSize ?? data.length;
     const localOffset = local.length;
@@ -35,7 +37,7 @@ function zipFixture(items: FixtureEntry[]): Uint8Array {
     pushU2(local, 0); pushU2(local, 0); pushU4(local, 0);
     pushU4(local, data.length); pushU4(local, uncompressedSize);
     pushU2(local, name.length); pushU2(local, 0);
-    local.push(...name, ...data);
+    local.push(...name, ...data);\n    if (item.dataDescriptor) {\n      pushU4(local, 0x08074b50); pushU4(local, item.badDescriptor ? 1 : 0);\n      pushU4(local, data.length); pushU4(local, uncompressedSize);\n    }
 
     pushU4(central, 0x02014b50); pushU2(central, 0x0314); pushU2(central, 20);
     pushU2(central, flags); pushU2(central, method); pushU2(central, 0); pushU2(central, 0);
@@ -107,6 +109,14 @@ describe('inspectJavaArchive', () => {
     const bytes = zipFixture([{ name: 'ok.txt', data: 'ok' }]);
     bytes[bytes.length - 22] = 0;
     expect(() => inspectJavaArchive(bytes)).toThrow(/end-of-central-directory/);
+  });
+
+  it('validates optional ZIP data descriptors and rejects inconsistent descriptors', () => {
+    const valid = inspectJavaArchive(zipFixture([{ name: 'descriptor.txt', data: 'value', dataDescriptor: true }]));
+    expect(valid.entries[0]?.path).toBe('descriptor.txt');
+    expect(() => inspectJavaArchive(zipFixture([
+      { name: 'descriptor.txt', data: 'value', dataDescriptor: true, badDescriptor: true },
+    ]))).toThrow(/data descriptor/i);
   });
 
   it('does not extract, write or execute archive contents', () => {
