@@ -52,4 +52,51 @@ describe('analyzeJavaSource', () => {
     `);
     expect(result.calls[0]?.resolvedTargetMethodId).toBeNull();
   });
+
+  it('links JaCoCo uncovered methods to source methods using JVM descriptor arity', () => {
+    const source = analyzeJavaSource(`
+      package com.example.payments;
+      class PaymentService {
+        void refund(String id) { }
+      }
+    `, 'PaymentService.java');
+    const report = importJaCoCoXml(`
+      <report name="payments">
+        <package name="com/example/payments">
+          <class name="com/example/payments/PaymentService" sourcefilename="PaymentService.java">
+            <method name="refund" desc="(Ljava/lang/String;)V" line="2">
+              <counter type="METHOD" missed="1" covered="0"/>
+            </method>
+            <counter type="CLASS" missed="0" covered="1"/>
+          </class>
+        </package>
+      </report>
+    `);
+    const links = linkUncoveredJaCoCoMethods(report, [source]);
+    expect(links).toHaveLength(1);
+    expect(links[0]?.status).toBe('matched');
+    expect(links[0]?.sourceMethodId).toBe(source.methods[0]?.id);
+  });
+
+  it('keeps same-name same-arity overload links ambiguous', () => {
+    const source = analyzeJavaSource(`
+      class Example {
+        void save(String value) { }
+        void save(Integer value) { }
+      }
+    `);
+    const report = importJaCoCoXml(`
+      <report>
+        <package name="">
+          <class name="Example">
+            <method name="save" desc="(Ljava/lang/String;)V">
+              <counter type="METHOD" missed="1" covered="0"/>
+            </method>
+          </class>
+        </package>
+      </report>
+    `);
+    expect(linkUncoveredJaCoCoMethods(report, [source])[0]?.status).toBe('ambiguous');
+  });
+
 });
