@@ -21,14 +21,16 @@ The executor rejects unsupported step kinds, duplicate step IDs, invalid selecto
 ## Host integration contract
 
 The Host supplies:
-- `launch()`: launches an isolated browser context using the installed Playwright runtime and approved browser configuration.
-- `saveArtifact()`: validates and stores screenshot/trace bytes under the execution's authorized artifact directory, returning a relative `ArtifactRef`.
+- `launch()`: launches an isolated browser context using the installed Playwright runtime and approved browser configuration. The adapter MUST enforce the Host egress policy for every browser request, including redirects, subresources, frames, popups, WebSockets and downloads; top-level navigation preflight alone is insufficient.
+- `assertNavigationAllowed()`: performs an additional Host-owned top-level navigation preflight.
+- `shouldCaptureScreenshot()`: default-deny policy decision for each screenshot. Do not capture after secret entry unless the Host has an explicit redaction strategy.
+- `saveArtifact()`: validates and stores screenshot/trace bytes under the execution's authorized artifact directory, returning a relative `ArtifactRef`. Trace files can contain request/response data; store them as sensitive local artifacts and do not expose raw contents to Renderer.
 
 The Host must enforce approved navigation origins and DNS/IP egress policy before each navigation. This package validates URL syntax and scheme only; it is not a substitute for the Host network policy. Never use a renderer-controlled URL allowlist.
 
 ## Artifacts and cancellation
 
-Screenshots are captured after navigation and mutating actions. If tracing is enabled by the Host session, the executor stores the trace archive when the session closes normally. Cancellation aborts the execution and requests browser shutdown. Artifact persistence and path validation remain Host responsibilities.
+Screenshots are captured only when the Host's `shouldCaptureScreenshot()` policy explicitly approves the step. If tracing is enabled by the Host session, the executor stores the trace archive when the session closes normally. Cancellation aborts the execution and requests browser shutdown. Artifact persistence and path validation remain Host responsibilities.
 
 ## Limitations
 
