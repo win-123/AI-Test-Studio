@@ -37,7 +37,7 @@ function fakeSession(): PlaywrightSession {
 
 describe('PlaywrightExecutor', () => {
   it('validates UI steps and rejects unsupported scenario types', async () => {
-    const executor = new PlaywrightExecutor({ launch: vi.fn(), saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(), assertNavigationAllowed: vi.fn(async () => undefined), saveArtifact: vi.fn() });
     const valid = await executor.validate(createInput([{ id: 's1', kind: 'navigate', input: 'https://example.test' }]));
     const invalid = await executor.validate(createInput([{ id: 's1', kind: 'navigate', input: 'file:///etc/passwd' }]));
     const wrongType = await executor.validate(createInput([{ id: 's1', kind: 'click', target: '#submit' }], 'api'));
@@ -51,7 +51,8 @@ describe('PlaywrightExecutor', () => {
     const saveArtifact = vi.fn(async ({ executionId, kind, fileName, mediaType }: { executionId: string; kind: 'screenshot' | 'trace'; fileName: string; mediaType: string; bytes: Uint8Array }) => ({
       id: `${kind}-1`, executionId, kind, relativePath: fileName, mediaType,
     }));
-    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), saveArtifact });
+    const assertNavigationAllowed = vi.fn(async () => undefined);
+    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed, saveArtifact });
     const input = createInput([
       { id: 's1', kind: 'navigate', input: 'https://example.test' },
       { id: 's2', kind: 'fill', target: '#email', input: 'qa@example.test' },
@@ -62,6 +63,7 @@ describe('PlaywrightExecutor', () => {
     for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event);
     expect(events.at(-1)?.status).toBe('passed');
     expect(saveArtifact).toHaveBeenCalledTimes(3);
+    expect(assertNavigationAllowed).toHaveBeenCalledWith('https://example.test', { executionId: 'run-ui-1', projectId: 'project-1' });
     expect(await executor.collectArtifacts(input.executionId)).toHaveLength(3);
     expect(session.close).toHaveBeenCalledOnce();
   });
@@ -70,7 +72,7 @@ describe('PlaywrightExecutor', () => {
     let release!: () => void;
     const session = fakeSession();
     session.page.goto = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
-    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed: vi.fn(async () => undefined), saveArtifact: vi.fn() });
     const input = createInput([{ id: 's1', kind: 'navigate', input: 'https://example.test' }]);
     const prepared = await executor.prepare(input, new AbortController().signal);
     const controller = new AbortController();
