@@ -1399,7 +1399,7 @@ function PerformanceWorkspace(): ReactNode {
             <span className={css.capabilityDot} />
             <span><strong>{report.scenarioName} · {report.engine.toUpperCase()} · {report.run.status}</strong><small>{new Date(report.run.startedAt).toLocaleString()} · {report.metrics ? `P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms · ${report.metrics.throughputPerSecond.toFixed(2)} req/s` : '缺少可解析的指标文件'}</small></span>
             <button className={css.secondaryButton} type="button" onClick={() => setSelectedBaselineId(report.run.id)}>{selectedBaselineId === report.run.id ? '当前基线' : '设为基线'}</button>
-            <button className={css.secondaryButton} type="button" onClick={() => setSelectedCompareId(report.run.id)}>{selectedCompareId === report.run.id ? '对比对象' : '选为对比'}</button>
+            <button className={css.secondaryButton} type="button" onClick={() => { setCurrentMetrics(null); setSelectedCompareId(report.run.id) }}>{selectedCompareId === report.run.id ? '对比对象' : '选为对比'}</button>
           </article>)}
         </div>
         {selectedBaselineId && <div className={css.performanceCompare}>
