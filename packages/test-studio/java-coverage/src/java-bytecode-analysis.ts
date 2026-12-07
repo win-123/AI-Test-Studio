@@ -137,7 +137,7 @@ function className(pool: CpEntry[], index: number): string {
 
 function memberReference(pool: CpEntry[], index: number): { owner: string; name: string; descriptor: string } {
   const entry = pool[index];
-  if (entry?.tag !== 9 && entry?.tag !== 10 && entry?.tag !== 11) {
+  if (entry?.tag !== 10 && entry?.tag !== 11) {
     throw new Error(`Invalid Java method reference index: ${index}`);
   }
   const nameAndType = pool[entry.nameAndTypeIndex];
@@ -308,4 +308,95 @@ export function analyzeJavaClassFile(bytes: Uint8Array, options: JavaBytecodeOpt
     className: thisName, superName, interfaces, majorVersion, minorVersion,
     accessFlags, sourceFile: sourceFileAttribute.value, methods, calls, diagnostics: [],
   };
+}
+
+export interface JavaBytecodeCallGraphEdge {
+  callerId: string;
+  targetId: string | null;
+  owner: string | null;
+  name: string;
+  descriptor: string;
+  resolution: 'resolved' | 'external' | 'dynamic';
+  sourceLine: number | null;
+}
+
+export interface JavaBytecodeCallGraph {
+  nodes: Array<{ id: string; className: string; name: string; descriptor: string; accessFlags: number }>;
+  edges: JavaBytecodeCallGraphEdge[];
+}
+
+/** Builds a cross-class symbolic call graph from the supplied class files only. */
+export function buildJavaBytecodeCallGraph(analyses: JavaBytecodeAnalysis[]): JavaBytecodeCallGraph {
+  const nodes = analyses.flatMap(analysis => analysis.methods.map(method => ({
+    id: `${analysis.className}#${method.name}${method.descriptor}`,
+    className: analysis.className,
+    name: method.name,
+    descriptor: method.descriptor,
+    accessFlags: method.accessFlags,
+  })));
+  const known = new Set(nodes.map(node => node.id));
+  const edges = analyses.flatMap(analysis => analysis.calls.map(call => {
+    const callerId = `${analysis.className}#${call.callerName}${call.callerDescriptor}`;
+    const targetId = call.owner === null ? null : `${call.owner}#${call.name}${call.descriptor}`;
+    const resolution = call.invocation === 'dynamic'
+      ? 'dynamic' as const
+      : targetId !== null && known.has(targetId) ? 'resolved' as const : 'external' as const;
+    return {
+      callerId, targetId: resolution === 'resolved' ? targetId : null,
+      owner: call.owner, name: call.name, descriptor: call.descriptor,
+      resolution, sourceLine: call.sourceLine,
+    };
+  }));
+  return { nodes, edges };
+}
+
+export interface JavaBytecodeSourceMethodLink {
+  className: string;
+  methodName: string;
+  descriptor: string;
+  status: 'matched' | 'ambiguous' | 'not_found';
+  sourceMethodId: string | null;
+  candidateMethodIds: string[];
+}
+
+function methodDescriptorParameterCount(descriptor: string): number | null {
+  if (!descriptor.startsWith('(')) return null;
+  let index = 1, count = 0;
+  while (index < descriptor.length && descriptor[index] !== ')') {
+    while (descriptor[index] === '[') index++;
+    if (descriptor[index] === 'L') {
+      const end = descriptor.indexOf(';', index);
+      if (end < 0) return null;
+      index = end + 1;
+    } else if ('BCDFIJSZ'.includes(descriptor[index] ?? '')) index++;
+    else return null;
+    count++;
+  }
+  return descriptor[index] === ')' ? count : null;
+}
+
+/** Links bytecode methods to source-index methods without guessing Java parameter types. */
+export function linkJavaBytecodeMethodsToSource(
+  bytecode: JavaBytecodeAnalysis[],
+  sources: import('./java-source-analysis.js').JavaSourceAnalysis[],
+): JavaBytecodeSourceMethodLink[] {
+  const sourceMethods = sources.flatMap(source => source.methods);
+  return bytecode.flatMap(analysis => analysis.methods.map(method => {
+    const className = analysis.className.replaceAll('/', '.');
+    const parameterCount = methodDescriptorParameterCount(method.descriptor);
+    const candidates = sourceMethods.filter(source =>
+      source.className === className
+      && source.name === method.name
+      && parameterCount !== null
+      && source.parameterCount === parameterCount,
+    );
+    return {
+      className: analysis.className,
+      methodName: method.name,
+      descriptor: method.descriptor,
+      status: candidates.length === 1 ? 'matched' : candidates.length > 1 ? 'ambiguous' : 'not_found',
+      sourceMethodId: candidates.length === 1 ? candidates[0]!.id : null,
+      candidateMethodIds: candidates.map(candidate => candidate.id),
+    };
+  }));
 }
