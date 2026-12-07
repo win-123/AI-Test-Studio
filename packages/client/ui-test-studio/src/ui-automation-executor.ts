@@ -68,9 +68,9 @@ export function isAllowedUiAutomationUrl(value: string, allowedOrigins: string[]
 
 function safeMessage(error: unknown, redactions: string[] = []): string {
   const message = error instanceof Error ? error.message : 'UI automation step failed.'
-  const withoutSecrets = redactions.reduce((current, secret) => secret.length >= 3 ? current.split(secret).join('[REDACTED]') : current, message)
+  const withoutSecrets = redactions.reduce((current, secret) => secret ? current.split(secret).join('[REDACTED]') : current, message)
   return withoutSecrets
-    .replace(/https?:\/\/[^\s?]+\?[^\s]*/g, match => match.split('?')[0] + '?[REDACTED]')
+    .replace(/(https?:\\/\\/[^\\s?#]+)[?#][^\\s]*/g, '$1?[REDACTED]')
     .slice(0, 1200)
 }
 
