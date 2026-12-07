@@ -21241,42 +21241,39 @@ importers:
   packages/client/ui-test-studio:
     dependencies:
       '@ai-test-studio/api-replay':
-        specifier: workspace:*
+        specifier: workspace:~
         version: link:../../test-studio/api-replay
       '@ai-test-studio/domain':
-        specifier: workspace:*
+        specifier: workspace:~
         version: link:../../test-studio/domain
-      '@deepseek-ai/dsh-credentials':
+      '@deepseek-ai/dsh-session':
         specifier: workspace:*
-        version: link:../../../packages/credentials/credentials
-      '@deepseek-ai/dsh-agent':
-        specifier: workspace:*
-        version: link:../../../packages/core/agent
-      '@deepseek-ai/dsh-llm':
-        specifier: workspace:*
-        version: link:../../../packages/llm/llm
+        version: link:../../../packages/core/session
       '@deepseek-ai/dsh-storage-domain':
         specifier: workspace:*
         version: link:../../../packages/storage/storage-domain
       zod:
         specifier: 4.6.6
         version: 4.6.6
+      '@deepseek-ai/dsh-llm':
+        specifier: workspace:*
+        version: link:../../../packages/llm/llm
     devDependencies:
-      '@deepseek-ai/dsh-session':
-        specifier: workspace:*
-        version: link:../../../packages/core/session
       '@ai-test-studio/api-import':
-        specifier: workspace:*
+        specifier: workspace:~
         version: link:../../test-studio/api-import
-      '@deepseek-ai/dsh-client-locale':
-        specifier: workspace:*
-        version: link:../locale
-      '@deepseek-ai/dsh-client-connection':
-        specifier: workspace:*
-        version: link:../connection
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../../packages/core/agent
+      '@deepseek-ai/dsh-client-connection':
+        specifier: workspace:*
+        version: link:../connection
+      '@deepseek-ai/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../locale
       '@deepseek-ai/dsh-client-ui-layout':
         specifier: workspace:*
         version: link:../ui-layout
@@ -21292,6 +21289,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
+      '@deepseek-ai/dsh-credentials':
+        specifier: workspace:*
+        version: link:../../../packages/credentials/credentials
       react:
         specifier: ^18.2.0
         version: 18.3.1
