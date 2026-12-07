@@ -86,8 +86,21 @@ describe('PlaywrightExecutor', () => {
     expect(session.close).toHaveBeenCalled();
   });
 
+  it('does not navigate when the Host egress policy rejects the origin', async () => {
+    const session = fakeSession();
+    const assertNavigationAllowed = vi.fn(async () => { throw new Error('Origin is not approved'); });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed, saveArtifact: vi.fn() });
+    const input = createInput([{ id: 's1', kind: 'navigate', input: 'https://blocked.example' }]);
+    const prepared = await executor.prepare(input, new AbortController().signal);
+    const events = [];
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event);
+    expect(assertNavigationAllowed).toHaveBeenCalledOnce();
+    expect(session.page.goto).not.toHaveBeenCalled();
+    expect(events.some(event => event.status === 'failed')).toBe(true);
+  });
+
   it('rejects duplicate step identifiers and dangerous navigation schemes', async () => {
-    const executor = new PlaywrightExecutor({ launch: vi.fn(), saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(), assertNavigationAllowed: vi.fn(async () => undefined), saveArtifact: vi.fn() });
     const result = await executor.validate(createInput([
       { id: 'same', kind: 'navigate', input: 'https://example.test' },
       { id: 'same', kind: 'navigate', input: 'javascript:alert(1)' },
