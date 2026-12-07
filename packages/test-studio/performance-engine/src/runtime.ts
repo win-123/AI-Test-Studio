@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { accessSync, readdirSync } from 'node:fs';
+import { accessSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
