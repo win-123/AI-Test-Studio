@@ -51,7 +51,7 @@ describe('visible browser action recorder', () => {
         <button type="button">Sign in</button></form></body></html>`)
     })
     const session = await startUiAutomationRecording({
-      allowedOrigins: [origin], allowHttp: true, startUrl: origin + '/login',
+      allowedOrigins: [origin], allowHttp: true, allowPrivateNetwork: true, startUrl: origin + '/login',
       headless: true, captureTextValues: false,
     })
     recordingIds.push(session.recordingId)
@@ -92,7 +92,7 @@ describe('local Playwright executor integration', () => {
       { id: 'screenshot', kind: 'screenshot', title: 'Capture result' },
     ]
     const result = await executeUiAutomationAsset(asset(steps), {
-      workspaceRoot, allowedOrigins: [origin], allowHttp: true, captureTrace: true, resolveSecret: async reference => reference === 's-fixture' ? 'fixture-only-secret' : Promise.reject(new Error('Unknown fixture secret.')), signal: new AbortController().signal,
+      workspaceRoot, allowedOrigins: [origin], allowHttp: true, allowPrivateNetwork: true, captureTrace: true, resolveSecret: async reference => reference === 's-fixture' ? 'fixture-only-secret' : Promise.reject(new Error('Unknown fixture secret.')), signal: new AbortController().signal,
     })
     expect(result.status).toBe('passed')
     expect(result.passed).toBe(6)
@@ -122,7 +122,7 @@ describe('local Playwright executor integration', () => {
     const result = await executeUiAutomationAsset(asset([
       { id: 'redirect', kind: 'navigate', title: 'Attempt external redirect', url: origin + '/redirect' },
     ]), {
-      workspaceRoot, allowedOrigins: [origin], allowHttp: true, signal: new AbortController().signal,
+      workspaceRoot, allowedOrigins: [origin], allowHttp: true, allowPrivateNetwork: true, signal: new AbortController().signal,
     })
     expect(result.status).toBe('failed')
     expect(result.failed).toBe(1)
