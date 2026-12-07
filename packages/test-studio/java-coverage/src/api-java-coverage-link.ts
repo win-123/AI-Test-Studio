@@ -9,7 +9,7 @@ export interface ApiJavaCoverageTestCase {
 }
 
 export type ApiEndpointMatchStatus = 'matched' | 'ambiguous' | 'method_unknown' | 'unmatched';
-export type ApiCodeCoverageStatus = 'has_uncovered' | 'covered_in_report' | 'not_reported' | 'not_linked';
+export type ApiCodeCoverageStatus = 'has_uncovered' | 'covered_in_report' | 'partially_reported' | 'not_reported' | 'not_linked';
 
 export interface ApiJavaCoverageLink {
   caseId: string;
@@ -25,6 +25,7 @@ export interface ApiJavaCoverageLink {
   coverage: {
     status: ApiCodeCoverageStatus;
     reportedMethodCount: number;
+    reachableMethodCount: number;
     uncoveredMethods: Array<{ className: string; methodName: string; descriptor: string }>;
   };
   diagnostics: string[];
@@ -98,8 +99,8 @@ function coverageForMethods(
   methodIds: string[],
   report: JavaCoverageReport | undefined,
 ): ApiJavaCoverageLink['coverage'] {
-  if (!methodIds.length) return { status: 'not_linked', reportedMethodCount: 0, uncoveredMethods: [] };
-  if (!report) return { status: 'not_reported', reportedMethodCount: 0, uncoveredMethods: [] };
+  if (!methodIds.length) return { status: 'not_linked', reportedMethodCount: 0, reachableMethodCount: methodIds.length, uncoveredMethods: [] };
+  if (!report) return { status: 'not_reported', reportedMethodCount: 0, reachableMethodCount: methodIds.length, uncoveredMethods: [] };
 
   const reported = new Set<string>();
   const classes = report.packages.flatMap(pkg => pkg.classes);
@@ -117,8 +118,11 @@ function coverageForMethods(
     methodIds.includes(method.className + '#' + method.methodName + method.descriptor),
   );
   return {
-    status: uncoveredMethods.length ? 'has_uncovered' : reported.size ? 'covered_in_report' : 'not_reported',
+    status: uncoveredMethods.length ? 'has_uncovered'
+      : reported.size === methodIds.length ? 'covered_in_report'
+        : reported.size ? 'partially_reported' : 'not_reported',
     reportedMethodCount: reported.size,
+    reachableMethodCount: methodIds.length,
     uncoveredMethods,
   };
 }
@@ -148,7 +152,7 @@ export function linkApiCasesToSpringJavaCoverage(
         reachableMethodIds: [],
         downstreamComponents: [],
         unresolvedCallCount: 0,
-        coverage: { status: 'not_linked', reportedMethodCount: 0, uncoveredMethods: [] },
+        coverage: { status: 'not_linked', reportedMethodCount: 0, reachableMethodCount: 0, uncoveredMethods: [] },
         diagnostics: ['The API case URL or HTTP method is invalid.'],
       };
     }
