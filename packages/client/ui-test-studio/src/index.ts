@@ -820,7 +820,6 @@ export async function apply(ctx: Context): Promise<void> {
       const workspaceRoot = await realpath(project.workspacePath)
       if (!(await stat(workspaceRoot)).isDirectory()) return jsonError('The authorized project workspace is not a directory.', 409)
       const result = await startUiAutomationRecording({
-        workspaceRoot,
         allowedOrigins: policy.allowedOrigins,
         allowHttp: policy.allowHttp,
         startUrl: value.startUrl,
