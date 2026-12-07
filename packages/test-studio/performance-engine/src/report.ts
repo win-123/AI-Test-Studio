@@ -45,15 +45,6 @@ function percentile(values: number[], fraction: number): number {
   return sorted[lower]! + (sorted[upper]! - sorted[lower]!) * (position - lower);
 }
 
-function emptyMetrics(): PerformanceMetrics {
-  return {
-    sampleCount: 0, successfulRequests: 0, failedRequests: 0, errorRate: 0,
-    avgResponseTimeMs: 0, minResponseTimeMs: 0, maxResponseTimeMs: 0,
-    p50ResponseTimeMs: 0, p90ResponseTimeMs: 0, p95ResponseTimeMs: 0, p99ResponseTimeMs: 0,
-    throughputPerSecond: 0, receivedBytes: 0, sentBytes: 0,
-  };
-}
-
 function parseCsv(source: string): string[][] {
   source = source.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
@@ -189,4 +180,62 @@ export function comparePerformanceMetrics(
       : 'unchanged';
     return { metric, baseline: before, current: after, absoluteChange, percentChange, direction };
   });
+}
+
+
+export interface PerformanceQualityGateResult {
+  status: 'passed' | 'failed' | 'not_evaluated';
+  evaluatedAt: string;
+  checks: Array<{
+    metric: keyof PerformanceMetrics;
+    operator: 'less_than_or_equal' | 'greater_than_or_equal';
+    expected: number;
+    actual: number;
+    passed: boolean;
+  }>;
+  failures: string[];
+}
+
+/** Evaluate user-defined quality limits against normalized engine metrics. */
+export function evaluatePerformanceQualityGate(
+  gate: import('./types.js').PerformanceQualityGate | undefined,
+  metrics: PerformanceMetrics | null | undefined,
+): PerformanceQualityGateResult {
+  const evaluatedAt = new Date().toISOString();
+  if (!gate || Object.keys(gate).length === 0) {
+    return { status: 'not_evaluated', evaluatedAt, checks: [], failures: [] };
+  }
+  const definitions: Array<{
+    key: keyof import('./types.js').PerformanceQualityGate;
+    metric: keyof PerformanceMetrics;
+    operator: 'less_than_or_equal' | 'greater_than_or_equal';
+    label: string;
+  }> = [
+    { key: 'maxP95ResponseTimeMs', metric: 'p95ResponseTimeMs', operator: 'less_than_or_equal', label: 'P95 response time' },
+    { key: 'maxErrorRate', metric: 'errorRate', operator: 'less_than_or_equal', label: 'Error rate' },
+    { key: 'minThroughputPerSecond', metric: 'throughputPerSecond', operator: 'greater_than_or_equal', label: 'Throughput' },
+    { key: 'minSuccessfulRequests', metric: 'successfulRequests', operator: 'greater_than_or_equal', label: 'Successful requests' },
+  ];
+  const configured = definitions.filter(item => gate[item.key] !== undefined);
+  for (const item of configured) {
+    const expected = gate[item.key] as number;
+    if (typeof expected !== 'number' || !Number.isFinite(expected) || expected < 0
+      || item.key === 'maxErrorRate' && expected > 1) {
+      throw new Error(`Invalid performance quality gate value: ${item.key}`);
+    }
+  }
+  if (!configured.length || !metrics) {
+    return { status: 'not_evaluated', evaluatedAt, checks: [], failures: [] };
+  }
+  const checks = configured.map(item => {
+    const expected = gate[item.key] as number;
+    const actual = metrics[item.metric];
+    const passed = item.operator === 'less_than_or_equal' ? actual <= expected : actual >= expected;
+    return { metric: item.metric, operator: item.operator, expected, actual, passed };
+  });
+  const failures = checks.filter(item => !item.passed).map(item => {
+    const definition = definitions.find(value => value.metric === item.metric)!;
+    return `${definition.label}: expected ${item.operator === 'less_than_or_equal' ? '≤' : '≥'} ${item.expected}, got ${item.actual}`;
+  });
+  return { status: failures.length ? 'failed' : 'passed', evaluatedAt, checks, failures };
 }

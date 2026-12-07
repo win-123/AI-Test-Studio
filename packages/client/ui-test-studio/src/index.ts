@@ -18,7 +18,7 @@ import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
-import { analyzePerformanceOutput } from '@ai-test-studio/performance-engine'
+import { analyzePerformanceOutput, evaluatePerformanceQualityGate } from '@ai-test-studio/performance-engine'
 import type { PerformanceMetrics, PerformanceScenario } from '@ai-test-studio/performance-engine'
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
@@ -1176,6 +1176,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!policy.allowedOrigins.length) return jsonError('Performance execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
       const scenario = value.scenario as unknown as PerformanceScenario
       if (!scenario || !Array.isArray(scenario.requests) || scenario.requests.length < 1 || scenario.requests.length > 100) return jsonError('Performance scenario must contain 1–100 requests.')
+      if (scenario.qualityGate !== undefined && !isRecord(scenario.qualityGate)) return jsonError('Performance qualityGate must be an object.')
+      try { evaluatePerformanceQualityGate(scenario.qualityGate, null) }
+      catch (error) { return jsonError(error instanceof Error ? error.message : 'Invalid performance quality gate.', 422) }
       const parseDuration = (input: string): number => {
         const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(input)
         if (!match) return Number.POSITIVE_INFINITY
@@ -1245,6 +1248,8 @@ export async function apply(ctx: Context): Promise<void> {
         } catch (error) {
           reportWarnings.push(error instanceof Error ? error.message : 'Unable to parse performance result artifact.')
         }
+        const qualityGate = evaluatePerformanceQualityGate(scenario.qualityGate, metrics)
+        const outcome = qualityGate.status === 'failed' ? 'failed' : safeResult.status
         const report = {
           schemaVersion: 1,
           projectId: project.id,
@@ -1260,13 +1265,15 @@ export async function apply(ctx: Context): Promise<void> {
             artifacts: safeResult.artifacts,
           },
           metrics: metrics ?? null,
+          qualityGate,
+          outcome,
           warnings: reportWarnings,
           savedAt: new Date().toISOString(),
         }
         await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
         completedPerformanceRuns.set(value.runId, safeResult)
         while (completedPerformanceRuns.size > 50) completedPerformanceRuns.delete(completedPerformanceRuns.keys().next().value!)
-        return Response.json({ run: safeResult, metrics: metrics ?? null, warnings: reportWarnings, report }, { headers: { 'cache-control': 'no-store' } })
+        return Response.json({ run: safeResult, metrics: metrics ?? null, qualityGate, outcome, warnings: reportWarnings, report }, { headers: { 'cache-control': 'no-store' } })
       } finally {
         activePerformanceRuns.delete(value.runId)
         request.signal.removeEventListener('abort', abort)
