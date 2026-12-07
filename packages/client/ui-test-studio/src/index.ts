@@ -1097,6 +1097,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (selectedScenario && (!['api', 'mixed'].includes(selectedScenario.scenarioType) || selectedScenario.reviewStatus !== 'approved')) return jsonError('Select an approved API or mixed scenario.', 409)
       if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
+      const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
       const suppliedVariables = isRecord(value.variables) ? value.variables : {}
@@ -1113,7 +1114,7 @@ export async function apply(ctx: Context): Promise<void> {
         assertions: [], testDataRefs: [], assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
         createdAt: startedAt, updatedAt: startedAt,
       } as TestScenario)
-      const input: ExecutionInput = { executionId, projectId: linkedProjectId ?? 'local', scenario, workspaceRoot: selectedProject?.workspacePath ?? process.cwd(), environment: {}, options: { apiRequests: value.steps } }
+      const input: ExecutionInput = { executionId, projectId: linkedProjectId ?? 'local', scenario, workspaceRoot: linkedProject?.workspacePath ?? process.cwd(), environment: {}, options: { apiRequests: value.steps } }
       const executor = new ApiReplayExecutor({
         getPolicy: () => Promise.resolve(hostPolicy()),
         resolveSecret: async reference => {
