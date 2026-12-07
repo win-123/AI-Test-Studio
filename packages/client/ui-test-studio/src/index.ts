@@ -1344,6 +1344,16 @@ export async function apply(ctx: Context): Promise<void> {
     if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
     const project = projects.get(projectId)
     if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before reading performance history.', 409)
+    for (const [, run] of executions.entries()) {
+      if (run.projectId !== projectId) continue
+      reports.push({
+        id: run.id, projectId, category: 'api', status: run.status,
+        startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs,
+        title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow',
+        scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion,
+        total: run.total, passed: run.passed, failed: run.failed, message: run.message,
+      })
+    }
     try {
       const root = await realpath(project.workspacePath)
       const directory = resolve(root, '.ai-test-studio', 'artifacts', 'performance')
