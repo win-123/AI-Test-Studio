@@ -1,5 +1,7 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
 import { createHash, randomUUID } from 'node:crypto'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { isAbsolute, relative, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -17,6 +19,8 @@ import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } fr
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
+import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
+import { executeUiAutomationAsset, getUiAutomationBrowserStatus, isAllowedUiAutomationUrl, startUiAutomationRecording, stopUiAutomationRecording, UI_AUTOMATION_EXECUTOR_ID, UI_AUTOMATION_EXECUTOR_VERSION } from './ui-automation-executor.js'
 
 export const name = 'ai-test-studio'
 export const inject = ['connection', 'credentials', 'storageDomain', 'agents']
@@ -31,6 +35,10 @@ const MAX_CONCURRENT_REQUIREMENT_ANALYSES = 2
 let activeCaseGenerations = 0
 const activeCaseGenerationRequirementIds = new Set<string>()
 const MAX_CONCURRENT_CASE_GENERATIONS = 2
+let activeUiStepGenerations = 0
+const activeUiStepGenerationScenarioIds = new Set<string>()
+const activeUiRecordingProjects = new Map<string, string>()
+const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 type JsonRecord = Record<string, unknown>
 
@@ -106,11 +114,16 @@ function validStep(value: unknown): value is ApiReplayStep {
 }
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
 
+function uiAssetIdentity(asset: { assetId?: string; id: string }): string { return asset.assetId ?? asset.id }
+
+
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open(apiTestStudioDomain)
   const projects = domain.table('projects')
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
+  const uiAutomationAssets = domain.table('uiAutomationAssets')
+  const uiAutomationRuns = domain.table('uiAutomationRuns')
   const requirementAnalyses = domain.table('requirementAnalyses')
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
@@ -147,6 +160,36 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save project.') }
   }), 'ai-test-studio: project management')
 
+
+  // The renderer obtains this path from the Desktop native directory picker.
+  // Host canonicalizes and verifies it before persisting it as this project's
+  // workspace authorization boundary.
+  ctx.effect(() => register('/api/test-studio/projects/workspace', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string'
+        || typeof value.workspacePath !== 'string' || !value.workspacePath.trim()
+        || value.workspacePath.length > 4096) return jsonError('Project id and selected workspace path are required.')
+      const project = projects.get(value.projectId)
+      if (!project) return jsonError('Project was not found.', 404)
+      const canonicalPath = await realpath(value.workspacePath)
+      const info = await stat(canonicalPath)
+      if (!info.isDirectory() || resolve(canonicalPath, '..') === canonicalPath) {
+        return jsonError('Select a non-root directory as the project workspace.', 422)
+      }
+      if (project.workspacePath && project.workspacePath !== canonicalPath) {
+        const hasAssets = [...uiAutomationAssets.entries()].some(([, asset]) => asset.projectId === project.id)
+        const hasRuns = [...uiAutomationRuns.entries()].some(([, run]) => run.projectId === project.id)
+        if (hasAssets || hasRuns) return jsonError('This project already has UI automation history. Create a new project to change its workspace.', 409)
+      }
+      const updated = { ...project, workspacePath: canonicalPath, updatedAt: new Date().toISOString() }
+      const parsed = projectRecordSchema.safeParse(updated)
+      if (!parsed.success) return jsonError('Selected workspace path failed project validation.')
+      await projects.put(project.id, parsed.data)
+      return Response.json({ project: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to authorize project workspace.', 422) }
+  }), 'ai-test-studio: selected project workspace authorization')
+
   ctx.effect(() => register('/api/test-studio/projects/delete', ['POST'], async request => {
     try {
       const value = await readJson(request)
@@ -154,7 +197,8 @@ export async function apply(ctx: Context): Promise<void> {
       if (!projects.get(value.id)) return jsonError('Project was not found.', 404)
       const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
       const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
-      if (hasRequirements || hasScenarios) return jsonError('Delete or reassign this project’s requirements and scenarios before deleting the project.', 409)
+      const hasUiAssets = [...uiAutomationAssets.entries()].some(([, item]) => item.projectId === value.id)
+      if (hasRequirements || hasScenarios || hasUiAssets) return jsonError('Delete or reassign this project’s requirements, scenarios, and UI automation assets before deleting the project.', 409)
       await projects.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
@@ -533,15 +577,395 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
   }), 'ai-test-studio: scenario management')
 
+
+  ctx.effect(() => register('/api/test-studio/scenarios/review', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string' || typeof value.expectedVersion !== 'number'
+        || !['in_review', 'approved', 'rejected'].includes(String(value.reviewStatus))) {
+        return jsonError('Scenario id, expectedVersion, and reviewStatus are required.')
+      }
+      const current = scenarios.get(value.id)
+      if (!current) return jsonError('Scenario was not found.', 404)
+      if (current.version !== value.expectedVersion) return jsonError('Scenario version conflict. Reload before reviewing.', 409)
+      const updated = { ...current, version: current.version + 1, reviewStatus: value.reviewStatus as 'in_review' | 'approved' | 'rejected', updatedAt: new Date().toISOString() }
+      const parsed = scenarioRecordSchema.safeParse(updated)
+      if (!parsed.success) return jsonError('Scenario review record failed validation.')
+      const validation = validateScenario(parsed.data as TestScenario)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
+      await scenarios.put(parsed.data.id, parsed.data)
+      return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario review.') }
+  }), 'ai-test-studio: scenario review')
+
   ctx.effect(() => register('/api/test-studio/scenarios/delete', ['POST'], async request => {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Scenario id is required.')
       if (!scenarios.get(value.id)) return jsonError('Scenario was not found.', 404)
+      if ([...uiAutomationAssets.entries()].some(([, asset]) => asset.scenarioId === value.id)) return jsonError('Scenario is linked to one or more UI automation asset revisions.', 409)
       await scenarios.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete scenario.') }
   }), 'ai-test-studio: scenario deletion')
+
+
+  // UI automation assets are immutable snapshots. Every edit or review action
+  // appends a new record, preserving the exact revision used by a test run.
+  ctx.effect(() => register('/api/test-studio/ui-automation/assets', ['GET'], async request => {
+    try {
+      const url = new URL(request.url)
+      const projectId = url.searchParams.get('projectId')
+      const scenarioId = url.searchParams.get('scenarioId')
+      if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+      const items = [...uiAutomationAssets.entries()].map(([, item]) => item)
+        .filter(item => item.projectId === projectId && (!scenarioId || item.scenarioId === scenarioId))
+        .map(item => ({ ...item, assetId: uiAssetIdentity(item) }))
+        .sort((a, b) => a.assetId.localeCompare(b.assetId) || b.version - a.version)
+      return Response.json({ assets: items }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read UI automation assets.', 500) }
+  }), 'ai-test-studio: UI automation asset listing')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/assets/item', ['GET'], async request => {
+    try {
+      const id = new URL(request.url).searchParams.get('id')
+      if (!id) return jsonError('Asset revision id is required.')
+      const asset = uiAutomationAssets.get(id)
+      if (!asset) return jsonError('UI automation asset revision was not found.', 404)
+      return Response.json({ asset: { ...asset, assetId: uiAssetIdentity(asset) } }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read UI automation asset.', 500) }
+  }), 'ai-test-studio: UI automation asset detail')
+
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/generate', ['POST'], async request => {
+    let handle: Awaited<ReturnType<typeof ctx.agents.create>> | undefined
+    let claimedScenarioId: string | undefined
+    let slotClaimed = false
+    let disposeSessionEvents: (() => void) | undefined
+    let abort: (() => void) | undefined
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.scenarioId !== 'string' || typeof value.agentId !== 'string'
+        || typeof value.instruction !== 'string' || !value.instruction.trim() || value.instruction.length > 5000
+        || value.targetUrl !== undefined && (typeof value.targetUrl !== 'string' || value.targetUrl.length > 2048)) {
+        return jsonError('scenarioId, agentId, and a bounded generation instruction are required.')
+      }
+      const scenario = scenarios.get(value.scenarioId)
+      if (!scenario || scenario.scenarioType !== 'ui') return jsonError('A UI test scenario is required.', 404)
+      if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before generating automation steps.', 409)
+      const project = projects.get(scenario.projectId)
+      if (!project) return jsonError('Project was not found.', 404)
+      const policy = hostPolicy()
+      if (value.targetUrl && !isAllowedUiAutomationUrl(value.targetUrl, policy.allowedOrigins, policy.allowHttp)) {
+        return jsonError('The starting URL is not in the Desktop Host origin allowlist.', 403)
+      }
+      const sourceAgent = ctx.agents.get(SessionId(value.agentId))
+      const selection = sourceAgent?.model.current()
+      if (!sourceAgent || sourceAgent.session.header.origin === 'subagent' || !selection) {
+        return jsonError('Selected model session is no longer available. Refresh the model list.', 409)
+      }
+      if (activeUiStepGenerationScenarioIds.has(scenario.id)) return jsonError('UI steps are already being generated for this scenario.', 409)
+      if (activeUiStepGenerations >= MAX_CONCURRENT_UI_STEP_GENERATIONS) return jsonError('Too many UI step generations are running. Try again shortly.', 429)
+      activeUiStepGenerations += 1
+      activeUiStepGenerationScenarioIds.add(scenario.id)
+      claimedScenarioId = scenario.id
+      slotClaimed = true
+
+      const controller = new AbortController()
+      const generationSessionId = SessionId('tsu-' + randomUUID())
+      const assistantMessages: string[] = []
+      disposeSessionEvents = ctx.on('session/event', (session, event) => {
+        if (session.id !== generationSessionId || event.type !== 'assistant/message') return
+        const text = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('')
+        if (text) assistantMessages.push(text)
+      })
+      abort = () => {
+        controller.abort(request.signal.reason)
+        handle?.agent.cancel({ kind: 'user' })
+      }
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      try {
+        handle = await ctx.agents.create({
+          sessionId: generationSessionId,
+          agentOptions: { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) },
+          signal: controller.signal,
+          meta: { cwd: process.cwd() },
+        })
+        handle.agent.followup(createUserMessage({
+          content: [{ type: 'text', text: buildUiAutomationGenerationPrompt({
+            scenarioTitle: redactText(scenario.title),
+            scenarioDescription: redactText(scenario.description),
+            instruction: redactText(value.instruction),
+            ...(typeof value.targetUrl === 'string' ? { targetUrl: redactText(value.targetUrl) } : {}),
+            availableSecretIds: [...secrets.entries()].map(([, secret]) => secret.id),
+          }) }],
+          source: { kind: 'user' },
+        }))
+        await handle.agent.whenIdle()
+        if (controller.signal.aborted) return jsonError('UI step generation was cancelled.', 499)
+        const assistantText = assistantMessages.at(-1) ?? ''
+        if (!assistantText.trim()) return jsonError('The selected model returned no UI step output.', 502)
+        const steps = parseGeneratedUiAutomationSteps(assistantText)
+        for (const step of steps) {
+          if (step.kind === 'navigate' && (!step.url || !isAllowedUiAutomationUrl(step.url, policy.allowedOrigins, policy.allowHttp))) {
+            return jsonError('Generated navigation URL is outside the Desktop Host origin allowlist. Refine the prompt or allow the intended origin.', 422)
+          }
+          if (step.secretRef && !secrets.get(step.secretRef)) return jsonError('Generated UI steps reference a secret that is not configured.', 422)
+        }
+        const latestScenario = scenarios.get(scenario.id)
+        if (!latestScenario || latestScenario.version !== scenario.version || latestScenario.updatedAt !== scenario.updatedAt) {
+          return jsonError('The UI scenario changed during generation. Reload it and generate again.', 409)
+        }
+        return Response.json({ steps, scenarioId: scenario.id, scenarioVersion: scenario.version }, { headers: { 'cache-control': 'no-store' } })
+      } finally {
+        if (abort) request.signal.removeEventListener('abort', abort)
+        disposeSessionEvents?.()
+      }
+    } catch (error) {
+      return jsonError(error instanceof Error ? redactText(error.message).slice(0, 1000) : 'UI step generation failed.', 422)
+    } finally {
+      if (handle) await handle.dispose().catch(() => undefined)
+      if (slotClaimed) activeUiStepGenerations = Math.max(0, activeUiStepGenerations - 1)
+      if (claimedScenarioId) activeUiStepGenerationScenarioIds.delete(claimedScenarioId)
+    }
+  }), 'ai-test-studio: AI-assisted UI step generation')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/assets', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.scenarioId !== 'string'
+        || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
+        || !Array.isArray(value.steps)) return jsonError('Project, scenario, name, and steps are required.')
+      const project = projects.get(value.projectId)
+      const scenario = scenarios.get(value.scenarioId)
+      if (!project) return jsonError('Project was not found.', 404)
+      if (!scenario || scenario.projectId !== value.projectId || scenario.scenarioType !== 'ui') return jsonError('A UI scenario belonging to the selected project is required.', 404)
+      if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before saving automation assets.', 409)
+      const assetId = typeof value.assetId === 'string' && /^[a-z0-9-]{1,80}$/.test(value.assetId)
+        ? value.assetId : `uia-${randomUUID()}`
+      const revisions = [...uiAutomationAssets.entries()].map(([, item]) => item).filter(item => uiAssetIdentity(item) === assetId)
+      const latest = revisions.sort((a, b) => b.version - a.version)[0]
+      if (latest && (latest.projectId !== value.projectId || latest.scenarioId !== value.scenarioId)) {
+        return jsonError('A UI automation asset cannot be moved between projects or scenarios.', 409)
+      }
+      if (latest && value.expectedVersion !== latest.version) return jsonError('Asset version conflict. Reload the latest revision before saving.', 409)
+      if (!latest && value.expectedVersion !== undefined && value.expectedVersion !== 0) return jsonError('New assets must start at version 1.', 409)
+      const now = new Date().toISOString()
+      const candidate = {
+        assetId, id: `uiav-${randomUUID()}`, projectId: value.projectId, scenarioId: value.scenarioId,
+        scenarioVersion: scenario.version, name: value.name.trim(), version: latest ? latest.version + 1 : 1,
+        reviewStatus: 'draft', source: value.source === 'recording' || value.source === 'ai_generated' || value.source === 'imported' ? value.source : 'manual',
+        steps: value.steps, createdAt: latest?.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = uiAutomationAssetSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('UI automation asset failed schema validation.')
+      for (const step of parsed.data.steps) {
+        if (step.secretRef && !secrets.get(step.secretRef)) return jsonError('UI automation references a secret that is not configured.', 422)
+      }
+      await uiAutomationAssets.put(parsed.data.id, parsed.data)
+      return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save UI automation asset.') }
+  }), 'ai-test-studio: UI automation asset versioning')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/assets/review', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.assetId !== 'string'
+        || !['in_review', 'approved', 'rejected'].includes(String(value.reviewStatus))) {
+        return jsonError('Asset id and reviewStatus (in_review/approved/rejected) are required.')
+      }
+      const revisions = [...uiAutomationAssets.entries()].map(([, item]) => item)
+        .filter(item => uiAssetIdentity(item) === value.assetId).sort((a, b) => b.version - a.version)
+      const latest = revisions[0]
+      if (!latest) return jsonError('UI automation asset was not found.', 404)
+      if (value.expectedVersion !== latest.version) return jsonError('Asset version conflict. Reload the latest revision before reviewing.', 409)
+      if (latest.reviewStatus === 'approved') return jsonError('Approved revisions are immutable; create a new draft to make changes.', 409)
+      const linkedScenario = scenarios.get(latest.scenarioId)
+      if (!linkedScenario || linkedScenario.reviewStatus !== 'approved' || linkedScenario.version !== latest.scenarioVersion) return jsonError('The linked scenario is no longer approved or has changed. Save a new asset revision after reviewing it.', 409)
+      const now = new Date().toISOString()
+      const reviewed = {
+        ...latest, assetId: uiAssetIdentity(latest), id: `uiav-${randomUUID()}`, version: latest.version + 1,
+        reviewStatus: value.reviewStatus as 'in_review' | 'approved' | 'rejected', updatedAt: now,
+      }
+      const parsed = uiAutomationAssetSchema.safeParse(reviewed)
+      if (!parsed.success) return jsonError('UI automation review record failed validation.')
+      await uiAutomationAssets.put(parsed.data.id, parsed.data)
+      return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to review UI automation asset.') }
+  }), 'ai-test-studio: UI automation asset review')
+
+
+
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/record/start', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.scenarioId !== 'string'
+        || typeof value.startUrl !== 'string' || value.startUrl.length > 2048
+        || value.captureTextValues !== undefined && typeof value.captureTextValues !== 'boolean') {
+        return jsonError('Project, UI scenario, start URL, and optional captureTextValues flag are required.')
+      }
+      const project = projects.get(value.projectId)
+      const scenario = scenarios.get(value.scenarioId)
+      if (!project || !scenario || scenario.projectId !== project.id || scenario.scenarioType !== 'ui') {
+        return jsonError('A UI scenario belonging to the selected project is required.', 404)
+      }
+      if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before recording an automation asset.', 409)
+      if (!project.workspacePath) return jsonError('Select and authorize a workspace for this project before recording.', 409)
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length || !isAllowedUiAutomationUrl(value.startUrl, policy.allowedOrigins, policy.allowHttp)) {
+        return jsonError('Recording URL must match an explicitly configured Desktop Host origin.', 403)
+      }
+      const workspaceRoot = await realpath(project.workspacePath)
+      if (!(await stat(workspaceRoot)).isDirectory()) return jsonError('The authorized project workspace is not a directory.', 409)
+      const result = await startUiAutomationRecording({
+        allowedOrigins: policy.allowedOrigins,
+        allowHttp: policy.allowHttp,
+        allowPrivateNetwork: process.env.AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK === 'true',
+        startUrl: value.startUrl,
+        captureTextValues: value.captureTextValues === true,
+        onStopped: recordingId => activeUiRecordingProjects.delete(recordingId),
+      })
+      activeUiRecordingProjects.set(result.recordingId, project.id)
+      return Response.json({ recordingId: result.recordingId, startedAt: result.startedAt }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to start UI recording.'
+      return jsonError(message, /already active/i.test(message) ? 409 : 422)
+    }
+  }), 'ai-test-studio: start local browser recording')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/record/stop', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.recordingId !== 'string') {
+        return jsonError('Project and recording identifiers are required.')
+      }
+      if (activeUiRecordingProjects.get(value.recordingId) !== value.projectId) return jsonError('Recording session was not found for this project.', 404)
+      activeUiRecordingProjects.delete(value.recordingId)
+      const result = await stopUiAutomationRecording(value.recordingId)
+      return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : 'Unable to stop UI recording.', 422)
+    }
+  }), 'ai-test-studio: stop local browser recording and return steps')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/browser/status', ['GET'], async () => {
+    return Response.json(await getUiAutomationBrowserStatus(), { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: Playwright browser prerequisite status')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/execute', ['POST'], async request => {
+    let abort: (() => void) | undefined
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.assetRevisionId !== 'string' || value.captureTrace !== undefined && typeof value.captureTrace !== 'boolean') return jsonError('assetRevisionId and an optional captureTrace flag are required.')
+      const asset = uiAutomationAssets.get(value.assetRevisionId)
+      if (!asset) return jsonError('UI automation asset revision was not found.', 404)
+      if (asset.reviewStatus !== 'approved') return jsonError('Only an approved UI automation revision can be executed.', 409)
+      const project = projects.get(asset.projectId)
+      const scenario = scenarios.get(asset.scenarioId)
+      if (!project || !scenario || scenario.projectId !== asset.projectId) return jsonError('The asset project or scenario no longer exists.', 409)
+      if (scenario.reviewStatus !== 'approved' || scenario.version !== asset.scenarioVersion) return jsonError('The linked scenario is no longer approved or changed after this asset was reviewed. Create and review a new asset revision.', 409)
+      if (!project.workspacePath) return jsonError('Select and authorize a workspace for this project before running UI automation.', 409)
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length) return jsonError('UI automation is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
+      const controller = new AbortController()
+      abort = () => controller.abort(request.signal.reason)
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      let result: Awaited<ReturnType<typeof executeUiAutomationAsset>>
+      try {
+        result = await executeUiAutomationAsset(asset, {
+          workspaceRoot: project.workspacePath,
+          allowedOrigins: policy.allowedOrigins,
+          allowHttp: policy.allowHttp,
+          allowPrivateNetwork: process.env.AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK === 'true',
+          captureTrace: value.captureTrace === true,
+          resolveSecret: async reference => {
+            if (!/^[a-z0-9-]{1,80}$/.test(reference) || !secrets.get(reference)) throw new Error('UI automation secret reference is invalid or unavailable.')
+            const record = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${reference}`))
+            if (!record || record.kind !== 'api-key' || typeof record.key !== 'string') throw new Error('UI automation secret is not configured.')
+            return record.key
+          },
+          signal: controller.signal,
+        })
+      } finally {
+        if (abort) request.signal.removeEventListener('abort', abort)
+      }
+      const run = uiAutomationRunSchema.parse({
+        ...result, projectId: asset.projectId, scenarioId: asset.scenarioId,
+        assetId: uiAssetIdentity(asset), assetRevisionId: asset.id, assetVersion: asset.version,
+        executorId: UI_AUTOMATION_EXECUTOR_ID, executorVersion: UI_AUTOMATION_EXECUTOR_VERSION,
+      })
+      await uiAutomationRuns.put(run.id, run)
+      return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'UI automation execution failed.'
+      return jsonError(message, /too many UI automation runs/i.test(message) ? 429 : 422)
+    } finally {
+      if (abort) request.signal.removeEventListener('abort', abort)
+    }
+  }), 'ai-test-studio: local Playwright execution')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/runs', ['GET'], async request => {
+    try {
+      const projectId = new URL(request.url).searchParams.get('projectId')
+      if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+      const runs = [...uiAutomationRuns.entries()].map(([, run]) => run)
+        .filter(run => run.projectId === projectId)
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
+        .map(({ events: _events, ...summary }) => summary)
+      return Response.json({ runs }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read UI automation run history.', 500) }
+  }), 'ai-test-studio: UI automation run history')
+
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/evidence', ['GET'], async request => {
+    try {
+      const url = new URL(request.url)
+      const runId = url.searchParams.get('runId')
+      const evidencePath = url.searchParams.get('path')
+      if (!runId || !evidencePath) return jsonError('runId and evidence path are required.')
+      const run = uiAutomationRuns.get(runId)
+      if (!run) return jsonError('UI automation run was not found.', 404)
+      const evidence = run.evidence.find(item => item.path === evidencePath && (item.kind === 'screenshot' || item.kind === 'trace'))
+      if (!evidence || evidence.kind === 'screenshot' && !evidence.path.endsWith('.png')
+        || evidence.kind === 'trace' && !evidence.path.endsWith('.zip')) return jsonError('Run evidence was not found.', 404)
+      if (evidence.path.startsWith('/') || evidence.path.includes(String.fromCharCode(92)) || evidence.path.includes('%')
+        || evidence.path.includes(':') || evidence.path.split('/').some(part => part === '..' || part === '.')) {
+        return jsonError('Invalid evidence path.')
+      }
+      const project = projects.get(run.projectId)
+      if (!project?.workspacePath) return jsonError('Project workspace is not available.', 409)
+      const root = await realpath(project.workspacePath)
+      const filePath = await realpath(resolve(root, evidence.path))
+      const relativePath = relative(root, filePath)
+      if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) return jsonError('Evidence path escaped the project workspace.', 403)
+      const info = await stat(filePath)
+      const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
+      if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
+      const bytes = await readFile(filePath)
+      return new Response(new Uint8Array(bytes), {
+        headers: {
+          'content-type': evidence.kind === 'trace' ? 'application/zip' : 'image/png',
+          'content-length': String(bytes.byteLength),
+          'content-disposition': evidence.kind === 'trace' ? 'attachment; filename="playwright-trace.zip"' : 'inline',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        },
+      })
+    } catch { return jsonError('Unable to read UI automation screenshot evidence.', 404) }
+  }), 'ai-test-studio: workspace-confined screenshot evidence')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/runs/item', ['GET'], async request => {
+    try {
+      const id = new URL(request.url).searchParams.get('id')
+      if (!id) return jsonError('Run id is required.')
+      const run = uiAutomationRuns.get(id)
+      if (!run) return jsonError('UI automation run was not found.', 404)
+      return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
+    } catch { return jsonError('Unable to read UI automation run.', 500) }
+  }), 'ai-test-studio: UI automation run detail')
 
   ctx.effect(() => register('/api/test-studio/replay', ['POST'], async request => {
     try {
@@ -632,6 +1056,8 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.id)) return jsonError('Valid secret id is required.')
+      const referencedByUiAsset = [...uiAutomationAssets.entries()].some(([, asset]) => asset.steps.some(step => step.secretRef === value.id))
+      if (referencedByUiAsset) return jsonError('This secret is referenced by a UI automation asset. Update those asset revisions before deleting the secret.', 409)
       await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${value.id}`), () => Promise.resolve(undefined))
       await secrets.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })

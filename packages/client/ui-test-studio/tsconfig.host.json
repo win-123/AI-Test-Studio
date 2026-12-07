@@ -10,7 +10,9 @@
     "src/domain-store.ts",
     "src/requirement-analysis.ts",
     "src/case-generation.ts",
-    "src/requirement-import.ts"
+    "src/ui-automation.ts",
+    "src/requirement-import.ts",
+    "src/ui-automation-executor.ts"
   ],
   "references": [
     {

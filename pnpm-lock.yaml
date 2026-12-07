@@ -21246,6 +21246,9 @@ importers:
       '@ai-test-studio/domain':
         specifier: workspace:~
         version: link:../../test-studio/domain
+      playwright:
+        specifier: 1.61.1
+        version: 1.61.1
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../../packages/core/session

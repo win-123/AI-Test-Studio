@@ -120,3 +120,12 @@
 .historyItem small { color:var(--studio-muted); font-size:10px; }
 .historyItem > span:last-child { color:var(--studio-muted); font-size:10px; }
 .panelCard > pre,.editorField > pre { max-height:360px; overflow:auto; margin:12px 0 0; padding:12px; border:1px solid var(--studio-line); border-radius:var(--dsw-radius-sm); background:var(--studio-card); color:var(--studio-ink); font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.uiAutomationLayout { display:grid; grid-template-columns:minmax(220px,.72fr) minmax(0,1.8fr); gap:12px; align-items:start; margin:12px 0; }
+.uiAutomationLayout > .panelCard { min-width:0; }
+.uiAutomationLayout .apiActions { flex-wrap:wrap; margin-top:12px; }
+.uiAutomationLayout .apiStatus { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:850px) { .uiAutomationLayout { grid-template-columns:1fr; } }
+
+.evidenceLinks { display:flex; align-items:center; gap:8px; flex-wrap:wrap; color:var(--studio-muted); font-size:10px; }
+.evidenceLinks a { color:var(--dsw-alias-brand-primary-new-colorprimary-new-color); text-decoration:underline; }

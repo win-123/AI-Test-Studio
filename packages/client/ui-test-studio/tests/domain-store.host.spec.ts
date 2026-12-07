@@ -48,9 +48,11 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens the previous domain version while adding the new planning tables', () => {
-    expect(apiTestStudioDomain.version).toBe(2)
-    expect(apiTestStudioDomain.compatibleVersions).toContain(1)
+  it('opens v1-v4 workspaces while adding UI assets and durable UI run history', () => {
+    expect(apiTestStudioDomain.version).toBe(5)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4])
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
   })
 
   it('accepts environment values and secret references without storing secret material', () => {

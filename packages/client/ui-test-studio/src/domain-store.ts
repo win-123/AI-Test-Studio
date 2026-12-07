@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { requirementAnalysisRecordSchema } from './requirement-analysis.js'
+import { uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
 
 const secretReferenceSchema = z.object({ $secret: z.string().regex(/^[a-z0-9-]{1,80}$/) }).strict()
 const environmentVariableSchema = z.union([z.string().max(4096), secretReferenceSchema])
@@ -111,19 +112,20 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 3 adds independently versioned requirement-analysis records. Older
- * v1/v2 project, requirement, scenario, environment, secret, and execution
- * records remain readable; the new table opens empty on older installations.
+ * Version 5 adds durable UI automation run records. Version 4 added immutable
+ * UI asset revisions; older v1-v4 workspace records remain readable.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 3,
-  compatibleVersions: [1, 2],
+  version: 5,
+  compatibleVersions: [1, 2, 3, 4],
   layout: 'per-record',
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
     requirements: domainTable<string, StoredRequirement>(requirementRecordSchema),
     requirementAnalyses: domainTable<string, z.infer<typeof requirementAnalysisRecordSchema>>(requirementAnalysisRecordSchema),
+    uiAutomationAssets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
+    uiAutomationRuns: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
