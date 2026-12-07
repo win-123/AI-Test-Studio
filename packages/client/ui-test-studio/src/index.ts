@@ -1279,7 +1279,7 @@ export async function apply(ctx: Context): Promise<void> {
           timeoutMs: Math.min(600_000, Math.max(1_000, Number(value.timeoutMs) || 600_000)),
           environment: runtimeEnvironment,
           onOutput: event => {
-            const log = performanceRunLogs.get(value.runId)
+            const log = performanceRunLogs.get(typeof value.runId === 'string' ? value.runId : '')
             if (!log) return
             log.events.push({ id: log.nextId++, stream: event.stream, text: redactText(String(event.text)).slice(0, 16_384), at: event.at })
             if (log.events.length > MAX_PERFORMANCE_LOG_EVENTS) log.events.splice(0, log.events.length - MAX_PERFORMANCE_LOG_EVENTS)
@@ -1320,7 +1320,7 @@ export async function apply(ctx: Context): Promise<void> {
           savedAt: new Date().toISOString(),
         }
         await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-        const runLog = performanceRunLogs.get(value.runId)
+        const runLog = performanceRunLogs.get(typeof value.runId === 'string' ? value.runId : '')
         if (runLog) {
           runLog.events.push({ id: runLog.nextId++, stream: 'system', text: `Process ${safeResult.status}: ${safeResult.message}`, at: safeResult.finishedAt })
           if (runLog.events.length > MAX_PERFORMANCE_LOG_EVENTS) runLog.events.splice(0, runLog.events.length - MAX_PERFORMANCE_LOG_EVENTS)
