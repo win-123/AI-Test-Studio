@@ -21261,6 +21261,9 @@ importers:
       '@ai-test-studio/domain':
         specifier: workspace:~
         version: link:../../test-studio/domain
+      '@ai-test-studio/performance-engine':
+        specifier: workspace:*
+        version: link:../../test-studio/performance-engine
       playwright:
         specifier: 1.61.1
         version: 1.61.1
