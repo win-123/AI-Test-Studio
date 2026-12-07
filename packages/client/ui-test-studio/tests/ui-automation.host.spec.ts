@@ -66,6 +66,7 @@ describe('UI automation asset schema', () => {
     expect(uiAutomationStepSchema.safeParse({ id: 's2', kind: 'fill', title: 'Enter password', locator, secretRef: 's-password' }).success).toBe(true)
     expect(uiAutomationStepSchema.safeParse({ id: 's3', kind: 'fill', title: 'Enter password', locator, secretRef: 's-password', value: 'plaintext-password' }).success).toBe(false)
     expect(uiAutomationStepSchema.safeParse({ id: 's4', kind: 'fill', title: '填写验证码', locator: { strategy: 'label', value: '验证码' }, value: '123456' }).success).toBe(false)
+    expect(uiAutomationStepSchema.safeParse({ id: 's5', kind: 'fill', title: 'Enter verification code', locator: { strategy: 'label', value: 'Verification code' }, value: '123456' }).success).toBe(false)
   })
 
   it('builds a constrained AI prompt and validates generated step JSON', () => {
