@@ -1,6 +1,6 @@
 import type { PerformanceScenario, PerformanceValidationIssue } from './types.js';
 
-const DURATION = /^\\d+(?:\\.\\d+)?(?:ms|s|m|h)$/;
+const DURATION = /^\d+(?:\.\d+)?(?:ms|s|m|h)$/;
 const METRICS = new Set(['http_req_duration', 'http_req_failed', 'http_reqs']);
 
 export function validatePerformanceScenario(input: PerformanceScenario): PerformanceValidationIssue[] {
@@ -31,7 +31,7 @@ export function validatePerformanceScenario(input: PerformanceScenario): Perform
       }
       for (const [name, value] of Object.entries(request.headers ?? {})) {
         if (/^(host|content-length|connection|transfer-encoding)$/i.test(name)) issues.push({ code: 'FORBIDDEN_HEADER', message: `Header ${name} is managed by the HTTP runtime`, path: `requests[${index}].headers.${name}`, severity: 'error' });
-        if (typeof value === 'string' && /\\$\\{[^}]+\\}/.test(value)) issues.push({ code: 'UNRESOLVED_SECRET_LITERAL', message: 'Use secret references rather than unresolved template literals', path: `requests[${index}].headers.${name}`, severity: 'warning' });
+        if (typeof value === 'string' && /\$\{[^}]+\}/.test(value)) issues.push({ code: 'UNRESOLVED_SECRET_LITERAL', message: 'Use secret references rather than unresolved template literals', path: `requests[${index}].headers.${name}`, severity: 'warning' });
       }
     }
   }
@@ -41,7 +41,7 @@ export function validatePerformanceScenario(input: PerformanceScenario): Perform
     }
   }
   for (const [index, threshold] of (input.thresholds ?? []).entries()) {
-    if (!METRICS.has(threshold.metric) || !/^(?:p\\((?:50|90|95|99)\\)|avg|max|min|med|rate|count)\\s*(?:<|<=|>|>=|==)\\s*\\d+(?:\\.\\d+)?$/.test(threshold.expression)) {
+    if (!METRICS.has(threshold.metric) || !/^(?:p\((?:50|90|95|99)\)|avg|max|min|med|rate|count)\s*(?:<|<=|>|>=|==)\s*\d+(?:\.\d+)?$/.test(threshold.expression)) {
       issues.push({ code: 'INVALID_THRESHOLD', message: 'Threshold must use a supported metric and bounded numeric expression', path: `thresholds[${index}]`, severity: 'error' });
     }
   }
