@@ -54,6 +54,15 @@ A call edge should include caller symbol ID; resolved callee symbol ID or explic
 
 The graph must preserve multiple candidate targets for ambiguous overloads instead of silently selecting one.
 
+## Parser compatibility spike: candidate shortlist
+
+Initial dependency research identified two viable parser directions; neither is approved until a fixture spike runs in the repository's Node 24/Electron build and browser/client constraints:
+
+- Lezer Java: a Java grammar package published as MIT, implemented for the Lezer parser system, with a current 1.2.1 release. This is the first candidate to spike because it avoids adding a native Node binding or a separate WASM runtime. Verify grammar coverage, error recovery, AST traversal ergonomics, and support for the Java language levels used by target projects.
+- Tree-sitter Java over WebAssembly: the upstream Java grammar is available, and the web-tree-sitter runtime supports WASM parser loading in Node and browsers. A lifecycle-free grammar-WASM distribution is also available. This is the fallback candidate if Lezer's grammar or node model is insufficient. Verify parser ABI compatibility, WASM asset resolution in Electron packaging, cold-start cost, and bundle size.
+
+Do not select the native Node tree-sitter binding for the initial desktop package: it adds native build and cross-platform packaging concerns without being necessary for a read-only parser. Pin the exact parser/runtime versions only after a reproducible spike and license review.
+
 ## Parser and resolution strategy
 
 Do not implement Java parsing with regular expressions. Java syntax includes nested types, generics, annotations, lambdas, text blocks, comments, and overloaded methods.
