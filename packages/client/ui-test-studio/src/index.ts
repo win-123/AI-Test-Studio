@@ -1358,6 +1358,61 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }), 'ai-test-studio: durable performance report history')
 
+  ctx.effect(() => register('/api/test-studio/reports', ['GET'], async request => {
+    const projectId = new URL(request.url).searchParams.get('projectId')
+    if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
+    const project = projects.get(projectId)
+    if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before reading reports.', 409)
+    const reports: Array<Record<string, unknown>> = []
+    for (const [, run] of uiAutomationRuns.entries()) {
+      if (run.projectId !== projectId) continue
+      reports.push({
+        id: run.id, projectId, category: 'ui', status: run.status,
+        startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs,
+        title: 'UI automation', scenarioId: run.scenarioId, assetVersion: run.assetVersion,
+        passed: run.passed, failed: run.failed, message: run.message,
+      })
+    }
+    try {
+      const root = await realpath(project.workspacePath)
+      const directory = resolve(root, '.ai-test-studio', 'artifacts', 'performance')
+      const actualDirectory = await realpath(directory)
+      const relativeDirectory = relative(root, actualDirectory)
+      if (relativeDirectory && !relativeDirectory.startsWith('..') && !isAbsolute(relativeDirectory)) {
+        const entries = await readdir(actualDirectory, { withFileTypes: true })
+        for (const entry of entries.filter(item => item.isDirectory()).slice(0, 200)) {
+          if (!/^[a-zA-Z0-9-]{8,80}$/.test(entry.name)) continue
+          try {
+            const actualPath = await realpath(resolve(actualDirectory, entry.name, 'report.json'))
+            const relativePath = relative(actualDirectory, actualPath)
+            if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) continue
+            const info = await stat(actualPath)
+            if (!info.isFile() || info.size > 256 * 1024) continue
+            const report = JSON.parse(await readFile(actualPath, 'utf8')) as unknown
+            if (!isRecord(report) || report.projectId !== projectId || !isRecord(report.run)) continue
+            reports.push({
+              id: report.run.id, projectId, category: 'performance',
+              status: report.outcome ?? report.run.status,
+              startedAt: report.run.startedAt, finishedAt: report.run.finishedAt,
+              durationMs: report.run.durationMs, title: report.scenarioName,
+              engine: report.engine, metrics: report.metrics ?? null,
+              qualityGate: report.qualityGate ?? null,
+            })
+          } catch { /* Ignore incomplete or unsafe report files. */ }
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return jsonError(error instanceof Error ? error.message : 'Unable to read performance reports.', 422)
+    }
+    reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
+    return Response.json({
+      reports: reports.slice(0, 100),
+      availableCategories: ['ui', 'performance'],
+      omittedCategories: ['api'],
+      note: 'API replay records are not yet linked to a project id in the durable execution schema, so they are intentionally excluded rather than attributed to the wrong project.',
+    }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: unified project report center')
+
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {
     const runId = new URL(request.url).searchParams.get('runId')
     if (!runId) return jsonError('Performance run id is required.')
