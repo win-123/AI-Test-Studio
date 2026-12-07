@@ -42,7 +42,8 @@
   "license": "MIT",
   "bundledDependencies": [
     "@ai-test-studio/api-replay",
-    "@ai-test-studio/domain"
+    "@ai-test-studio/domain",
+    "@ai-test-studio/playwright-executor"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -68,7 +69,8 @@
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "zod": "4.6.6",
-    "@deepseek-ai/dsh-llm": "workspace:*"
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@ai-test-studio/playwright-executor": "workspace:~"
   },
   "files": [
     "lib/index.js",
