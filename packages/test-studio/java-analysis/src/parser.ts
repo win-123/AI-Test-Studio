@@ -92,8 +92,8 @@ const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
 ]);
 
 function validRange(range: JavaSourceRange | undefined, sourceLength: number): boolean {
-  return Boolean(range && typeof range === 'object')
-    && Number.isSafeInteger(range.startOffset)
+  if (!range || typeof range !== 'object') return false;
+  return Number.isSafeInteger(range.startOffset)
     && Number.isSafeInteger(range.endOffset)
     && range.startOffset >= 0
     && range.endOffset >= range.startOffset
