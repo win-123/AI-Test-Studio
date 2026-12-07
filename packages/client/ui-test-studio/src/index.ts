@@ -40,6 +40,8 @@ const MAX_CONCURRENT_CASE_GENERATIONS = 2
 let activeUiStepGenerations = 0
 const activeUiStepGenerationScenarioIds = new Set<string>()
 const activeUiRecordingProjects = new Map<string, string>()
+const activePerformanceRuns = new Map<string, AbortController>()
+const completedPerformanceRuns = new Map<string, Awaited<ReturnType<typeof runPerformanceProcess>>>()
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 type JsonRecord = Record<string, unknown>
