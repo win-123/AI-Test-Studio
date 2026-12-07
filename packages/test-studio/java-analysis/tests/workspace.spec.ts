@@ -50,7 +50,7 @@ describe('loadJavaSourceWorkspace', () => {
     ]);
   });
 
-  it('rejects a symlink whose real target escapes the workspace', async () => {
+  it.skipIf(process.platform === 'win32')('rejects a symlink whose real target escapes the workspace', async () => {
     const root = await createWorkspace();
     const outside = await createWorkspace();
     await writeFile(path.join(outside, 'Secret.java'), 'class Secret {}');
