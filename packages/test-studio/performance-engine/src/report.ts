@@ -45,15 +45,6 @@ function percentile(values: number[], fraction: number): number {
   return sorted[lower]! + (sorted[upper]! - sorted[lower]!) * (position - lower);
 }
 
-function emptyMetrics(): PerformanceMetrics {
-  return {
-    sampleCount: 0, successfulRequests: 0, failedRequests: 0, errorRate: 0,
-    avgResponseTimeMs: 0, minResponseTimeMs: 0, maxResponseTimeMs: 0,
-    p50ResponseTimeMs: 0, p90ResponseTimeMs: 0, p95ResponseTimeMs: 0, p99ResponseTimeMs: 0,
-    throughputPerSecond: 0, receivedBytes: 0, sentBytes: 0,
-  };
-}
-
 function parseCsv(source: string): string[][] {
   source = source.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
