@@ -1,0 +1,250 @@
+import type {
+  CoverageCounter,
+  JaCoCoCounterType,
+  JaCoCoImportOptions,
+  JavaCoverageClass,
+  JavaCoverageLine,
+  JavaCoverageMethod,
+  JavaCoveragePackage,
+  JavaCoverageSourceFile,
+  JavaCoverageReport,
+} from './types.js';
+
+interface XmlNode {
+  name: string;
+  attributes: Record<string, string>;
+  children: XmlNode[];
+}
+
+const COUNTER_TYPES = new Set<JaCoCoCounterType>([
+  'INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS',
+]);
+const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+
+function decodeXml(value: string): string {
+  if (/&(?!(?:#x[\da-fA-F]+|#\d+|amp|lt|gt|quot|apos);)/.test(value)) {
+    throw new Error('Unknown or unterminated XML entity reference');
+  }
+  return value.replace(/&(#x[\da-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_entity, token: string) => {
+    if (token === 'amp') return '&';
+    if (token === 'lt') return '<';
+    if (token === 'gt') return '>';
+    if (token === 'quot') return '"';
+    if (token === 'apos') return "'";
+    const codePoint = token.startsWith('#x')
+      ? Number.parseInt(token.slice(2), 16)
+      : Number.parseInt(token.slice(1), 10);
+    const validXmlCharacter = codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
+      || (codePoint >= 0x20 && codePoint <= 0xd7ff)
+      || (codePoint >= 0xe000 && codePoint <= 0xfffd)
+      || (codePoint >= 0x10000 && codePoint <= 0x10ffff);
+    if (!Number.isInteger(codePoint) || !validXmlCharacter) {
+      throw new Error(`Invalid XML character reference: &\${token};`);
+    }
+    return String.fromCodePoint(codePoint);
+  });
+}
+
+function parseAttributes(source: string): Record<string, string> {
+  const attributes: Record<string, string> = {};
+  const pattern = /([^\s=<>/]+)\s*=\s*("[^"]*"|'[^']*')/g;
+  let consumed = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(source)) !== null) {
+    if (source.slice(consumed, match.index).trim()) throw new Error('Malformed XML attribute list');
+    const name = match[1]!;
+    if (Object.hasOwn(attributes, name)) throw new Error(`Duplicate XML attribute: \${name}`);
+    const quoted = match[2]!;
+    attributes[name] = decodeXml(quoted.slice(1, -1));
+    consumed = pattern.lastIndex;
+  }
+  if (source.slice(consumed).trim()) throw new Error('Malformed XML attribute list');
+  return attributes;
+}
+
+function parseXml(xml: string): XmlNode {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DOCTYPE and custom XML entities are not supported');
+  const root: XmlNode = { name: '#document', attributes: {}, children: [] };
+  const stack = [root];
+  const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<[^>]*>/g;
+  let cursor = 0;
+  let token: RegExpExecArray | null;
+  while ((token = tokens.exec(xml)) !== null) {
+    if (xml.slice(cursor, token.index).trim()) throw new Error('Unexpected text in JaCoCo XML');
+    cursor = tokens.lastIndex;
+    const raw = token[0];
+    if (raw.startsWith('<!--') || raw.startsWith('<?') || raw.startsWith('<![CDATA[')) continue;
+    if (raw.startsWith('</')) {
+      const closing = raw.slice(2, -1).trim();
+      const current = stack.pop();
+      if (!current || current === root || current.name !== closing) {
+        throw new Error(`Mismatched XML closing tag: ${closing}`);
+      }
+      continue;
+    }
+    const selfClosing = /\/\s*>$/.test(raw);
+    const inner = raw.slice(1, selfClosing ? raw.lastIndexOf('/') : -1).trim();
+    const nameMatch = /^([^\s/>]+)/.exec(inner);
+    if (!nameMatch) throw new Error('Malformed XML element');
+    const name = nameMatch[1]!;
+    const attrSource = inner.slice(nameMatch[0].length).trim();
+    const node: XmlNode = { name, attributes: parseAttributes(attrSource), children: [] };
+    stack[stack.length - 1]!.children.push(node);
+    if (!selfClosing) stack.push(node);
+  }
+  if (xml.slice(cursor).trim()) throw new Error('Unexpected trailing content in JaCoCo XML');
+  if (stack.length !== 1) throw new Error('Unclosed XML element in JaCoCo report');
+  const reports = root.children.filter((node) => node.name === 'report');
+  if (reports.length !== 1) throw new Error('Expected exactly one JaCoCo <report> root element');
+  return reports[0]!;
+}
+
+function children(node: XmlNode, name: string): XmlNode[] {
+  return node.children.filter((child) => child.name === name);
+}
+
+function numberAttribute(node: XmlNode, key: string, fallback = 0): number {
+  const raw = node.attributes[key];
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid non-negative integer for XML attribute "${key}"`);
+  }
+  return value;
+}
+
+function counters(node: XmlNode): CoverageCounter[] {
+  return children(node, 'counter').map((counter) => {
+    const type = counter.attributes.type as JaCoCoCounterType | undefined;
+    if (!type || !COUNTER_TYPES.has(type)) throw new Error('Unknown JaCoCo counter type');
+    const missed = numberAttribute(counter, 'missed');
+    const covered = numberAttribute(counter, 'covered');
+    const total = missed + covered;
+    return { type, missed, covered, total, percentage: total === 0 ? null : covered / total * 100 };
+  });
+}
+
+function counterFor(items: CoverageCounter[], type: JaCoCoCounterType): CoverageCounter | null {
+  return items.find((item) => item.type === type) ?? null;
+}
+
+function parseLines(nodes: XmlNode[]): JavaCoverageLine[] {
+  return nodes.flatMap((node) => children(node, 'line').map((line) => {
+    const missedBranches = numberAttribute(line, 'mb');
+    const coveredBranches = numberAttribute(line, 'cb');
+    return {
+      line: numberAttribute(line, 'nr'),
+      missedInstructions: numberAttribute(line, 'mi'),
+      coveredInstructions: numberAttribute(line, 'ci'),
+      missedBranches,
+      coveredBranches,
+      instructionCovered: numberAttribute(line, 'ci') > 0,
+      branchCovered: missedBranches + coveredBranches === 0
+        ? null
+        : missedBranches === 0,
+    };
+  }));
+}
+
+function parseMethod(node: XmlNode): JavaCoverageMethod {
+  return {
+    name: node.attributes.name ?? '',
+    descriptor: node.attributes.desc ?? '',
+    firstLine: node.attributes.line === undefined ? null : numberAttribute(node, 'line'),
+    counters: counters(node),
+  };
+}
+
+function parseClass(node: XmlNode): JavaCoverageClass {
+  const methodNodes = children(node, 'method');
+  return {
+    name: node.attributes.name ?? '',
+    sourceFile: node.attributes.sourcefilename ?? null,
+    methods: methodNodes.map(parseMethod),
+    lines: parseLines([node]),
+    counters: counters(node),
+  };
+}
+
+function sumCounters(packages: JavaCoveragePackage[]): CoverageCounter[] {
+  const totals = new Map<JaCoCoCounterType, { missed: number; covered: number }>();
+  for (const pkg of packages) {
+    for (const counter of pkg.counters) {
+      const current = totals.get(counter.type) ?? { missed: 0, covered: 0 };
+      current.missed += counter.missed;
+      current.covered += counter.covered;
+      totals.set(counter.type, current);
+    }
+  }
+  return [...totals].map(([type, value]) => {
+    const total = value.missed + value.covered;
+    return { type, ...value, total, percentage: total === 0 ? null : value.covered / total * 100 };
+  });
+}
+
+/** Parse a JaCoCo XML report without loading external entities or requiring a runtime dependency. */
+export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}): JavaCoverageReport {
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('maxBytes must be a positive safe integer');
+  if (new TextEncoder().encode(xml).byteLength > maxBytes) throw new Error('JaCoCo XML exceeds the configured size limit');
+  const report = parseXml(xml);
+  const packages: JavaCoveragePackage[] = children(report, 'package').map((pkg) => {
+    const classes = children(pkg, 'class').map(parseClass);
+    const sourceFiles: JavaCoverageSourceFile[] = children(pkg, 'sourcefile').map((source) => ({
+      name: source.attributes.name ?? '',
+      lines: parseLines([source]),
+      counters: counters(source),
+    }));
+    return { name: pkg.attributes.name ?? '', classes, sourceFiles, counters: counters(pkg) };
+  });
+
+  const reportCounters = counters(report);
+  const aggregate = reportCounters.length ? reportCounters : sumCounters(packages);
+  const totals = {
+    classes: counterFor(aggregate, 'CLASS'),
+    methods: counterFor(aggregate, 'METHOD'),
+    lines: counterFor(aggregate, 'LINE'),
+    branches: counterFor(aggregate, 'BRANCH'),
+    instructions: counterFor(aggregate, 'INSTRUCTION'),
+    complexity: counterFor(aggregate, 'COMPLEXITY'),
+  };
+
+  const uncoveredClasses: string[] = [];
+  const uncoveredMethods: JavaCoverageReport['uncovered']['methods'] = [];
+  const uncoveredLines: JavaCoverageReport['uncovered']['lines'] = [];
+  const uncoveredBranches: JavaCoverageReport['uncovered']['branches'] = [];
+  for (const pkg of packages) {
+    for (const cls of pkg.classes) {
+      const classCounter = counterFor(cls.counters, 'CLASS');
+      if (classCounter?.missed) uncoveredClasses.push(cls.name);
+      for (const method of cls.methods) {
+        if ((counterFor(method.counters, 'METHOD')?.missed ?? 0) > 0) {
+          uncoveredMethods.push({ className: cls.name, methodName: method.name, descriptor: method.descriptor });
+        }
+      }
+    }
+    for (const source of pkg.sourceFiles) {
+      const matchingClasses = pkg.classes.filter((cls) => cls.sourceFile === source.name);
+      const className = matchingClasses.length === 1 ? matchingClasses[0]!.name : null;
+      for (const line of source.lines) {
+        if (!line.instructionCovered) uncoveredLines.push({ className, sourceFile: source.name, line: line.line });
+        if (line.missedBranches > 0) uncoveredBranches.push({
+          className, sourceFile: source.name, line: line.line, missed: line.missedBranches,
+        });
+      }
+    }
+  }
+
+  return {
+    reportName: report.attributes.name ?? '',
+    packages,
+    counters: aggregate,
+    totals,
+    uncovered: {
+      classes: uncoveredClasses,
+      methods: uncoveredMethods,
+      lines: uncoveredLines,
+      branches: uncoveredBranches,
+    },
+  };
+}

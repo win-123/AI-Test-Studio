@@ -21215,6 +21215,17 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(@vitest/coverage-v8@4.1.11)(happy-dom@20.11.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.13)(yaml@2.9.0))
+  packages/test-studio/java-coverage:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(@vitest/coverage-v8@4.1.11)(happy-dom@20.11.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.13)(yaml@2.9.0))
   packages/test-studio/performance-engine:
     dependencies:
       '@ai-test-studio/domain':
@@ -21261,9 +21272,6 @@ importers:
       '@ai-test-studio/domain':
         specifier: workspace:~
         version: link:../../test-studio/domain
-      '@ai-test-studio/performance-engine':
-        specifier: workspace:*
-        version: link:../../test-studio/performance-engine
       playwright:
         specifier: 1.61.1
         version: 1.61.1
@@ -21283,6 +21291,9 @@ importers:
       '@ai-test-studio/api-import':
         specifier: workspace:~
         version: link:../../test-studio/api-import
+      '@ai-test-studio/performance-engine':
+        specifier: workspace:~
+        version: link:../../test-studio/performance-engine
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
@@ -21316,6 +21327,10 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.3.1
+    peerDependencies:
+      '@ai-test-studio/performance-engine':
+        specifier: workspace:~
+        version: link:../../test-studio/performance-engine
 
 packages:
 

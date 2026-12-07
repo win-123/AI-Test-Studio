@@ -120,6 +120,11 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-timeout': ['deadline', 'timeoutOf'],
   // Imported web tool results must render exactly like the installed web tools' results and cards.
   '@deepseek-ai/dsh-tool-web': ['fetchMetaFromValue', 'formatFetchOutput', 'formatSearchOutput', 'searchMetaFromValue'],
+  // Runtime discovery and process execution must stay on the Host's single reviewed engine package.
+  '@ai-test-studio/performance-engine': [
+    'detectPerformanceRuntimes', 'generateJMeterPlan', 'generateK6Script',
+    'runPerformanceProcess', 'analyzePerformanceOutput', 'evaluatePerformanceQualityGate',
+  ],
 } as const satisfies HostDependencyExports
 
 /** Exact import specifier to reviewed runtime exports. */
