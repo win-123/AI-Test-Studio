@@ -122,3 +122,26 @@ console.log(framework.components);
 
 This is static annotation and symbolic-call analysis only. It does not start Spring, evaluate component scanning, inspect meta-annotations, resolve inherited or composed mappings, account for proxies/AOP, infer runtime dispatch, or prove that an endpoint is registered or reachable at runtime. A route annotation without an explicit HTTP method is returned with an empty `httpMethods` array rather than guessing. A reachable service/repository is reported only when an exact resolved call-graph edge exists between supplied class files. Unresolved and dynamic calls remain unresolved.
 For API test planning, endpoint-to-service links are navigation hints: verify the actual runtime route, authorization filters, transaction boundaries, and executed code with integration tests and JaCoCo data before treating them as verified behavior.
+
+## Link API test cases to Spring code and JaCoCo gaps
+
+`linkApiCasesToSpringJavaCoverage(testCases, framework, coverageReport?)` accepts API cases with the same structural fields as the API importer's `ApiRequestCase` (`id`, optional `name`, `method`, and `url`). It matches request paths against statically discovered Spring endpoint paths, including common `{variable}`, `*`, and `**` path segments, and requires the HTTP method to match when the endpoint declares one.
+
+Example:
+
+```ts
+import { linkApiCasesToSpringJavaCoverage } from '@ai-test-studio/java-coverage';
+import { importHar } from '@ai-test-studio/api-import';
+
+const imported = importHar(harText);
+const links = linkApiCasesToSpringJavaCoverage(
+  imported.requests,
+  frameworkAnalysis,
+  jacocoReport,
+);
+console.log(links);
+```
+
+A case is linked only when exactly one endpoint matches both path and declared HTTP method. Overlapping routes are `ambiguous`; a Spring mapping without an explicit HTTP method is `method_unknown`; mismatched or invalid requests remain `unmatched`. Query strings are not used for route matching and credentials in URLs are rejected. The result contains endpoint IDs, reachable method IDs, downstream component names, unresolved-call counts, and any exact JaCoCo uncovered methods found in the supplied report.
+
+Coverage status is deliberately conservative: `has_uncovered` means at least one reachable method appears in JaCoCo's uncovered-method list; `covered_in_report` means every reachable method was present in the report and none were listed as uncovered; `partially_reported` means some, but not all, reachable methods were found in the report; `not_reported` means no reachable method could be found in the supplied report; `not_linked` means no definitive endpoint link was established. This is endpoint-to-code navigation and coverage-gap triage, not proof that a specific API test executed or caused a method to be covered. Runtime test-to-method attribution requires execution-level tracing or other verified instrumentation.
