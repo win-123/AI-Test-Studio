@@ -73,6 +73,21 @@ describe('importJaCoCoXml', () => {
     expect(() => importJaCoCoXml('<report><counter type="LINE" missed="-1" covered="0"/></report>')).toThrow(/integer/);
   });
 
+  it('decodes predefined XML entities in attributes', () => {
+    const result = importJaCoCoXml('<report name="payments &amp; refunds"/>');
+    expect(result.reportName).toBe('payments & refunds');
+  });
+
+  it('rejects unknown and unterminated XML entity references', () => {
+    expect(() => importJaCoCoXml('<report name="payments &external;"/>')).toThrow(/entity/i);
+    expect(() => importJaCoCoXml('<report name="payments &"/>')).toThrow(/entity/i);
+  });
+
+  it('rejects duplicate attributes and invalid XML character references', () => {
+    expect(() => importJaCoCoXml('<report name="one" name="two"/>')).toThrow(/Duplicate XML attribute/);
+    expect(() => importJaCoCoXml('<report name="&#0;"/>')).toThrow(/Invalid XML character reference/);
+  });
+
   it('enforces the import size limit', () => {
     expect(() => importJaCoCoXml('<report/>', { maxBytes: 4 })).toThrow(/size limit/);
   });
