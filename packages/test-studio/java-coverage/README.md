@@ -97,3 +97,27 @@ Security boundaries:
 - Only ASCII or UTF-8 entry names are accepted. Unsupported compression methods are inventoried but never decompressed.
 
 The inventory is a structural index, not proof that archive contents are valid Java classes or safe to execute. A later extraction phase, if introduced, must independently enforce streaming decompression limits, CRC verification, path containment and workspace authorization. Static archive inventory must not be represented as JaCoCo runtime coverage.
+
+## Spring MVC and service entry analysis
+
+The class-file parser exposes direct runtime-visible and runtime-invisible annotations on classes and methods as structured metadata. Annotation values preserve strings, enum constants, class descriptors, nested annotations, arrays, and constant-pool references without loading the annotated class.
+
+`analyzeSpringJavaBytecode(analyses, callGraph)` uses that metadata to identify direct Spring `@RestController` / `@Controller`, `@Service`, `@Repository`, and `@Component` stereotypes. It recognizes method-level `@GetMapping`, `@PostMapping`, `@PutMapping`, `@PatchMapping`, `@DeleteMapping`, and `@RequestMapping`, plus direct class-level `@RequestMapping` paths. It returns endpoint method IDs, HTTP methods when explicitly declared, combined paths, reachable method IDs from exact resolved bytecode call-graph edges, downstream service/repository classes, and unresolved calls.
+
+Example:
+
+```ts
+import {
+  analyzeSpringJavaBytecode,
+  analyzeJavaClassFile,
+  buildJavaBytecodeCallGraph,
+} from '@ai-test-studio/java-coverage';
+
+const bytecode = classFiles.map(bytes => analyzeJavaClassFile(bytes));
+const graph = buildJavaBytecodeCallGraph(bytecode);
+const framework = analyzeSpringJavaBytecode(bytecode, graph);
+console.log(framework.endpoints);
+console.log(framework.components);
+```
+
+This is static annotation and symbolic-call analysis only. It does not start Spring, evaluate component scanning, inspect meta-annotations, resolve inherited or composed mappings, account for proxies/AOP, infer runtime dispatch, or prove that an endpoint is registered or reachable at runtime. A route annotation without an explicit HTTP method is returned with an empty `httpMethods` array rather than guessing. A reachable service/repository is reported only when an exact resolved call-graph edge exists between supplied class files. Unresolved and dynamic calls remain unresolved.
