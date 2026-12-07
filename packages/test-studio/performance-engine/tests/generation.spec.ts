@@ -63,6 +63,7 @@ describe('performance report analysis', () => {
     const metrics = parseJMeterJtl('timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes\n1000,100,"GET /, home",200,OK,t1,text,true,,1000,100\n1100,300,POST /order,500,Error,t1,text,false,failed,2000,200\n');
     expect(metrics).toMatchObject({ sampleCount: 2, successfulRequests: 1, failedRequests: 1, errorRate: 0.5, minResponseTimeMs: 100, maxResponseTimeMs: 300, receivedBytes: 3000, sentBytes: 300 });
     expect(metrics.p95ResponseTimeMs).toBeGreaterThan(100);
+    expect(() => parseJMeterJtl('<testResults/>')).toThrow(/XML JTL is not supported/);
   });
 
   it('compares latency and throughput with direction-aware regression labels', async () => {
