@@ -1299,6 +1299,7 @@ function PerformanceWorkspace(): ReactNode {
   const [historyReports, setHistoryReports] = useState<PerformanceReportView[]>([])
   const [currentMetrics, setCurrentMetrics] = useState<PerformanceMetricsView | null>(null)
   const [selectedBaselineId, setSelectedBaselineId] = useState('')
+  const [selectedCompareId, setSelectedCompareId] = useState('')
   const [historyLoading, setHistoryLoading] = useState(false)
   const refresh = useCallback(async () => {
     try {
@@ -1398,6 +1399,7 @@ function PerformanceWorkspace(): ReactNode {
             <span className={css.capabilityDot} />
             <span><strong>{report.scenarioName} · {report.engine.toUpperCase()} · {report.run.status}</strong><small>{new Date(report.run.startedAt).toLocaleString()} · {report.metrics ? `P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms · ${report.metrics.throughputPerSecond.toFixed(2)} req/s` : '缺少可解析的指标文件'}</small></span>
             <button className={css.secondaryButton} type="button" onClick={() => setSelectedBaselineId(report.run.id)}>{selectedBaselineId === report.run.id ? '当前基线' : '设为基线'}</button>
+            <button className={css.secondaryButton} type="button" onClick={() => setSelectedCompareId(report.run.id)}>{selectedCompareId === report.run.id ? '对比对象' : '选为对比'}</button>
           </article>)}
         </div>
         {selectedBaselineId && <div className={css.performanceCompare}>
@@ -1405,14 +1407,16 @@ function PerformanceWorkspace(): ReactNode {
           {(() => {
             const baseline = historyReports.find(report => report.run.id === selectedBaselineId)
             if (!baseline?.metrics) return <p className={css.apiStatus}>所选基线没有可比较的指标。</p>
+            const comparison = currentMetrics ?? historyReports.find(report => report.run.id === selectedCompareId)?.metrics ?? null
+            if (!comparison) return <p className={css.apiStatus}>请选择一条历史记录作为对比对象，或先完成一次新执行。</p>
             const pairs: Array<[string, keyof PerformanceMetricsView, boolean]> = [
               ['平均响应时间', 'avgResponseTimeMs', true], ['P95 响应时间', 'p95ResponseTimeMs', true],
               ['P99 响应时间', 'p99ResponseTimeMs', true], ['吞吐量', 'throughputPerSecond', false],
               ['错误率', 'errorRate', true],
             ]
-            return <table className={css.performanceCompareTable}><thead><tr><th>指标</th><th>基线</th><th>当前</th><th>变化</th></tr></thead><tbody>
+            return <table className={css.performanceCompareTable}><thead><tr><th>指标</th><th>基线</th><th>对比对象</th><th>变化</th></tr></thead><tbody>
               {pairs.map(([label, key, lowerBetter]) => {
-                const current = currentMetrics?.[key] ?? baseline.metrics![key]
+                const current = comparison[key]
                 const before = baseline.metrics![key]
                 const delta = before === 0 ? null : ((current - before) / Math.abs(before)) * 100
                 const improved = current === before ? null : lowerBetter ? current < before : current > before
