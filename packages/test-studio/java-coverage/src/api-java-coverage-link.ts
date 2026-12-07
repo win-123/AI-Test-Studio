@@ -40,7 +40,9 @@ function parseRequestTarget(testCase: ApiJavaCoverageTestCase): ParsedRequestTar
   const method = testCase.method.trim().toUpperCase();
   if (!/^[A-Z!#$%&'*+.^_\`|~-]+$/.test(method)) return null;
   try {
+    const absoluteScheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(testCase.url);
     const url = new URL(testCase.url, 'http://ai-test-studio.invalid');
+    if (absoluteScheme && url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     if (url.username || url.password) return null;
     const path = url.pathname || '/';
     return { method, path: path.startsWith('/') ? path : '/' + path };
