@@ -14,6 +14,7 @@ export interface UiAutomationExecutorOptions {
   allowHttp?: boolean
   signal: AbortSignal
   resolveSecret?: (reference: string) => Promise<string>
+  captureTrace?: boolean
   onEvent?: (event: Record<string, unknown>) => void
 }
 
@@ -416,6 +417,7 @@ export async function executeUiAutomationAsset(
   let status: UiAutomationExecutionResult['status'] = 'passed'
   let message = 'All UI automation steps passed.'
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+  let traceStarted = false
 
   const emit = (event: Record<string, unknown>) => {
     if (events.length < 200) events.push(event)
@@ -432,7 +434,10 @@ export async function executeUiAutomationAsset(
       ignoreHTTPSErrors: false,
       viewport: { width: 1440, height: 900 },
     })
-    await context.tracing.start({ screenshots: true, snapshots: true, sources: false })
+    if (options.captureTrace === true) {
+      await context.tracing.start({ screenshots: false, snapshots: false, sources: false })
+      traceStarted = true
+    }
     const page = await context.newPage()
     const timeout = Math.min(MAX_EXECUTION_TIMEOUT_MS, Math.max(1_000, ...asset.steps.map(step => step.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS)))
     page.setDefaultTimeout(Math.min(timeout, MAX_EXECUTION_TIMEOUT_MS))
@@ -508,11 +513,14 @@ export async function executeUiAutomationAsset(
       }
     } finally {
       signal.removeEventListener('abort', closeOnAbort)
-      try {
-        const tracePath = resolve(directory, 'trace.zip')
-        await context.tracing.stop({ path: tracePath })
-        evidence.push({ kind: 'trace', path: relativeArtifactPath(root, tracePath), createdAt: new Date().toISOString() })
-      } catch { /* Trace capture is best-effort and must not mask the test result. */ }
+      if (traceStarted) {
+        try {
+          const tracePath = resolve(directory, 'trace.zip')
+          await context.tracing.stop({ path: tracePath })
+          evidence.push({ kind: 'trace', path: relativeArtifactPath(root, tracePath), createdAt: new Date().toISOString() })
+        } catch { /* Trace capture is best-effort and must not mask the test result. */ }
+        traceStarted = false
+      }
       await context.close().catch(() => undefined)
     }
   } catch (error) {
