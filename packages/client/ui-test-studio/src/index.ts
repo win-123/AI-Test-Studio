@@ -827,7 +827,7 @@ export async function apply(ctx: Context): Promise<void> {
         onStopped: recordingId => activeUiRecordingProjects.delete(recordingId),
       })
       activeUiRecordingProjects.set(result.recordingId, project.id)
-      return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({ recordingId: result.recordingId, startedAt: result.startedAt }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to start UI recording.'
       return jsonError(message, /already active/i.test(message) ? 409 : 422)
