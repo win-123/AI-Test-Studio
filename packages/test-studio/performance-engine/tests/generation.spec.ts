@@ -32,7 +32,7 @@ describe('performance script generation', () => {
     expect(result.content).toContain('A&amp;B');
     expect(result.content).toContain('Create order');
     expect(result.content).not.toContain('secret://token');
-    expect(result.content).toContain('<ThreadGroup');
+    expect(result.content).toContain('<ThreadGroup');\n    expect(result.content).toContain('<stringProp name="ThreadGroup.duration">120</stringProp>');
   });
 
   it('rejects duplicate request identifiers and unsafe headers', () => {
