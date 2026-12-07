@@ -1,0 +1,143 @@
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import path from 'node:path';
+import type { JavaSourceDiagnostic, JavaSourceFile, JavaSourceWorkspaceOptions, JavaSourceWorkspaceResult } from './types.js';
+
+const DEFAULTS = {
+  maxFiles: 5_000,
+  maxFileBytes: 1_048_576,
+  maxTotalBytes: 20 * 1_048_576,
+} as const;
+
+function isWithinRoot(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+function normalizeRelativePath(input: string): string | null {
+  if (input.length === 0 || input.includes('\0')) return null;
+  const normalized = input.replaceAll('\\', '/');
+  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) return null;
+  const segments = normalized.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
+  if (segments.at(-1)?.toLowerCase().endsWith('.java') !== true) return null;
+  return segments.join('/');
+}
+
+/**
+ * Reads only explicitly selected Java files from an authorized workspace.
+ * Real paths are checked after symlink resolution; source code is never executed.
+ */
+export async function loadJavaSourceWorkspace(
+  workspaceRoot: string,
+  selectedPaths: readonly string[],
+  options: JavaSourceWorkspaceOptions = {},
+): Promise<JavaSourceWorkspaceResult> {
+  const limits = {
+    maxFiles: options.maxFiles ?? DEFAULTS.maxFiles,
+    maxFileBytes: options.maxFileBytes ?? DEFAULTS.maxFileBytes,
+    maxTotalBytes: options.maxTotalBytes ?? DEFAULTS.maxTotalBytes,
+  };
+  for (const [name, value] of Object.entries(limits)) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new RangeError(`${name} must be a positive safe integer`);
+    }
+  }
+
+  const root = await realpath(workspaceRoot);
+  const diagnostics: JavaSourceDiagnostic[] = [];
+  const sources: JavaSourceFile[] = [];
+  const seen = new Set<string>();
+  let totalBytes = 0;
+
+  const orderedPaths = [...selectedPaths].sort((a, b) => a.localeCompare(b));
+  if (orderedPaths.length > limits.maxFiles) {
+    diagnostics.push({
+      code: 'FILE_COUNT_LIMIT',
+      path: null,
+      message: `Selected ${orderedPaths.length} files; limit is ${limits.maxFiles}`,
+    });
+  }
+
+  for (const selectedPath of orderedPaths.slice(0, limits.maxFiles)) {
+    const relativePath = normalizeRelativePath(selectedPath);
+    if (!relativePath) {
+      diagnostics.push({
+        code: 'INVALID_RELATIVE_PATH',
+        path: selectedPath,
+        message: 'Only normalized workspace-relative .java paths are accepted',
+      });
+      continue;
+    }
+    if (seen.has(relativePath)) {
+      diagnostics.push({
+        code: 'DUPLICATE_PATH',
+        path: relativePath,
+        message: 'The same normalized source path was selected more than once',
+      });
+      continue;
+    }
+    seen.add(relativePath);
+
+    const candidate = path.resolve(root, ...relativePath.split('/'));
+    try {
+      const resolved = await realpath(candidate);
+      if (!isWithinRoot(root, resolved)) {
+        diagnostics.push({
+          code: 'PATH_OUTSIDE_WORKSPACE',
+          path: relativePath,
+          message: 'Resolved source path escapes the authorized workspace',
+        });
+        continue;
+      }
+
+      const metadata = await lstat(resolved);
+      if (!metadata.isFile()) {
+        diagnostics.push({
+          code: 'NOT_A_FILE',
+          path: relativePath,
+          message: 'Selected source path is not a regular file',
+        });
+        continue;
+      }
+      if (metadata.size > limits.maxFileBytes) {
+        diagnostics.push({
+          code: 'FILE_SIZE_LIMIT',
+          path: relativePath,
+          message: `File is ${metadata.size} bytes; per-file limit is ${limits.maxFileBytes}`,
+        });
+        continue;
+      }
+      if (totalBytes + metadata.size > limits.maxTotalBytes) {
+        diagnostics.push({
+          code: 'TOTAL_SIZE_LIMIT',
+          path: relativePath,
+          message: `Workspace source limit of ${limits.maxTotalBytes} bytes would be exceeded`,
+        });
+        break;
+      }
+
+      const bytes = await readFile(resolved);
+      let content: string;
+      try {
+        content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        diagnostics.push({
+          code: 'INVALID_UTF8',
+          path: relativePath,
+          message: 'Java source is not valid UTF-8',
+        });
+        continue;
+      }
+      totalBytes += bytes.byteLength;
+      sources.push({ path: relativePath, content, byteLength: bytes.byteLength });
+    } catch (error) {
+      diagnostics.push({
+        code: 'READ_FAILED',
+        path: relativePath,
+        message: error instanceof Error ? error.message : 'Unable to read selected source file',
+      });
+    }
+  }
+
+  return { workspaceRoot: root, sources, diagnostics, totalBytes };
+}
