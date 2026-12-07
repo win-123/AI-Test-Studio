@@ -1088,6 +1088,15 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
+      const requestedProjectId = typeof value.projectId === 'string' ? value.projectId : undefined
+      const requestedScenarioId = typeof value.scenarioId === 'string' ? value.scenarioId : undefined
+      const selectedProject = requestedProjectId ? projects.get(requestedProjectId) : undefined
+      if (requestedProjectId && !selectedProject) return jsonError('Selected project was not found.', 404)
+      const selectedScenario = requestedScenarioId ? scenarios.get(requestedScenarioId) : undefined
+      if (requestedScenarioId && !selectedScenario) return jsonError('Selected API scenario was not found.', 404)
+      if (selectedScenario && (!['api', 'mixed'].includes(selectedScenario.scenarioType) || selectedScenario.reviewStatus !== 'approved')) return jsonError('Select an approved API or mixed scenario.', 409)
+      if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
+      const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
       const suppliedVariables = isRecord(value.variables) ? value.variables : {}
@@ -1098,13 +1107,13 @@ export async function apply(ctx: Context): Promise<void> {
       const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
       if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
       const executionId = `api-${randomUUID()}`
-      const scenario = {
-        id: executionId, projectId: 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
+      const scenario = selectedScenario ?? ({
+        id: executionId, projectId: linkedProjectId ?? 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
         description: '', scenarioType: 'api', tags: [], preconditions: [], steps: [], inputs: variables,
         assertions: [], testDataRefs: [], assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
         createdAt: startedAt, updatedAt: startedAt,
-      } as TestScenario
-      const input: ExecutionInput = { executionId, projectId: 'local', scenario, workspaceRoot: process.cwd(), environment: {}, options: { apiRequests: value.steps } }
+      } as TestScenario)
+      const input: ExecutionInput = { executionId, projectId: linkedProjectId ?? 'local', scenario, workspaceRoot: selectedProject?.workspacePath ?? process.cwd(), environment: {}, options: { apiRequests: value.steps } }
       const executor = new ApiReplayExecutor({
         getPolicy: () => Promise.resolve(hostPolicy()),
         resolveSecret: async reference => {
@@ -1131,6 +1140,8 @@ export async function apply(ctx: Context): Promise<void> {
       const summary = isRecord(terminal?.data) ? terminal.data : {}
       const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
       const run: StoredRun = {
+        ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
+        ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
