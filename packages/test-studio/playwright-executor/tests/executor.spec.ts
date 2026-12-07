@@ -100,7 +100,7 @@ describe('PlaywrightExecutor', () => {
   });
 
   it('rejects duplicate step identifiers and dangerous navigation schemes', async () => {
-    const executor = new PlaywrightExecutor({ launch: vi.fn(), assertNavigationAllowed: vi.fn(async () => undefined), saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(), assertNavigationAllowed: vi.fn(async () => undefined), shouldCaptureScreenshot: vi.fn(async () => false), saveArtifact: vi.fn() });
     const result = await executor.validate(createInput([
       { id: 'same', kind: 'navigate', input: 'https://example.test' },
       { id: 'same', kind: 'navigate', input: 'javascript:alert(1)' },
