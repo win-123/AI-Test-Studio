@@ -5,18 +5,27 @@ function xml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
-function durationSeconds(value: string): number {\n  const match = /^(\\d+(?:\\.\\d+)?)(ms|s|m|h)$/.exec(value);\n  if (!match) throw new Error('Invalid duration');\n  const amount = Number(match[1]);\n  const multiplier = match[2] === 'ms' ? 0.001 : match[2] === 's' ? 1 : match[2] === 'm' ? 60 : 3600;\n  return Math.max(1, Math.ceil(amount * multiplier));\n}\n\nexport function generateJMeterPlan(scenario: PerformanceScenario): ScriptGenerationResult {
+function durationSeconds(value: string): number {
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(value);
+  if (!match) throw new Error('Invalid duration');
+  const amount = Number(match[1]);
+  const multiplier = match[2] === 'ms' ? 0.001 : match[2] === 's' ? 1 : match[2] === 'm' ? 60 : 3600;
+  return Math.max(1, Math.ceil(amount * multiplier));
+}
+
+export function generateJMeterPlan(scenario: PerformanceScenario): ScriptGenerationResult {
   const issues = validatePerformanceScenario(scenario);
   const errors = issues.filter(issue => issue.severity === 'error');
   if (errors.length) throw new Error(errors.map(issue => `${issue.path ?? 'scenario'}: ${issue.message}`).join('; '));
   const warnings = issues.filter(issue => issue.severity === 'warning').map(issue => issue.message);
-  const firstUrl = new URL(scenario.requests[0]!.url, scenario.baseUrl);
   const samplers = scenario.requests.map(request => {
     const url = new URL(request.url, scenario.baseUrl);
     const headers = Object.entries(request.headers ?? {}).filter(([, value]) => typeof value === 'string');
     if (Object.values(request.headers ?? {}).some(value => typeof value !== 'string')) warnings.push(`Request ${request.name}: secret references are not embedded; configure a protected JMeter property at runtime.`);
     const headerManager = headers.length ? `<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HTTP Header Manager" enabled="true"><collectionProp name="HeaderManager.headers">${headers.map(([name, value], index) => `<elementProp name="${index}" elementType="Header"><stringProp name="Header.name">${xml(name)}</stringProp><stringProp name="Header.value">${xml(String(value))}</stringProp></elementProp>`).join('')}</collectionProp></HeaderManager>` : '';
-    return `<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${xml(request.name)}" enabled="true"><stringProp name="HTTPSampler.domain">${xml(url.hostname)}</stringProp><stringProp name="HTTPSampler.port">${url.port}</stringProp><stringProp name="HTTPSampler.protocol">${xml(url.protocol.slice(0, -1))}</stringProp><stringProp name="HTTPSampler.path">${xml(url.pathname + url.search)}</stringProp><stringProp name="HTTPSampler.method">${xml(request.method.toUpperCase())}</stringProp><boolProp name="HTTPSampler.postBodyRaw">true</boolProp><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">${xml(request.body)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp>`}</collectionProp></elementProp></HTTPSamplerProxy>${headerManager}${request.expectedStatus === undefined ? '' : `<ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Expected HTTP status ${request.expectedStatus}" enabled="true"><collectionProp name="Asserion.test_strings"><stringProp name="0">${request.expectedStatus}</stringProp></collectionProp><stringProp name="Assertion.test_field">Assertion.response_code</stringProp><intProp name="Assertion.test_type">8</intProp></ResponseAssertion>`}`;
+    const assertion = request.expectedStatus === undefined ? '' : `<ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Expected HTTP status ${request.expectedStatus}" enabled="true"><collectionProp name="Asserion.test_strings"><stringProp name="0">${request.expectedStatus}</stringProp></collectionProp><stringProp name="Assertion.test_field">Assertion.response_code</stringProp><intProp name="Assertion.test_type">8</intProp></ResponseAssertion>`;
+    const body = request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">${xml(request.body)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp>`;
+    return `<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${xml(request.name)}" enabled="true"><stringProp name="HTTPSampler.domain">${xml(url.hostname)}</stringProp><stringProp name="HTTPSampler.port">${url.port}</stringProp><stringProp name="HTTPSampler.protocol">${xml(url.protocol.slice(0, -1))}</stringProp><stringProp name="HTTPSampler.path">${xml(url.pathname + url.search)}</stringProp><stringProp name="HTTPSampler.method">${xml(request.method.toUpperCase())}</stringProp><boolProp name="HTTPSampler.postBodyRaw">true</boolProp><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${body}</collectionProp></elementProp></HTTPSamplerProxy>${headerManager}${assertion}`;
   }).join('\n');
   const rampSeconds = durationSeconds(scenario.load.rampUp ?? '1s');
   const content = `<?xml version="1.0" encoding="UTF-8"?>
