@@ -98,9 +98,6 @@ export class PlaywrightExecutor implements TestExecutor {
         }
       }
     });
-    if (Object.values(input.environment).some(isSecret)) {
-      issues.push({ code: 'UNRESOLVED_SECRET', message: 'UI executor does not interpolate secret references; resolve secrets through an approved Host adapter before execution', severity: 'error' });
-    }
     return { valid: issues.every(issue => issue.severity !== 'error'), issues };
   }
 
@@ -156,6 +153,7 @@ export class PlaywrightExecutor implements TestExecutor {
             const url = String(step.input);
             const waitUntil = String(step.metadata?.waitUntil ?? 'domcontentloaded');
             if (!ALLOWED_WAIT_UNTIL.has(waitUntil)) throw new Error('Unsupported navigation waitUntil mode');
+            await this.options.assertNavigationAllowed(url, { executionId: input.executionId, projectId: input.projectId });
             await session.page.goto(url, { waitUntil: waitUntil as 'load' | 'domcontentloaded' | 'networkidle', timeout });
             break;
           }
