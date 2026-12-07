@@ -158,12 +158,12 @@ export function linkApiCasesToSpringJavaCoverage(
     );
     const exactMatches = pathCandidates.filter(endpoint => methodMatches(endpoint, target.method) === true);
     const unknownMethodCandidates = pathCandidates.filter(endpoint => methodMatches(endpoint, target.method) === null);
-    const selected = exactMatches.length === 1 ? exactMatches : [];
+    const selected = exactMatches.length === 1 && unknownMethodCandidates.length === 0 ? exactMatches : [];
+    const possibleMatches = exactMatches.length + unknownMethodCandidates.length;
     let status: ApiEndpointMatchStatus = 'unmatched';
-    if (exactMatches.length > 1) status = 'ambiguous';
+    if (possibleMatches > 1) status = 'ambiguous';
     else if (exactMatches.length === 1) status = 'matched';
     else if (unknownMethodCandidates.length === 1) status = 'method_unknown';
-    else if (unknownMethodCandidates.length > 1) status = 'ambiguous';
 
     const endpoints = status === 'matched' ? selected : [];
     const reachableMethodIds = [...new Set(endpoints.flatMap(endpoint => endpoint.reachableMethodIds))];
