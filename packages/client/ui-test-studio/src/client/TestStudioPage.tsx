@@ -175,7 +175,9 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
         />
       ) : active === 'requirements' || active === 'cases' ? (
         <PlanningWorkspace mode={active} />
-      ) : active === 'performance' ? (\n        <PerformanceWorkspace />\n      ) : active === 'ui' ? (
+      ) : active === 'performance' ? (
+        <PerformanceWorkspace />
+      ) : active === 'ui' ? (
         <UiAutomationWorkspace />
       ) : (
         <div className={css.content}>
@@ -1273,6 +1275,8 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
 
 type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
 type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
+type PerformanceMetricsView = { sampleCount: number; successfulRequests: number; failedRequests: number; errorRate: number; avgResponseTimeMs: number; minResponseTimeMs: number; maxResponseTimeMs: number; p50ResponseTimeMs: number; p90ResponseTimeMs: number; p95ResponseTimeMs: number; p99ResponseTimeMs: number; throughputPerSecond: number; receivedBytes: number; sentBytes: number }
+type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: PerformanceRunResult & { startedAt: string; finishedAt: string }; metrics: PerformanceMetricsView | null; warnings: string[]; savedAt: string }
 
 function PerformanceWorkspace(): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
@@ -1292,6 +1296,10 @@ function PerformanceWorkspace(): ReactNode {
   const [result, setResult] = useState<PerformanceRunResult | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [runtimeMessage, setRuntimeMessage] = useState('尚未检测')
+  const [historyReports, setHistoryReports] = useState<PerformanceReportView[]>([])
+  const [currentMetrics, setCurrentMetrics] = useState<PerformanceMetricsView | null>(null)
+  const [selectedBaselineId, setSelectedBaselineId] = useState('')
+  const [historyLoading, setHistoryLoading] = useState(false)
   const refresh = useCallback(async () => {
     try {
       const [projectsResponse, runtimesResponse] = await Promise.all([fetch('/api/test-studio/projects'), fetch('/api/test-studio/performance/runtimes')])
@@ -1306,9 +1314,21 @@ function PerformanceWorkspace(): ReactNode {
       if (selected?.executablePath) setExecutablePath(current => current || selected.executablePath!)
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
   }, [engine])
+  const loadHistory = useCallback(async () => {
+    if (!projectId) { setHistoryReports([]); return }
+    setHistoryLoading(true)
+    try {
+      const response = await fetch(`/api/test-studio/performance/runs/history?projectId=${encodeURIComponent(projectId)}`)
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '无法读取性能测试历史')
+      setHistoryReports(Array.isArray(payload.reports) ? payload.reports as PerformanceReportView[] : [])
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setHistoryLoading(false) }
+  }, [projectId])
   useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => { void loadHistory() }, [loadHistory])
   const run = async () => {
-    setBusy(true); setResult(null); setWarnings([])
+    setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([])
     const id = `perf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
     setRunId(id); setMessage('正在通过 Desktop Host 校验并启动本地执行器…')
     try {
@@ -1320,7 +1340,9 @@ function PerformanceWorkspace(): ReactNode {
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error ?? `Host returned HTTP ${response.status}`)
       setResult(payload.run as PerformanceRunResult)
+      setCurrentMetrics(payload.metrics as PerformanceMetricsView | null)
       setWarnings(Array.isArray(payload.warnings) ? payload.warnings : [])
+      await loadHistory()
       setMessage(payload.run?.message ?? '性能测试已完成')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
@@ -1356,6 +1378,50 @@ function PerformanceWorkspace(): ReactNode {
         <button className={css.secondaryButton} type="button" disabled={!busy || !runId} onClick={() => void cancel()}>取消执行</button>
         <span className={css.apiStatus}>{message}</span>
       </div>
+    </section>
+    {result && currentMetrics && <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>标准化性能指标</h2><span>{currentMetrics.sampleCount} SAMPLES</span></div>
+      <div className={css.performanceMetricGrid}>
+        <article><small>平均响应时间</small><strong>{currentMetrics.avgResponseTimeMs.toFixed(1)} ms</strong></article>
+        <article><small>P95 响应时间</small><strong>{currentMetrics.p95ResponseTimeMs.toFixed(1)} ms</strong></article>
+        <article><small>P99 响应时间</small><strong>{currentMetrics.p99ResponseTimeMs.toFixed(1)} ms</strong></article>
+        <article><small>吞吐量</small><strong>{currentMetrics.throughputPerSecond.toFixed(2)} req/s</strong></article>
+        <article><small>错误率</small><strong>{(currentMetrics.errorRate * 100).toFixed(2)}%</strong></article>
+        <article><small>成功 / 失败</small><strong>{currentMetrics.successfulRequests} / {currentMetrics.failedRequests}</strong></article>
+      </div>
+    </section>}
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>性能执行历史</h2><span>{historyLoading ? 'LOADING…' : `${historyReports.length} REPORTS`}</span></div>
+      {historyReports.length === 0 ? <p className={css.apiStatus}>当前项目还没有可读取的性能报告。完成一次 k6 或 JMeter 执行后，报告会保存在项目工作区。</p> : <>
+        <div className={css.performanceHistoryList}>
+          {historyReports.map(report => <article className={css.historyItem} key={report.run.id}>
+            <span className={css.capabilityDot} />
+            <span><strong>{report.scenarioName} · {report.engine.toUpperCase()} · {report.run.status}</strong><small>{new Date(report.run.startedAt).toLocaleString()} · {report.metrics ? `P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms · ${report.metrics.throughputPerSecond.toFixed(2)} req/s` : '缺少可解析的指标文件'}</small></span>
+            <button className={css.secondaryButton} type="button" onClick={() => setSelectedBaselineId(report.run.id)}>{selectedBaselineId === report.run.id ? '当前基线' : '设为基线'}</button>
+          </article>)}
+        </div>
+        {selectedBaselineId && <div className={css.performanceCompare}>
+          <div className={css.panelTitle}><h3>与基线比较</h3><button className={css.secondaryButton} type="button" onClick={() => setSelectedBaselineId('')}>清除基线</button></div>
+          {(() => {
+            const baseline = historyReports.find(report => report.run.id === selectedBaselineId)
+            if (!baseline?.metrics) return <p className={css.apiStatus}>所选基线没有可比较的指标。</p>
+            const pairs: Array<[string, keyof PerformanceMetricsView, boolean]> = [
+              ['平均响应时间', 'avgResponseTimeMs', true], ['P95 响应时间', 'p95ResponseTimeMs', true],
+              ['P99 响应时间', 'p99ResponseTimeMs', true], ['吞吐量', 'throughputPerSecond', false],
+              ['错误率', 'errorRate', true],
+            ]
+            return <table className={css.performanceCompareTable}><thead><tr><th>指标</th><th>基线</th><th>当前</th><th>变化</th></tr></thead><tbody>
+              {pairs.map(([label, key, lowerBetter]) => {
+                const current = currentMetrics?.[key] ?? baseline.metrics![key]
+                const before = baseline.metrics![key]
+                const delta = before === 0 ? null : ((current - before) / Math.abs(before)) * 100
+                const improved = current === before ? null : lowerBetter ? current < before : current > before
+                return <tr key={key}><td>{label}</td><td>{before.toFixed(2)}</td><td>{current.toFixed(2)}</td><td>{delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)}%`} {improved === null ? '' : improved ? '改善' : '退化'}</td></tr>
+              })}
+            </tbody></table>
+          })()}
+        </div>}
+      </>}
     </section>
     {result && <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行结果</h2><span>{result.status.toUpperCase()} · {result.durationMs} MS</span></div>
