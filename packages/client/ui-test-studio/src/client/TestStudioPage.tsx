@@ -1276,6 +1276,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
 type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
 type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
 type PerformanceMetricsView = { sampleCount: number; successfulRequests: number; failedRequests: number; errorRate: number; avgResponseTimeMs: number; minResponseTimeMs: number; maxResponseTimeMs: number; p50ResponseTimeMs: number; p90ResponseTimeMs: number; p95ResponseTimeMs: number; p99ResponseTimeMs: number; throughputPerSecond: number; receivedBytes: number; sentBytes: number }
+type PerformanceLogEvent = { id: number; stream: 'stdout' | 'stderr' | 'system'; text: string; at: string }
 type PerformanceQualityGateView = { status: 'passed' | 'failed' | 'not_evaluated'; evaluatedAt: string; checks: Array<{ metric: string; operator: 'less_than_or_equal' | 'greater_than_or_equal'; expected: number; actual: number; passed: boolean }>; failures: string[] }
 type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: { id: string; status: string; startedAt: string; finishedAt: string; durationMs: number; message: string }; metrics: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView; outcome?: string; warnings: string[]; savedAt: string }
 
@@ -1299,6 +1300,7 @@ function PerformanceWorkspace(): ReactNode {
   const [warnings, setWarnings] = useState<string[]>([])
   const [qualityGate, setQualityGate] = useState<PerformanceQualityGateView | null>(null)
   const [outcome, setOutcome] = useState('')
+  const [liveLogs, setLiveLogs] = useState<PerformanceLogEvent[]>([])
   const [runtimeMessage, setRuntimeMessage] = useState('尚未检测')
   const [historyReports, setHistoryReports] = useState<PerformanceReportView[]>([])
   const [currentMetrics, setCurrentMetrics] = useState<PerformanceMetricsView | null>(null)
@@ -1332,8 +1334,28 @@ function PerformanceWorkspace(): ReactNode {
   }, [projectId])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { setSelectedBaselineId(''); setSelectedCompareId(''); setCurrentMetrics(null); void loadHistory() }, [loadHistory])
+  useEffect(() => {
+    if (!runId || (!busy && liveLogs.length === 0)) return
+    let stopped = false
+    let cursor = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/test-studio/performance/runs/logs?runId=${encodeURIComponent(runId)}&after=${cursor}`)
+        if (response.ok) {
+          const payload = await response.json() as { events?: PerformanceLogEvent[]; nextCursor?: number; active?: boolean }
+          const events = Array.isArray(payload.events) ? payload.events : []
+          if (events.length) { cursor = Number(payload.nextCursor) || events[events.length - 1]!.id; setLiveLogs(current => [...current, ...events].slice(-500)) }
+          if (!payload.active && events.length === 0) return
+        }
+      } catch { /* transient polling errors are retried while the run is active */ }
+      if (!stopped) timer = setTimeout(() => { void poll() }, 700)
+    }
+    void poll()
+    return () => { stopped = true; if (timer) clearTimeout(timer) }
+  }, [runId, busy])
   const run = async () => {
-    setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([]); setQualityGate(null); setOutcome('')
+    setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([]); setQualityGate(null); setOutcome(''); setLiveLogs([])
     const id = `perf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
     setRunId(id); setMessage('正在通过 Desktop Host 校验并启动本地执行器…')
     try {
@@ -1386,6 +1408,10 @@ function PerformanceWorkspace(): ReactNode {
         <span className={css.apiStatus}>{message}</span>
       </div>
     </section>
+    {(busy || liveLogs.length > 0) && <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>实时执行日志</h2><span>{busy ? 'LIVE' : 'COMPLETED'} · {liveLogs.length} EVENTS</span></div>
+      <pre className={css.performanceOutput}>{liveLogs.length ? liveLogs.map(event => `[${new Date(event.at).toLocaleTimeString()}] [${event.stream}] ${event.text}`).join('\\n') : '等待执行器输出…'}</pre>
+    </section>}
     {result && qualityGate && <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>性能质量门禁</h2><span>{qualityGate.status === 'passed' ? 'PASSED' : qualityGate.status === 'failed' ? 'FAILED' : 'NOT EVALUATED'}</span></div>
       {qualityGate.status === 'not_evaluated' ? <p className={css.apiStatus}>未执行门禁判定：未配置阈值或没有可用的标准化指标。缺少指标不会被视为通过。</p> : <>
