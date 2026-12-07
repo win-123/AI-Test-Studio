@@ -1327,7 +1327,7 @@ function PerformanceWorkspace(): ReactNode {
     finally { setHistoryLoading(false) }
   }, [projectId])
   useEffect(() => { void refresh() }, [refresh])
-  useEffect(() => { void loadHistory() }, [loadHistory])
+  useEffect(() => { setSelectedBaselineId(''); setSelectedCompareId(''); setCurrentMetrics(null); void loadHistory() }, [loadHistory])
   const run = async () => {
     setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([])
     const id = `perf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
