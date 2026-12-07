@@ -1344,7 +1344,12 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/performance/runs/cancel', ['POST'], async request => {
     try {
       const value = await readJson(request)
-      if (!isRecord(value) || typeof runId !== 'string') return jsonError('Performance run id is required.')
+      if (!isRecord(value)
+        || typeof value.runId !== 'string'
+        || !/^[a-zA-Z0-9-]{8,80}$/.test(value.runId)) {
+        return jsonError('A valid performance run id is required.')
+      }
+      const runId = value.runId
       const controller = activePerformanceRuns.get(runId)
       if (!controller) return jsonError('Active performance run was not found.', 404)
       controller.abort(new Error('Cancelled by user.'))
