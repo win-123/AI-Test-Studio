@@ -420,6 +420,7 @@ function UiAutomationWorkspace(): ReactNode {
   const [generationInstruction, setGenerationInstruction] = useState('根据场景描述生成可重复执行的 UI 测试步骤，覆盖主要成功路径和关键校验。')
   const [targetUrl, setTargetUrl] = useState('')
   const [captureTextValues, setCaptureTextValues] = useState(false)
+  const [captureTrace, setCaptureTrace] = useState(false)
   const [recordingId, setRecordingId] = useState('')
   const [recording, setRecording] = useState(false)
   const [assetSource, setAssetSource] = useState<'manual' | 'recording' | 'ai_generated'>('manual')
@@ -655,7 +656,7 @@ function UiAutomationWorkspace(): ReactNode {
     try {
       const response = await fetch('/api/test-studio/ui-automation/execute', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ assetRevisionId: selectedAsset.id }),
+        body: JSON.stringify({ assetRevisionId: selectedAsset.id, captureTrace }),
         signal: controller.signal,
       })
       const result = await response.json()
@@ -707,6 +708,7 @@ function UiAutomationWorkspace(): ReactNode {
           </div>
           <div className={css.apiActions}>
             <label className={css.apiStatus}><input type="checkbox" checked={captureTextValues} onChange={event => setCaptureTextValues(event.target.checked)} /> 允许录制普通文本输入值（可能包含个人信息；默认关闭）</label>
+            <label className={css.apiStatus}><input type="checkbox" checked={captureTrace} onChange={event => setCaptureTrace(event.target.checked)} /> 执行时采集 Playwright Trace（可能包含请求元数据；默认关闭）</label>
             {recording
               ? <button className={css.primaryButton} type="button" disabled={busy} onClick={() => void stopRecording()}>停止并导入步骤</button>
               : <button className={css.secondaryButton} type="button" disabled={busy || !browserStatus.available || !targetUrl.trim() || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void startRecording()}>启动真实浏览器录制</button>}
