@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeJavaClassFile, buildJavaBytecodeCallGraph, linkJavaBytecodeMethodsToSource } from '../src/java-bytecode-analysis.js';
 import { analyzeJavaSource } from '../src/java-source-analysis.js';
+import { analyzeSpringJavaBytecode } from '../src/java-framework-analysis.js';
 
 function classFixture(): Uint8Array {
   const bytes: number[] = [];
@@ -8,23 +9,23 @@ function classFixture(): Uint8Array {
   const u2 = (n: number) => { u1(n >>> 8); u1(n); };
   const u4 = (n: number) => { u1(n >>> 24); u1(n >>> 16); u1(n >>> 8); u1(n); };
   const utf = (value: string) => { u1(1); u2(value.length); for (const ch of value) u1(ch.charCodeAt(0)); };
-  u4(0xcafebabe); u2(0); u2(61); u2(14);
+  u4(0xcafebabe); u2(0); u2(61); u2(17);
   utf('sample/Foo'); u1(7); u2(1);
   utf('java/lang/Object'); u1(7); u2(3);
   utf('run'); utf('()V'); utf('Code'); utf('target');
   u1(12); u2(8); u2(6);
   u1(10); u2(2); u2(9);
-  utf('LineNumberTable'); utf('SourceFile'); utf('Foo.java');
+  utf('LineNumberTable'); utf('SourceFile'); utf('Foo.java');\n  utf('RuntimeVisibleAnnotations');\n  utf('Lorg/springframework/web/bind/annotation/RestController;');\n  utf('Lorg/springframework/web/bind/annotation/GetMapping;');
   u2(0x0021); u2(2); u2(4); u2(0); u2(0); u2(2);
   // run(): aload_0; invokevirtual sample/Foo.target()V; return
-  u2(0x0001); u2(5); u2(6); u2(1); u2(7); u4(29);
+  u2(0x0001); u2(5); u2(6); u2(2); u2(7); u4(29);
   u2(1); u2(1); u4(5); u1(0x2a); u1(0xb6); u2(10); u1(0xb1);
-  u2(0); u2(1); u2(11); u4(6); u2(1); u2(0); u2(42);
+  u2(0); u2(1); u2(11); u4(6); u2(1); u2(0); u2(42);\n  // Runtime-visible @GetMapping on run().\n  u2(14); u4(6); u2(1); u2(16); u2(0);
   // target(): return
   u2(0x0001); u2(8); u2(6); u2(1); u2(7); u4(13);
   u2(0); u2(1); u4(1); u1(0xb1); u2(0); u2(0);
   // SourceFile class attribute
-  u2(1); u2(12); u4(2); u2(13);
+  u2(2); u2(12); u4(2); u2(13);\n  // Runtime-visible @RestController on the class.\n  u2(14); u4(6); u2(1); u2(15); u2(0);
   return new Uint8Array(bytes);
 }
 
@@ -40,6 +41,49 @@ describe('analyzeJavaClassFile', () => {
       owner: 'sample/Foo', name: 'target', invocation: 'virtual',
       bytecodeOffset: 1, sourceLine: 42,
       resolvedTarget: 'sample/Foo#target()V',
+    });
+  });
+
+  it('reads runtime-visible class and method annotations without loading the class', () => {
+    const result = analyzeJavaClassFile(classFixture());
+    expect(result.annotations.map(annotation => annotation.descriptor)).toEqual([
+      'Lorg/springframework/web/bind/annotation/RestController;',
+    ]);
+    expect(result.methods[0]?.annotations.map(annotation => annotation.descriptor)).toEqual([
+      'Lorg/springframework/web/bind/annotation/GetMapping;',
+    ]);
+  });
+
+  it('identifies Spring MVC endpoints and links their resolved downstream service calls', () => {
+    const controller = analyzeJavaClassFile(classFixture());
+    const service = {
+      ...controller,
+      className: 'sample/PaymentService',
+      annotations: [{ descriptor: 'Lorg/springframework/stereotype/Service;', values: {} }],
+      methods: [{ ...controller.methods[1]!, name: 'save' }],
+      calls: [],
+    };
+    const graph = {
+      nodes: [
+        { id: 'sample/Foo#run()V', className: 'sample/Foo', name: 'run', descriptor: '()V', accessFlags: 1 },
+        { id: 'sample/PaymentService#save()V', className: 'sample/PaymentService', name: 'save', descriptor: '()V', accessFlags: 1 },
+      ],
+      edges: [{
+        callerId: 'sample/Foo#run()V', targetId: 'sample/PaymentService#save()V',
+        owner: 'sample/PaymentService', name: 'save', descriptor: '()V',
+        resolution: 'resolved' as const, sourceLine: 42,
+      }],
+    };
+    const result = analyzeSpringJavaBytecode([controller, service], graph);
+    expect(result.components.map(component => component.role)).toEqual(['controller', 'service']);
+    expect(result.endpoints).toHaveLength(1);
+    expect(result.endpoints[0]).toMatchObject({
+      controllerClass: 'sample/Foo',
+      methodName: 'run',
+      httpMethods: ['GET'],
+      path: '',
+      downstreamComponents: ['sample/PaymentService'],
+      reachableMethodIds: ['sample/Foo#run()V', 'sample/PaymentService#save()V'],
     });
   });
 
