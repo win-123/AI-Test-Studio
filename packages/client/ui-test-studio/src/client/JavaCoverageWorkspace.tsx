@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   analyzeJavaClassFile,
   analyzeJavaSource,
@@ -36,13 +36,15 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   const [message, setMessage] = useState('请选择项目并导入 JaCoCo XML、Java 源码或 class 文件。')
   const [busy, setBusy] = useState(false)
 
-  useState(() => {
+  useEffect(() => {
+    let alive = true
     void fetch('/api/test-studio/projects').then(async response => {
       if (!response.ok) throw new Error('无法读取测试项目')
       return response.json() as Promise<{ projects?: Project[] }>
-    }).then(payload => setProjects(payload.projects ?? []))
-      .catch(error => setMessage('项目列表读取失败：' + readError(error)))
-  })
+    }).then(payload => { if (alive) setProjects(payload.projects ?? []) })
+      .catch(error => { if (alive) setMessage('项目列表读取失败：' + readError(error)) })
+    return () => { alive = false }
+  }, [])
 
   const graph = useMemo(() => buildJavaBytecodeCallGraph(bytecode), [bytecode])
   const framework = useMemo(() => analyzeSpringJavaBytecode(bytecode, graph), [bytecode, graph])
@@ -52,7 +54,10 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     report ?? undefined,
   ), [apiRequests, framework, report])
   const uncoveredLinks = useMemo(
-    () => report ? linkUncoveredJaCoCoMethods(report, sources) : [],
+    () => report ? linkUncoveredJaCoCoMethods(report, sources).map(link => {
+      const source = sources.flatMap(item => item.methods).find(method => method.id === link.sourceMethodId)
+      return { ...link, line: source?.line ?? null }
+    }) : [],
     [report, sources],
   )
   const bytecodeSourceLinks = useMemo(
@@ -61,7 +66,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   )
 
   const importCoverage = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0]
+    const input = event.currentTarget
+    const file = input.files?.[0]
     if (!file) return
     setBusy(true)
     try {
@@ -70,7 +76,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       setReport(parsed)
       setMessage('JaCoCo 报告已导入：' + file.name + '。覆盖率仅代表报告中的运行时采集结果。')
     } catch (error) { setMessage('JaCoCo 导入失败：' + readError(error)) }
-    finally { event.currentTarget.value = ''; setBusy(false) }
+    finally { input.value = ''; setBusy(false) }
   }
 
   const importArchive = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -87,7 +93,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   }
 
   const importClasses = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.currentTarget.files ?? [])
+    const input = event.currentTarget
+    const files = Array.from(input.files ?? [])
     if (!files.length) return
     setBusy(true)
     try {
@@ -166,7 +173,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>未覆盖方法与源码定位</h2><span>{uncoveredLinks.length} LINKS</span></div>
       {!report ? <p className={css.apiStatus}>导入 JaCoCo XML 后显示未覆盖方法。</p> : uncoveredLinks.length === 0 ? <p className={css.apiStatus}>没有未覆盖方法，或当前源码未能建立唯一映射。</p> :
-        <div className={css.performanceHistoryList}>{uncoveredLinks.map((item, index) => <article className={css.historyItem} key={index}><span className={css.capabilityDot}/><span><strong>{item.className}.{item.methodName}</strong><small>{item.status} · {item.sourceFile ?? '未定位源码'}{item.line === null ? '' : ':' + item.line}</small></span></article>)}</div>}
+        <div className={css.performanceHistoryList}>{uncoveredLinks.map((item, index) => <article className={css.historyItem} key={index}><span className={css.capabilityDot}/><span><strong>{item.className}.{item.methodName}</strong><small>{item.status} · {item.sourceMethodId ?? '未定位源码'}{item.line === null ? '' : ':' + item.line}</small></span></article>)}</div>}
       <p className={css.apiStatus}>已索引源码 {sources.length} 个文件 · class 文件 {bytecode.length} 个 · 字节码到源码候选映射 {bytecodeSourceLinks.length} 条</p>
     </section>
   </div>
