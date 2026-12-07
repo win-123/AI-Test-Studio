@@ -11,7 +11,7 @@ import {
   linkUncoveredJaCoCoMethods,
 } from '@ai-test-studio/java-coverage'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
-import type { JavaCoverageReport, JavaBytecodeAnalysis, JavaSourceAnalysis, JavaArchiveInventory } from '@ai-test-studio/java-coverage'
+import type { JavaCoverageReport, JavaBytecodeAnalysis, JavaSourceAnalysis } from '@ai-test-studio/java-coverage'
 import css from './TestStudioPage.module.css'
 
 type Project = { id: string; name: string }
