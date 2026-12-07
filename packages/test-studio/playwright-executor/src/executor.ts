@@ -179,7 +179,7 @@ export class PlaywrightExecutor implements TestExecutor {
         }
         yield emit('progress', { progress: { current: index + 1, total: steps.length, label: 'UI steps' } });
         if (step.kind !== 'assert') passed += 1;
-        if (step.kind === 'click' || step.kind === 'fill' || step.kind === 'select' || step.kind === 'navigate') {
+        if (await this.options.shouldCaptureScreenshot(step, { executionId: input.executionId, projectId: input.projectId })) {
           try {
             const bytes = await session.page.screenshot({ fullPage: false, type: 'png' });
             const artifact = await this.options.saveArtifact({
