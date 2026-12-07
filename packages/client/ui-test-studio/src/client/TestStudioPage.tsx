@@ -737,6 +737,9 @@ function UiAutomationWorkspace(): ReactNode {
               {run.evidence.filter(item => item.kind === 'screenshot').map(item => (
                 <a key={item.path} href={'/api/test-studio/ui-automation/evidence?runId=' + encodeURIComponent(run.id) + '&path=' + encodeURIComponent(item.path)} target="_blank" rel="noreferrer">查看截图</a>
               ))}
+              {run.evidence.filter(item => item.kind === 'trace').map(item => (
+                <a key={item.path} href={'/api/test-studio/ui-automation/evidence?runId=' + encodeURIComponent(run.id) + '&path=' + encodeURIComponent(item.path)} target="_blank" rel="noreferrer">下载 Trace</a>
+              ))}
               {run.evidence.length === 0 ? '无证据' : run.evidence.length + ' 份证据'}
             </span>
           </div>
