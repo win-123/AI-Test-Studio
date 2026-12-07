@@ -35,9 +35,13 @@ function zipFixture(items: FixtureEntry[]): Uint8Array {
 
     pushU4(local, 0x04034b50); pushU2(local, 20); pushU2(local, flags); pushU2(local, method);
     pushU2(local, 0); pushU2(local, 0); pushU4(local, 0);
-    pushU4(local, data.length); pushU4(local, uncompressedSize);
+    pushU4(local, item.dataDescriptor ? 0 : data.length); pushU4(local, item.dataDescriptor ? 0 : uncompressedSize);
     pushU2(local, name.length); pushU2(local, 0);
-    local.push(...name, ...data);\n    if (item.dataDescriptor) {\n      pushU4(local, 0x08074b50); pushU4(local, item.badDescriptor ? 1 : 0);\n      pushU4(local, data.length); pushU4(local, uncompressedSize);\n    }
+    local.push(...name, ...data);
+    if (item.dataDescriptor) {
+      pushU4(local, 0x08074b50); pushU4(local, item.badDescriptor ? 1 : 0);
+      pushU4(local, data.length); pushU4(local, uncompressedSize);
+    }
 
     pushU4(central, 0x02014b50); pushU2(central, 0x0314); pushU2(central, 20);
     pushU2(central, flags); pushU2(central, method); pushU2(central, 0); pushU2(central, 0);
