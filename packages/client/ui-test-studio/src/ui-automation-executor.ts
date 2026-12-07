@@ -179,6 +179,7 @@ export interface UiAutomationRecordingOptions {
   allowHttp?: boolean
   startUrl: string
   captureTextValues?: boolean
+  onStopped?: (recordingId: string) => void
 }
 
 interface RecordedUiAction {
@@ -196,12 +197,23 @@ interface ActiveUiRecording {
   warnings: string[]
   allowedOrigins: string[]
   allowHttp: boolean
+  onStopped?: (recordingId: string) => void
+  timer?: ReturnType<typeof setTimeout>
 }
 
 const activeRecordings = new Map<string, ActiveUiRecording>()
 const MAX_ACTIVE_RECORDINGS = 1
 const MAX_RECORDING_DURATION_MS = 15 * 60_000
 const MAX_RECORDED_ACTIONS = 500
+
+export function sanitizeRecordedUiUrl(value: string): string {
+  try {
+    const url = new URL(value)
+    url.search = ''
+    url.hash = ''
+    return url.toString()
+  } catch { return '' }
+}
 
 /**
  * Opens a visible local Chromium window and records semantic browser actions.
@@ -220,8 +232,9 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
     recordingId = 'uirc-' + randomUUID()
     const session: ActiveUiRecording = {
       browser, page, startedAt: Date.now(),
-      actions: [{ kind: 'navigate', url: options.startUrl }],
+      actions: [{ kind: 'navigate', url: sanitizeRecordedUiUrl(options.startUrl) }],
       warnings: [], allowedOrigins: options.allowedOrigins, allowHttp: options.allowHttp ?? false,
+      ...(options.onStopped ? { onStopped: options.onStopped } : {}),
     }
     activeRecordings.set(recordingId, session)
     await context.route('**/*', async route => {
@@ -236,9 +249,11 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
       if (frame !== page.mainFrame()) return
       const url = frame.url()
       if (!url || !isAllowedUiAutomationUrl(url, session.allowedOrigins, session.allowHttp)) return
+      const safeUrl = sanitizeRecordedUiUrl(url)
+      if (!safeUrl) return
       const previous = session.actions.at(-1)
-      if (previous?.kind === 'navigate' && previous.url === url) return
-      if (session.actions.length < MAX_RECORDED_ACTIONS) session.actions.push({ kind: 'navigate', url })
+      if (previous?.kind === 'navigate' && previous.url === safeUrl) return
+      if (session.actions.length < MAX_RECORDED_ACTIONS) session.actions.push({ kind: 'navigate', url: safeUrl })
     })
     await page.exposeBinding('__dshRecordUiAction', (_source, payload: unknown) => {
       if (session.actions.length >= MAX_RECORDED_ACTIONS) return
@@ -319,11 +334,17 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
     }, options.captureTextValues === true)
     await page.goto(options.startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
     const timer = setTimeout(() => { void stopUiAutomationRecording(recordingId!).catch(() => undefined) }, MAX_RECORDING_DURATION_MS)
-    ;(session as ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }).timer = timer
+    session.timer = timer
+    browser.on('disconnected', () => {
+      if (!activeRecordings.has(recordingId!)) return
+      activeRecordings.delete(recordingId!)
+      if (session.timer) clearTimeout(session.timer)
+      session.onStopped?.(recordingId!)
+    })
     return { recordingId, startedAt: new Date(session.startedAt).toISOString() }
   } catch (error) {
     if (recordingId) {
-      const session = activeRecordings.get(recordingId) as (ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }) | undefined
+      const session = activeRecordings.get(recordingId)
       if (session?.timer) clearTimeout(session.timer)
       activeRecordings.delete(recordingId)
     }
@@ -357,8 +378,8 @@ export async function stopUiAutomationRecording(recordingId: string): Promise<{ 
   const session = activeRecordings.get(recordingId)
   if (!session) throw new Error('UI recording session was not found or has already stopped.')
   activeRecordings.delete(recordingId)
-  const timer = (session as ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }).timer
-  if (timer) clearTimeout(timer)
+  if (session.timer) clearTimeout(session.timer)
+  session.onStopped?.(recordingId)
   try {
     const steps = buildRecordedUiAutomationSteps(session.actions)
     return { steps, warnings: [...new Set(session.warnings)], durationMs: Date.now() - session.startedAt }
