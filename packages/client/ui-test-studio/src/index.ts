@@ -1257,7 +1257,7 @@ export async function apply(ctx: Context): Promise<void> {
           warnings: reportWarnings,
           savedAt: new Date().toISOString(),
         }
-        await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600 })
+        await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
         completedPerformanceRuns.set(value.runId, safeResult)
         while (completedPerformanceRuns.size > 50) completedPerformanceRuns.delete(completedPerformanceRuns.keys().next().value!)
         return Response.json({ run: safeResult, metrics: metrics ?? null, warnings: reportWarnings, report }, { headers: { 'cache-control': 'no-store' } })
@@ -1300,7 +1300,10 @@ export async function apply(ctx: Context): Promise<void> {
         if (!entry.isDirectory() || !/^[a-zA-Z0-9-]{8,80}$/.test(entry.name)) continue
         try {
           const reportPath = resolve(actualDirectory, entry.name, 'report.json')
-          const report = JSON.parse(await readFile(reportPath, 'utf8')) as unknown
+          const actualReportPath = await realpath(reportPath)
+          const reportRelative = relative(actualDirectory, actualReportPath)
+          if (!reportRelative || reportRelative.startsWith('..') || isAbsolute(reportRelative)) continue
+          const report = JSON.parse(await readFile(actualReportPath, 'utf8')) as unknown
           if (isRecord(report) && report.projectId === projectId && report.schemaVersion === 1) reports.push(report)
         } catch { /* Ignore incomplete or unreadable report directories. */ }
       }
