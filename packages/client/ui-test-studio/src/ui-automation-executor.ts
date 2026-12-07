@@ -148,7 +148,7 @@ function safeMessage(error: unknown, redactions: string[] = []): string {
   const message = error instanceof Error ? error.message : 'UI automation step failed.'
   const withoutSecrets = redactions.reduce((current, secret) => secret ? current.split(secret).join('[REDACTED]') : current, message)
   return withoutSecrets
-    .replace(/(https?:\\/\\/[^\\s?#]+)[?#][^\\s]*/g, '$1?[REDACTED]')
+    .replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, '$1?[REDACTED]')
     .slice(0, 1200)
 }
 
@@ -176,10 +176,10 @@ function getLocator(page: Page, step: UiAutomationStep): Locator {
   switch (strategy) {
     case 'role':
       if (!role) throw new Error('Role locators require an explicit role.')
-      return page.getByRole(role as Parameters<Page['getByRole']>[0], { name: value, exact })
-    case 'label': return page.getByLabel(value, { exact })
-    case 'placeholder': return page.getByPlaceholder(value, { exact })
-    case 'text': return page.getByText(value, { exact })
+      return page.getByRole(role as Parameters<Page['getByRole']>[0], { name: value, ...(exact !== undefined ? { exact } : {}) })
+    case 'label': return page.getByLabel(value, exact !== undefined ? { exact } : {})
+    case 'placeholder': return page.getByPlaceholder(value, exact !== undefined ? { exact } : {})
+    case 'text': return page.getByText(value, exact !== undefined ? { exact } : {})
     case 'test_id': return page.getByTestId(value)
     case 'css': return page.locator(value)
   }
@@ -409,7 +409,7 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
         }
       }, true)
       document.addEventListener('change', event => {
-        const target = event.target as HTMLInputElement | HTMLSelectElement | null
+        const target = event.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null
         if (!target) return
         if (target instanceof HTMLSelectElement) send('select', target, target.value)
         else if (target.type === 'checkbox' || target.type === 'radio') send(target.checked ? 'check' : 'uncheck', target)
