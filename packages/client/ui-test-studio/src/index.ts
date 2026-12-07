@@ -1176,6 +1176,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!policy.allowedOrigins.length) return jsonError('Performance execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
       const scenario = value.scenario as unknown as PerformanceScenario
       if (!scenario || !Array.isArray(scenario.requests) || scenario.requests.length < 1 || scenario.requests.length > 100) return jsonError('Performance scenario must contain 1–100 requests.')
+      if (scenario.qualityGate !== undefined && !isRecord(scenario.qualityGate)) return jsonError('Performance qualityGate must be an object.')
+      try { evaluatePerformanceQualityGate(scenario.qualityGate, null) }
+      catch (error) { return jsonError(error instanceof Error ? error.message : 'Invalid performance quality gate.', 422) }
       const parseDuration = (input: string): number => {
         const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(input)
         if (!match) return Number.POSITIVE_INFINITY
