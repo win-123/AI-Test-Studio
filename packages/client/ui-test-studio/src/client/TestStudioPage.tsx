@@ -10,7 +10,7 @@ type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'perform
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
   { id: 'requirements', label: '需求分析', title: '需求分析', description: '导入需求文档，提取业务流程、验收标准和可验证的测试点。', detail: '支持需求文档导入、Harness 当前模型驱动的结构化分析、证据校验、分析版本和人工审核。' },
-  { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 生成与执行脚本验证待接入。' },
+  { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 用例生成基于已审核需求分析，结果先作为可追溯草稿，人工确认后保存。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
   { id: 'performance', label: '性能测试', title: '性能测试', description: '将业务场景转换为 k6 或 JMeter 脚本，配置负载模型并执行。', detail: '执行器将以插件方式接入 k6、JMeter，后续可扩展 Locust。' },
