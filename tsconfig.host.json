@@ -403,6 +403,7 @@
     { "path": "./packages/util/home-paths" },
     { "path": "./packages/client/ui-plugin-manager/tsconfig.host.json" },
     { "path": "./packages/client/ui-test-studio/tsconfig.host.json" },
+    { "path": "./packages/test-studio/java-coverage" },
     { "path": "./packages/client/ui-trajectory/tsconfig.host.json" },
     { "path": "./packages/client/hmr/tsconfig.host.json" },
     { "path": "./packages/client/ui-session-status/tsconfig.host.json" },
