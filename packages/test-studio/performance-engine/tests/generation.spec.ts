@@ -75,3 +75,29 @@ describe('performance report analysis', () => {
     expect(delta.find(item => item.metric === 'throughputPerSecond')?.direction).toBe('improved');
   });
 });
+
+
+describe('performance quality gates', () => {
+  it('passes when all configured quality limits are satisfied', async () => {
+    const { evaluatePerformanceQualityGate } = await import('../src/report.js');
+    const metrics = { sampleCount: 100, successfulRequests: 99, failedRequests: 1, errorRate: .01, avgResponseTimeMs: 100, minResponseTimeMs: 10, maxResponseTimeMs: 300, p50ResponseTimeMs: 80, p90ResponseTimeMs: 150, p95ResponseTimeMs: 200, p99ResponseTimeMs: 280, throughputPerSecond: 12, receivedBytes: 1000, sentBytes: 500 };
+    const result = evaluatePerformanceQualityGate({ maxP95ResponseTimeMs: 250, maxErrorRate: .02, minThroughputPerSecond: 10, minSuccessfulRequests: 90 }, metrics);
+    expect(result.status).toBe('passed');
+    expect(result.checks).toHaveLength(4);
+  });
+
+  it('fails the gate when latency, error rate or throughput violates limits', async () => {
+    const { evaluatePerformanceQualityGate } = await import('../src/report.js');
+    const metrics = { sampleCount: 100, successfulRequests: 90, failedRequests: 10, errorRate: .1, avgResponseTimeMs: 300, minResponseTimeMs: 10, maxResponseTimeMs: 600, p50ResponseTimeMs: 250, p90ResponseTimeMs: 400, p95ResponseTimeMs: 550, p99ResponseTimeMs: 590, throughputPerSecond: 4, receivedBytes: 1000, sentBytes: 500 };
+    const result = evaluatePerformanceQualityGate({ maxP95ResponseTimeMs: 500, maxErrorRate: .01, minThroughputPerSecond: 5 }, metrics);
+    expect(result.status).toBe('failed');
+    expect(result.failures).toHaveLength(3);
+  });
+
+  it('does not pass a configured gate when metrics are unavailable and validates limits', async () => {
+    const { evaluatePerformanceQualityGate } = await import('../src/report.js');
+    expect(evaluatePerformanceQualityGate({ maxP95ResponseTimeMs: 100 }, null).status).toBe('not_evaluated');
+    expect(() => evaluatePerformanceQualityGate({ maxErrorRate: 1.1 }, null)).toThrow(/Invalid performance quality gate/);
+    expect(evaluatePerformanceQualityGate(undefined, null).status).toBe('not_evaluated');
+  });
+});
