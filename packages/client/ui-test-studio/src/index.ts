@@ -1305,7 +1305,7 @@ export async function apply(ctx: Context): Promise<void> {
           savedAt: new Date().toISOString(),
         }
         await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-        const runLog = performanceRunLogs.get(value.runId)
+        const runLog = performanceRunLogs.get(typeof value.runId === 'string' ? value.runId : '')
         if (runLog) {
           runLog.events.push({ id: runLog.nextId++, stream: 'system', text: `Process ${safeResult.status}: ${safeResult.message}`, at: safeResult.finishedAt })
           if (runLog.events.length > MAX_PERFORMANCE_LOG_EVENTS) runLog.events.splice(0, runLog.events.length - MAX_PERFORMANCE_LOG_EVENTS)
