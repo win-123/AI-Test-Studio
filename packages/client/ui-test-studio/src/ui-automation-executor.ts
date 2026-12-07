@@ -174,7 +174,6 @@ async function assertStep(page: Page, step: UiAutomationStep, timeoutMs: number)
 
 
 export interface UiAutomationRecordingOptions {
-  workspaceRoot: string
   allowedOrigins: string[]
   allowHttp?: boolean
   startUrl: string
@@ -230,10 +229,12 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
     const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', ignoreHTTPSErrors: false })
     const page = await context.newPage()
     recordingId = 'uirc-' + randomUUID()
+    const safeStartUrl = sanitizeRecordedUiUrl(options.startUrl)
     const session: ActiveUiRecording = {
       browser, page, startedAt: Date.now(),
-      actions: [{ kind: 'navigate', url: sanitizeRecordedUiUrl(options.startUrl) }],
-      warnings: [], allowedOrigins: options.allowedOrigins, allowHttp: options.allowHttp ?? false,
+      actions: [{ kind: 'navigate', url: safeStartUrl }],
+      warnings: safeStartUrl !== options.startUrl ? ['录制的 URL 已移除查询参数和片段；如测试需要这些参数，请在步骤编辑器中手动补充。'] : [],
+      allowedOrigins: options.allowedOrigins, allowHttp: options.allowHttp ?? false,
       ...(options.onStopped ? { onStopped: options.onStopped } : {}),
     }
     activeRecordings.set(recordingId, session)
@@ -251,6 +252,7 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
       if (!url || !isAllowedUiAutomationUrl(url, session.allowedOrigins, session.allowHttp)) return
       const safeUrl = sanitizeRecordedUiUrl(url)
       if (!safeUrl) return
+      if (safeUrl !== url && !session.warnings.some(item => item.includes('查询参数和片段'))) session.warnings.push('录制的 URL 已移除查询参数和片段；如测试需要这些参数，请在步骤编辑器中手动补充。')
       const previous = session.actions.at(-1)
       if (previous?.kind === 'navigate' && previous.url === safeUrl) return
       if (session.actions.length < MAX_RECORDED_ACTIONS) session.actions.push({ kind: 'navigate', url: safeUrl })
