@@ -400,7 +400,7 @@ function ApiWorkspace(props: {
 type UiProject = { id: string; name: string; workspacePath?: string }
 type UiScenario = { id: string; title: string; scenarioType: string; version: number; reviewStatus: string }
 type UiAsset = { assetId?: string; id: string; projectId: string; scenarioId: string; scenarioVersion: number; name: string; version: number; reviewStatus: string; source: string; steps: Array<Record<string, unknown>> }
-type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; evidence: Array<{ kind: string; path: string }> }
+type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; evidence: Array<{ kind: string; path: string }>; events?: Array<Record<string, unknown>> }
 
 function UiAutomationWorkspace(): ReactNode {
   const [projects, setProjects] = useState<UiProject[]>([])
@@ -415,6 +415,7 @@ function UiAutomationWorkspace(): ReactNode {
     { id: 'step-2', kind: 'assert', title: '验证页面地址', assertion: { operator: 'url_matches', expected: 'https://example.test/*' } },
   ], null, 2))
   const [runs, setRuns] = useState<UiRun[]>([])
+  const [selectedRunDetail, setSelectedRunDetail] = useState<UiRun | null>(null)
   const [agents, setAgents] = useState<Array<{ id: string; provider: string; model: string; status: string }>>([])
   const [agentId, setAgentId] = useState('')
   const [generationInstruction, setGenerationInstruction] = useState('根据场景描述生成可重复执行的 UI 测试步骤，覆盖主要成功路径和关键校验。')
@@ -566,6 +567,15 @@ function UiAutomationWorkspace(): ReactNode {
       setMessage('AI 已生成 ' + result.steps.length + ' 个步骤草稿。请检查定位器和断言后再保存、审核。')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setGenerating(false) }
+  }
+
+  const loadRunDetail = async (runId: string) => {
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/runs/item?id=' + encodeURIComponent(runId))
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取 UI 执行详情失败')
+      setSelectedRunDetail(result.run as UiRun)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
   }
 
   const startRecording = async () => {
@@ -738,6 +748,7 @@ function UiAutomationWorkspace(): ReactNode {
             <span className={css.capabilityDot} />
             <span><strong>{run.status} · {run.message}</strong><small>{new Date(run.startedAt).toLocaleString()} · {run.passed}/{run.total} 通过 · {run.durationMs} ms</small></span>
             <span className={css.evidenceLinks}>
+              <button className={css.secondaryButton} type="button" onClick={() => void loadRunDetail(run.id)}>查看详情</button>
               {run.evidence.filter(item => item.kind === 'screenshot').map(item => (
                 <a key={item.path} href={'/api/test-studio/ui-automation/evidence?runId=' + encodeURIComponent(run.id) + '&path=' + encodeURIComponent(item.path)} target="_blank" rel="noreferrer">查看截图</a>
               ))}
@@ -749,6 +760,11 @@ function UiAutomationWorkspace(): ReactNode {
           </div>
         ))}
       </section>
+      {selectedRunDetail && <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>执行详情 · {selectedRunDetail.id}</h2><button className={css.secondaryButton} type="button" onClick={() => setSelectedRunDetail(null)}>关闭</button></div>
+        <div className={css.apiStatus}>{selectedRunDetail.status} · {selectedRunDetail.passed}/{selectedRunDetail.total} 通过 · {selectedRunDetail.failed} 失败 · {selectedRunDetail.durationMs} ms</div>
+        <pre>{JSON.stringify(selectedRunDetail.events ?? [], null, 2)}</pre>
+      </section>}
       <section className={css.hostPolicy}><div><strong>执行安全策略</strong><p>仅批准版本可运行。Host 按 AI_TEST_STUDIO_ALLOWED_ORIGINS 拦截未授权请求与 WebSocket；HTTP 目标还需要显式启用 AI_TEST_STUDIO_ALLOW_HTTP=true。</p><p>{browserStatus.message}</p></div><span>{browserStatus.available ? 'Chromium ready' : 'Browser setup required'}</span></section>
     </div>
   )
