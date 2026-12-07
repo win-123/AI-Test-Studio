@@ -419,6 +419,10 @@ function UiAutomationWorkspace(): ReactNode {
   const [agentId, setAgentId] = useState('')
   const [generationInstruction, setGenerationInstruction] = useState('根据场景描述生成可重复执行的 UI 测试步骤，覆盖主要成功路径和关键校验。')
   const [targetUrl, setTargetUrl] = useState('')
+  const [captureTextValues, setCaptureTextValues] = useState(false)
+  const [recordingId, setRecordingId] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [assetSource, setAssetSource] = useState<'manual' | 'recording' | 'ai_generated'>('manual')
   const [generating, setGenerating] = useState(false)
   const [browserStatus, setBrowserStatus] = useState<{ available: boolean; message: string }>({ available: false, message: '正在检查 Chromium…' })
   const [message, setMessage] = useState('选择项目和 UI 场景，创建可审核的 Playwright 测试资产。')
@@ -555,9 +559,50 @@ function UiAutomationWorkspace(): ReactNode {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'AI 生成 UI 步骤失败')
       setStepsJson(JSON.stringify(result.steps, null, 2))
+      setAssetSource('ai_generated')
       setMessage('AI 已生成 ' + result.steps.length + ' 个步骤草稿。请检查定位器和断言后再保存、审核。')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setGenerating(false) }
+  }
+
+  const startRecording = async () => {
+    if (!projectId || !scenarioId || !selectedScenario || selectedScenario.reviewStatus !== 'approved' || !targetUrl.trim()) {
+      setMessage('请选择已审核的 UI 场景，并填写白名单内的起始 URL。')
+      return
+    }
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/record/start', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, scenarioId, startUrl: targetUrl.trim(), captureTextValues }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '启动浏览器录制失败')
+      setRecordingId(result.recordingId)
+      setRecording(true)
+      setMessage('浏览器录制已启动。请在弹出的 Chromium 窗口中完成操作，再返回此处点击“停止并导入步骤”。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const stopRecording = async () => {
+    if (!recordingId || !projectId) return
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/record/stop', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, recordingId }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '停止浏览器录制失败')
+      setStepsJson(JSON.stringify(result.steps, null, 2))
+      setAssetSource('recording')
+      setRecording(false)
+      setRecordingId('')
+      const warnings = Array.isArray(result.warnings) ? result.warnings.join(' ') : ''
+      setMessage('已录制 ' + result.steps.length + ' 个步骤，耗时 ' + Math.round(result.durationMs / 1000) + ' 秒。' + (warnings ? ' ' + warnings : '请检查步骤后保存草稿。'))
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
   }
 
   const saveDraft = async () => {
@@ -570,7 +615,7 @@ function UiAutomationWorkspace(): ReactNode {
       const response = await fetch('/api/test-studio/ui-automation/assets', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          projectId, scenarioId, name: assetName, steps, source: 'manual',
+          projectId, scenarioId, name: assetName, steps, source: assetSource,
           ...(selectedAsset ? { assetId: selectedAsset.assetId ?? selectedAsset.id, expectedVersion: selectedAsset.version } : {}),
         }),
       })
@@ -660,11 +705,18 @@ function UiAutomationWorkspace(): ReactNode {
             <div className={css.editorField}><label>Harness 模型会话</label><select value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">选择模型会话</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.provider} · {agent.model}</option>)}</select></div>
             <div className={css.editorField}><label>起始 URL（必须在 Host 白名单内）</label><input value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://your-authorized-site.example" /></div>
           </div>
+          <div className={css.apiActions}>
+            <label className={css.apiStatus}><input type="checkbox" checked={captureTextValues} onChange={event => setCaptureTextValues(event.target.checked)} /> 允许录制普通文本输入值（可能包含个人信息；默认关闭）</label>
+            {recording
+              ? <button className={css.primaryButton} type="button" disabled={busy} onClick={() => void stopRecording()}>停止并导入步骤</button>
+              : <button className={css.secondaryButton} type="button" disabled={busy || !browserStatus.available || !targetUrl.trim() || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void startRecording()}>启动真实浏览器录制</button>}
+            <span className={css.apiStatus}>{recording ? '录制中 · ' + recordingId : '密码、OTP、Token 等敏感字段始终不记录'}</span>
+          </div>
           <div className={css.editorField}><label>AI 生成要求</label><textarea rows={3} value={generationInstruction} onChange={event => setGenerationInstruction(event.target.value)} maxLength={5000} /></div>
           <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={generating || !agentId || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void generateSteps()}>{generating ? '生成中…' : 'AI 生成步骤'}</button><span className={css.apiStatus}>{agents.length ? agents.length + ' 个可用 Harness 模型会话' : '请先打开已配置模型的对话'}</span></div>
           <div className={css.editorField}><label>Playwright 步骤 JSON（保存时由 Host 严格校验；密码、Token、OTP 等敏感字段必须使用 secretRef，禁止明文）</label><textarea rows={18} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
           <div className={css.apiActions}>
-            <button className={css.primaryButton} type="button" disabled={busy || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void saveDraft()}>保存新版本草稿</button>
+            <button className={css.primaryButton} type="button" disabled={busy || recording || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void saveDraft()}>保存新版本草稿</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('in_review')}>提交审核</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('approved')}>审核通过</button>
             {running
