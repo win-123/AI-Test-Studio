@@ -409,6 +409,7 @@ export async function executeUiAutomationAsset(
       ignoreHTTPSErrors: false,
       viewport: { width: 1440, height: 900 },
     })
+    await context.tracing.start({ screenshots: true, snapshots: true, sources: false })
     const page = await context.newPage()
     const timeout = Math.min(MAX_EXECUTION_TIMEOUT_MS, Math.max(1_000, ...asset.steps.map(step => step.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS)))
     page.setDefaultTimeout(Math.min(timeout, MAX_EXECUTION_TIMEOUT_MS))
@@ -484,6 +485,11 @@ export async function executeUiAutomationAsset(
       }
     } finally {
       signal.removeEventListener('abort', closeOnAbort)
+      try {
+        const tracePath = resolve(directory, 'trace.zip')
+        await context.tracing.stop({ path: tracePath })
+        evidence.push({ kind: 'trace', path: relativeArtifactPath(root, tracePath), createdAt: new Date().toISOString() })
+      } catch { /* Trace capture is best-effort and must not mask the test result. */ }
       await context.close().catch(() => undefined)
     }
   } catch (error) {
