@@ -396,7 +396,8 @@ jobs:
           & "${{ steps.smoke-venv-windows.outputs.python }}" -I "$env:GITHUB_WORKSPACE\python\sdk\tests\run_installed_commands.py"
           if ($LASTEXITCODE -ne 0) { throw "Installed-wheel native command tests failed with exit code $LASTEXITCODE" }
 
-      - name: Preflight installed-wheel real API test (POSIX)
+      - name: Check optional installed-wheel real API credentials (POSIX)
+        id: real-api-key-posix
         if: >-
           inputs.ci
           && runner.os != 'Windows'
@@ -406,13 +407,16 @@ jobs:
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
         run: |
-          set -euo pipefail
-          if [ -z "${DEEPSEEK_API_KEY:-}" ]; then
-            echo "::error::DEEPSEEK_API_KEY_EXTERNAL is empty; the installed-wheel real API test cannot self-skip."
-            exit 1
+          if [ -n "${DEEPSEEK_API_KEY:-}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Real API smoke enabled."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Real API smoke skipped: DEEPSEEK_API_KEY_EXTERNAL is not configured."
           fi
 
-      - name: Preflight installed-wheel real API test (Windows)
+      - name: Check optional installed-wheel real API credentials (Windows)
+        id: real-api-key-windows
         if: >-
           inputs.ci
           && runner.os == 'Windows'
@@ -424,13 +428,18 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) {
-            throw 'DEEPSEEK_API_KEY_EXTERNAL is empty; the installed-wheel real API test cannot self-skip.'
+            "available=false" >> $env:GITHUB_OUTPUT
+            Write-Host "Real API smoke skipped: DEEPSEEK_API_KEY_EXTERNAL is not configured."
+          } else {
+            "available=true" >> $env:GITHUB_OUTPUT
+            Write-Host "Real API smoke enabled."
           }
 
       - name: Run installed-wheel real API black-box test (POSIX)
         if: >-
           inputs.ci
           && runner.os != 'Windows'
+          && steps.real-api-key-posix.outputs.available == 'true'
           && (github.event_name != 'pull_request'
               || !(github.event.pull_request.head.repo.fork
                    || github.event.pull_request.user.login == 'dependabot[bot]'))
@@ -451,6 +460,7 @@ jobs:
         if: >-
           inputs.ci
           && runner.os == 'Windows'
+          && steps.real-api-key-windows.outputs.available == 'true'
           && (github.event_name != 'pull_request'
               || !(github.event.pull_request.head.repo.fork
                    || github.event.pull_request.user.login == 'dependabot[bot]'))
