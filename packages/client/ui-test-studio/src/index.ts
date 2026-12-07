@@ -817,12 +817,15 @@ export async function apply(ctx: Context): Promise<void> {
       if (!policy.allowedOrigins.length || !isAllowedUiAutomationUrl(value.startUrl, policy.allowedOrigins, policy.allowHttp)) {
         return jsonError('Recording URL must match an explicitly configured Desktop Host origin.', 403)
       }
+      const workspaceRoot = await realpath(project.workspacePath)
+      if (!(await stat(workspaceRoot)).isDirectory()) return jsonError('The authorized project workspace is not a directory.', 409)
       const result = await startUiAutomationRecording({
-        workspaceRoot: project.workspacePath,
+        workspaceRoot,
         allowedOrigins: policy.allowedOrigins,
         allowHttp: policy.allowHttp,
         startUrl: value.startUrl,
         captureTextValues: value.captureTextValues === true,
+        onStopped: recordingId => activeUiRecordingProjects.delete(recordingId),
       })
       activeUiRecordingProjects.set(result.recordingId, project.id)
       return Response.json(result, { headers: { 'cache-control': 'no-store' } })
