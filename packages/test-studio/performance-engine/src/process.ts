@@ -25,6 +25,8 @@ export interface PerformanceProcessOptions {
   timeoutMs?: number;
   /** Only non-secret runtime configuration; values are never included in results. */
   environment?: Record<string, string>;
+  /** Receives bounded, already-sanitized output chunks while the child is running. */
+  onOutput?: (event: { stream: 'stdout' | 'stderr'; text: string; at: string }) => void;
 }
 
 export interface PerformanceProcessResult {
@@ -141,8 +143,12 @@ export async function runPerformanceProcess(options: PerformanceProcessOptions):
       if (accepted.length < chunk.length) outputTruncated = true;
       return current + accepted.toString('utf8');
     };
-    child.stdout.on('data', (chunk: Buffer) => { stdout = append(stdout, chunk); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr = append(stderr, chunk); });
+    const emit = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
+      const text = chunk.toString('utf8').slice(0, MAX_CAPTURE_BYTES);
+      try { options.onOutput?.({ stream, text: safeOutput(text), at: new Date().toISOString() }); } catch { /* Logging must never interrupt the child process. */ }
+    };
+    child.stdout.on('data', (chunk: Buffer) => { stdout = append(stdout, chunk); emit('stdout', chunk); });
+    child.stderr.on('data', (chunk: Buffer) => { stderr = append(stderr, chunk); emit('stderr', chunk); });
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill();
