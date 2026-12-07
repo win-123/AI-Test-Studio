@@ -179,6 +179,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
         <PerformanceWorkspace />
       ) : active === 'ui' ? (
         <UiAutomationWorkspace />
+      ) : active === 'reports' ? (
+        <ReportsWorkspace />
       ) : (
         <div className={css.content}>
           <section className={css.moduleHero}>
@@ -196,6 +198,68 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
       <footer className={css.footer}><span>AI Test Studio</span><span>Built on DeepSeek Harness · Developer Preview</span></footer>
     </main>
   )
+}
+
+type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; message?: string }
+
+function ReportsWorkspace(): ReactNode {
+  const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
+  const [projectId, setProjectId] = useState('')
+  const [reports, setReports] = useState<UnifiedReportView[]>([])
+  const [omitted, setOmitted] = useState<string[]>([])
+  const [note, setNote] = useState('')
+  const [loading, setLoading] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      if (!response.ok) throw new Error('无法读取测试项目')
+      return response.json()
+    }).then((payload: { projects?: Array<{ id: string; name: string }> }) => {
+      if (!alive) return
+      const items = payload.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setNote(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+  useEffect(() => {
+    if (!projectId) { setReports([]); return }
+    let alive = true
+    setLoading(true)
+    void fetch(`/api/test-studio/reports?projectId=${encodeURIComponent(projectId)}`).then(async response => {
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '无法读取统一测试报告')
+      return payload as { reports?: UnifiedReportView[]; omittedCategories?: string[]; note?: string }
+    }).then(payload => {
+      if (!alive) return
+      setReports(payload.reports ?? [])
+      setOmitted(payload.omittedCategories ?? [])
+      setNote(payload.note ?? '')
+    }).catch(error => { if (alive) setNote(error instanceof Error ? error.message : String(error)) })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [projectId])
+  const passed = reports.filter(report => report.status === 'passed' || report.status === 'success').length
+  const failed = reports.filter(report => report.status === 'failed' || report.status === 'error').length
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>统一测试报告中心</h2><span>{loading ? 'LOADING…' : `${reports.length} REPORTS`}</span></div>
+      <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+      <div className={css.performanceMetricGrid}>
+        <article><small>报告总数</small><strong>{reports.length}</strong></article>
+        <article><small>通过</small><strong>{passed}</strong></article>
+        <article><small>失败</small><strong>{failed}</strong></article>
+        <article><small>来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
+      </div>
+      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化或性能测试报告。</p> : <div className={css.performanceHistoryList}>
+        {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
+          <span className={css.capabilityDot} />
+          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}</small></span>
+        </article>)}
+      </div>}
+      {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}
+    </section>
+  </div>
 }
 
 function Metric({ label, value, note }: { label: string; value: string; note: string }): ReactNode {
