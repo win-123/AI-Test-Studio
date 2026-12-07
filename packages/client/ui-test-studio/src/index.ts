@@ -1108,7 +1108,19 @@ export async function apply(ctx: Context): Promise<void> {
       const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
       if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
       const executionId = `api-${randomUUID()}`
-      const scenario = selectedScenario ?? ({
+      const scenario: TestScenario = selectedScenario ? ({
+        ...selectedScenario,
+        steps: selectedScenario.steps.map(step => ({
+          id: step.id,
+          kind: step.kind,
+          title: step.title,
+          ...(step.instruction === undefined ? {} : { instruction: step.instruction }),
+          ...(step.target === undefined ? {} : { target: step.target }),
+          ...(step.input === undefined ? {} : { input: step.input }),
+          ...(step.timeoutMs === undefined ? {} : { timeoutMs: step.timeoutMs }),
+          ...(step.metadata === undefined ? {} : { metadata: step.metadata }),
+        })),
+      } as TestScenario) : ({
         id: executionId, projectId: linkedProjectId ?? 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
         description: '', scenarioType: 'api', tags: [], preconditions: [], steps: [], inputs: variables,
         assertions: [], testDataRefs: [], assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
@@ -1179,7 +1191,8 @@ export async function apply(ctx: Context): Promise<void> {
         || !/^[a-zA-Z0-9-]{8,80}$/.test(value.runId) || !isRecord(value.scenario)) {
         return jsonError('A project, engine, absolute runtime path, run id, scenario and explicit approval are required.')
       }
-      if (activePerformanceRuns.has(value.runId) || completedPerformanceRuns.has(value.runId)) return jsonError('Performance run id already exists.', 409)
+      const runId = runId
+      if (activePerformanceRuns.has(runId) || completedPerformanceRuns.has(runId)) return jsonError('Performance run id already exists.', 409)
       if (activePerformanceRuns.size >= MAX_CONCURRENT_PERFORMANCE_RUNS) return jsonError('Too many concurrent performance runs. Wait for an active run to finish.', 429)
       const executableName = basename(value.executablePath).toLowerCase()
       const executableMatchesEngine = value.engine === 'k6' ? /^k6(?:\.exe)?$/.test(executableName) : /^jmeter(?:\.exe)?$/.test(executableName)
@@ -1223,7 +1236,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const generated = value.engine === 'k6' ? generateK6Script(scenario) : generateJMeterPlan(scenario)
       const root = await realpath(project.workspacePath)
-      const artifactRoot = resolve(root, '.ai-test-studio', 'artifacts', 'performance', value.runId)
+      const artifactRoot = resolve(root, '.ai-test-studio', 'artifacts', 'performance', runId)
       await mkdir(artifactRoot, { recursive: true })
       const actualArtifactRoot = await realpath(artifactRoot)
       const artifactRelative = relative(root, actualArtifactRoot)
@@ -1234,15 +1247,15 @@ export async function apply(ctx: Context): Promise<void> {
       const abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
-      activePerformanceRuns.set(value.runId, controller)
-      performanceRunLogs.set(value.runId, { nextId: 1, events: [] })
+      activePerformanceRuns.set(runId, controller)
+      performanceRunLogs.set(runId, { nextId: 1, events: [] })
       try {
         const runtimeEnvironment = Object.fromEntries(
           ['PATH', 'JAVA_HOME', 'JRE_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'SystemRoot']
             .flatMap(key => typeof process.env[key] === 'string' ? [[key, process.env[key] as string]] : []),
         )
         const result = await runPerformanceProcess({
-          id: value.runId,
+          id: runId,
           engine: value.engine as 'k6' | 'jmeter',
           executablePath: value.executablePath,
           workspaceRoot: root,
@@ -1251,7 +1264,7 @@ export async function apply(ctx: Context): Promise<void> {
           timeoutMs: Math.min(600_000, Math.max(1_000, Number(value.timeoutMs) || 600_000)),
           environment: runtimeEnvironment,
           onOutput: event => {
-            const log = performanceRunLogs.get(value.runId)
+            const log = performanceRunLogs.get(runId)
             if (!log) return
             log.events.push({ id: log.nextId++, stream: event.stream, text: redactText(event.text).slice(0, 16_384), at: event.at })
             if (log.events.length > MAX_PERFORMANCE_LOG_EVENTS) log.events.splice(0, log.events.length - MAX_PERFORMANCE_LOG_EVENTS)
