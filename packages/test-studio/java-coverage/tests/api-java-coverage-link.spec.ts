@@ -92,6 +92,24 @@ describe('linkApiCasesToSpringJavaCoverage', () => {
     });
   });
 
+  it('does not label a partial JaCoCo report as complete coverage', () => {
+    const report = coverageReport();
+    report.packages[0]!.classes[0]!.methods[0]!.counters = [{
+      type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 100,
+    }];
+    report.uncovered.methods = [];
+    const [link] = linkApiCasesToSpringJavaCoverage([{
+      id: 'case-partial-report', method: 'GET', url: '/api/payments/42',
+    }], framework([endpoint()]), report);
+
+    expect(link?.coverage).toMatchObject({
+      status: 'partially_reported',
+      reportedMethodCount: 1,
+      reachableMethodCount: 2,
+      uncoveredMethods: [],
+    });
+  });
+
   it('does not link an HTTP method mismatch as a code path', () => {
     const [link] = linkApiCasesToSpringJavaCoverage([{
       id: 'case-post-payment', method: 'POST', url: 'https://payments.example.test/api/payments/42',
