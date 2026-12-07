@@ -294,8 +294,19 @@ export function inspectJavaArchive(
       throw new Error(`ZIP local and central metadata disagree: ${path}`);
     }
     const dataStart = local.offset;
-    const dataEnd = dataStart + compressedSize;
+    let dataEnd = dataStart + compressedSize;
     if (dataEnd > centralOffset) throw new Error(`ZIP entry data overlaps the central directory: ${path}`);
+    if ((flags & 0x0008) !== 0) {
+      let descriptorOffset = dataEnd;
+      if (descriptorOffset + 4 <= centralOffset && readU4(bytes, descriptorOffset) === 0x08074b50) descriptorOffset += 4;
+      if (descriptorOffset + 12 > centralOffset
+        || readU4(bytes, descriptorOffset) !== centralCrc
+        || readU4(bytes, descriptorOffset + 4) !== compressedSize
+        || readU4(bytes, descriptorOffset + 8) !== uncompressedSize) {
+        throw new Error(`Invalid ZIP data descriptor: ${path}`);
+      }
+      dataEnd = descriptorOffset + 12;
+    }
     dataRanges.push({ start: localHeaderOffset, end: dataEnd });
 
     if (!normalized.safe) diagnostics.push(`Unsafe archive path: ${path}`);
