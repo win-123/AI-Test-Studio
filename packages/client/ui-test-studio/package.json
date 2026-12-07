@@ -40,6 +40,10 @@
     "watch": "tsdown --watch"
   },
   "license": "MIT",
+  "bundleDependencies": [
+    "@ai-test-studio/api-replay",
+    "@ai-test-studio/domain"
+  ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-credentials": "workspace:*"
