@@ -1276,7 +1276,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
 type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
 type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
 type PerformanceMetricsView = { sampleCount: number; successfulRequests: number; failedRequests: number; errorRate: number; avgResponseTimeMs: number; minResponseTimeMs: number; maxResponseTimeMs: number; p50ResponseTimeMs: number; p90ResponseTimeMs: number; p95ResponseTimeMs: number; p99ResponseTimeMs: number; throughputPerSecond: number; receivedBytes: number; sentBytes: number }
-type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: PerformanceRunResult & { startedAt: string; finishedAt: string }; metrics: PerformanceMetricsView | null; warnings: string[]; savedAt: string }
+type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: { id: string; status: string; startedAt: string; finishedAt: string; durationMs: number; message: string }; metrics: PerformanceMetricsView | null; warnings: string[]; savedAt: string }
 
 function PerformanceWorkspace(): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
