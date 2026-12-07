@@ -138,6 +138,11 @@ function toTestScenario(scenario: StoredScenario): TestScenario {
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(metadata === undefined ? {} : { metadata }),
     })),
+    assertions: scenario.assertions.map(({ expected, message, ...assertion }) => ({
+      ...assertion,
+      ...(expected === undefined ? {} : { expected }),
+      ...(message === undefined ? {} : { message }),
+    })),
   }
 }
 
@@ -1274,7 +1279,7 @@ export async function apply(ctx: Context): Promise<void> {
             if (log.events.length > MAX_PERFORMANCE_LOG_EVENTS) log.events.splice(0, log.events.length - MAX_PERFORMANCE_LOG_EVENTS)
           },
         })
-        const safeResult = { ...result, stdout: redactText(result.stdout), stderr: redactText(result.stderr) }
+        const safeResult = { ...result, stdout: redactText(String(result.stdout)), stderr: redactText(String(result.stderr)) }
         let metrics: PerformanceMetrics | undefined
         const reportWarnings = [...generated.warnings]
         try {
