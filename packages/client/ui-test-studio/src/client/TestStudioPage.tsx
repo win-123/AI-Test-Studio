@@ -423,7 +423,7 @@ function UiAutomationWorkspace(): ReactNode {
   const [captureTrace, setCaptureTrace] = useState(false)
   const [recordingId, setRecordingId] = useState('')
   const [recording, setRecording] = useState(false)
-  const [assetSource, setAssetSource] = useState<'manual' | 'recording' | 'ai_generated'>('manual')
+  const [assetSource, setAssetSource] = useState<'manual' | 'recording' | 'ai_generated' | 'imported'>('manual')
   const [generating, setGenerating] = useState(false)
   const [browserStatus, setBrowserStatus] = useState<{ available: boolean; message: string }>({ available: false, message: '正在检查 Chromium…' })
   const [message, setMessage] = useState('选择项目和 UI 场景，创建可审核的 Playwright 测试资产。')
@@ -515,6 +515,7 @@ function UiAutomationWorkspace(): ReactNode {
 
   useEffect(() => {
     if (!selectedAsset) {
+      setAssetSource('manual')
       setAssetName('新建 UI 自动化流程')
       setStepsJson(JSON.stringify([
         { id: 'step-1', kind: 'navigate', title: '打开页面', url: 'https://example.test/' },
@@ -523,6 +524,7 @@ function UiAutomationWorkspace(): ReactNode {
       return
     }
     setAssetName(selectedAsset.name)
+    setAssetSource(selectedAsset.source === 'recording' || selectedAsset.source === 'ai_generated' || selectedAsset.source === 'imported' ? selectedAsset.source : 'manual')
     setStepsJson(JSON.stringify(selectedAsset.steps, null, 2))
   }, [selectedAssetRevisionId, scenarioId, selectedAsset])
 
