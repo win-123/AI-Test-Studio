@@ -43,6 +43,8 @@ const activeUiStepGenerationScenarioIds = new Set<string>()
 const activeUiRecordingProjects = new Map<string, string>()
 const activePerformanceRuns = new Map<string, AbortController>()
 const completedPerformanceRuns = new Map<string, Awaited<ReturnType<typeof runPerformanceProcess>>>()
+const performanceRunLogs = new Map<string, { nextId: number; events: Array<{ id: number; stream: 'stdout' | 'stderr' | 'system'; text: string; at: string }> }>()
+const MAX_PERFORMANCE_LOG_EVENTS = 500
 const MAX_CONCURRENT_PERFORMANCE_RUNS = 2
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
@@ -1221,6 +1223,7 @@ export async function apply(ctx: Context): Promise<void> {
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
       activePerformanceRuns.set(value.runId, controller)
+      performanceRunLogs.set(value.runId, { nextId: 1, events: [] })
       try {
         const runtimeEnvironment = Object.fromEntries(
           ['PATH', 'JAVA_HOME', 'JRE_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'SystemRoot']
@@ -1235,6 +1238,12 @@ export async function apply(ctx: Context): Promise<void> {
           signal: controller.signal,
           timeoutMs: Math.min(600_000, Math.max(1_000, Number(value.timeoutMs) || 600_000)),
           environment: runtimeEnvironment,
+          onOutput: event => {
+            const log = performanceRunLogs.get(value.runId)
+            if (!log) return
+            log.events.push({ id: log.nextId++, stream: event.stream, text: redactText(event.text).slice(0, 16_384), at: event.at })
+            if (log.events.length > MAX_PERFORMANCE_LOG_EVENTS) log.events.splice(0, log.events.length - MAX_PERFORMANCE_LOG_EVENTS)
+          },
         })
         const safeResult = { ...result, stdout: redactText(result.stdout), stderr: redactText(result.stderr) }
         let metrics: PerformanceMetrics | undefined
@@ -1271,6 +1280,11 @@ export async function apply(ctx: Context): Promise<void> {
           savedAt: new Date().toISOString(),
         }
         await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+        const runLog = performanceRunLogs.get(value.runId)
+        if (runLog) {
+          runLog.events.push({ id: runLog.nextId++, stream: 'system', text: `Process ${safeResult.status}: ${safeResult.message}`, at: safeResult.finishedAt })
+          if (runLog.events.length > MAX_PERFORMANCE_LOG_EVENTS) runLog.events.splice(0, runLog.events.length - MAX_PERFORMANCE_LOG_EVENTS)
+        }
         completedPerformanceRuns.set(value.runId, safeResult)
         while (completedPerformanceRuns.size > 50) completedPerformanceRuns.delete(completedPerformanceRuns.keys().next().value!)
         return Response.json({ run: safeResult, metrics: metrics ?? null, qualityGate, outcome, warnings: reportWarnings, report }, { headers: { 'cache-control': 'no-store' } })
@@ -1283,6 +1297,20 @@ export async function apply(ctx: Context): Promise<void> {
       return jsonError(message, /not permitted|origin policy/i.test(message) ? 403 : 422)
     }
   }), 'ai-test-studio: bounded local performance execution')
+
+  ctx.effect(() => register('/api/test-studio/performance/runs/logs', ['GET'], async request => {
+    const url = new URL(request.url)
+    const runId = url.searchParams.get('runId')
+    const after = Number(url.searchParams.get('after') ?? 0)
+    if (!runId || !/^[a-zA-Z0-9-]{8,80}$/.test(runId) || !Number.isSafeInteger(after) || after < 0) {
+      return jsonError('A valid run id and non-negative log cursor are required.')
+    }
+    const log = performanceRunLogs.get(runId)
+    if (!log) return jsonError('Performance run log was not found.', 404)
+    const events = log.events.filter(event => event.id > after)
+    const nextCursor = events.length ? events[events.length - 1]!.id : after
+    return Response.json({ events, nextCursor, active: activePerformanceRuns.has(runId), truncated: log.events.length > 0 && after < log.events[0]!.id - 1 }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: bounded live performance logs')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/cancel', ['POST'], async request => {
     try {
