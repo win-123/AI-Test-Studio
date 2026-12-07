@@ -20,7 +20,7 @@ import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from '
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
 import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
-import { executeUiAutomationAsset, getUiAutomationBrowserStatus, isAllowedUiAutomationUrl, UI_AUTOMATION_EXECUTOR_ID, UI_AUTOMATION_EXECUTOR_VERSION } from './ui-automation-executor.js'
+import { executeUiAutomationAsset, getUiAutomationBrowserStatus, isAllowedUiAutomationUrl, startUiAutomationRecording, stopUiAutomationRecording, UI_AUTOMATION_EXECUTOR_ID, UI_AUTOMATION_EXECUTOR_VERSION } from './ui-automation-executor.js'
 
 export const name = 'ai-test-studio'
 export const inject = ['connection', 'credentials', 'storageDomain', 'agents']
@@ -37,6 +37,7 @@ const activeCaseGenerationRequirementIds = new Set<string>()
 const MAX_CONCURRENT_CASE_GENERATIONS = 2
 let activeUiStepGenerations = 0
 const activeUiStepGenerationScenarioIds = new Set<string>()
+const activeUiRecordingProjects = new Map<string, string>()
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 type JsonRecord = Record<string, unknown>
@@ -795,6 +796,56 @@ export async function apply(ctx: Context): Promise<void> {
   }), 'ai-test-studio: UI automation asset review')
 
 
+
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/record/start', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.scenarioId !== 'string'
+        || typeof value.startUrl !== 'string' || value.startUrl.length > 2048
+        || value.captureTextValues !== undefined && typeof value.captureTextValues !== 'boolean') {
+        return jsonError('Project, UI scenario, start URL, and optional captureTextValues flag are required.')
+      }
+      const project = projects.get(value.projectId)
+      const scenario = scenarios.get(value.scenarioId)
+      if (!project || !scenario || scenario.projectId !== project.id || scenario.scenarioType !== 'ui') {
+        return jsonError('A UI scenario belonging to the selected project is required.', 404)
+      }
+      if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before recording an automation asset.', 409)
+      if (!project.workspacePath) return jsonError('Select and authorize a workspace for this project before recording.', 409)
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length || !isAllowedUiAutomationUrl(value.startUrl, policy.allowedOrigins, policy.allowHttp)) {
+        return jsonError('Recording URL must match an explicitly configured Desktop Host origin.', 403)
+      }
+      const result = await startUiAutomationRecording({
+        workspaceRoot: project.workspacePath,
+        allowedOrigins: policy.allowedOrigins,
+        allowHttp: policy.allowHttp,
+        startUrl: value.startUrl,
+        captureTextValues: value.captureTextValues === true,
+      })
+      activeUiRecordingProjects.set(result.recordingId, project.id)
+      return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to start UI recording.'
+      return jsonError(message, /already active/i.test(message) ? 409 : 422)
+    }
+  }), 'ai-test-studio: start local browser recording')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/record/stop', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.recordingId !== 'string') {
+        return jsonError('Project and recording identifiers are required.')
+      }
+      if (activeUiRecordingProjects.get(value.recordingId) !== value.projectId) return jsonError('Recording session was not found for this project.', 404)
+      activeUiRecordingProjects.delete(value.recordingId)
+      const result = await stopUiAutomationRecording(value.recordingId)
+      return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : 'Unable to stop UI recording.', 422)
+    }
+  }), 'ai-test-studio: stop local browser recording and return steps')
 
   ctx.effect(() => register('/api/test-studio/ui-automation/browser/status', ['GET'], async () => {
     return Response.json(await getUiAutomationBrowserStatus(), { headers: { 'cache-control': 'no-store' } })
