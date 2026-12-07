@@ -42,7 +42,8 @@
   "license": "MIT",
   "bundledDependencies": [
     "@ai-test-studio/api-replay",
-    "@ai-test-studio/domain"
+    "@ai-test-studio/domain",
+    "@ai-test-studio/performance-engine"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

@@ -105,7 +105,7 @@ export function detectPerformanceRuntimes(options: RuntimeDetectionOptions = {})
       engine,
       available: true,
       executablePath,
-      version: output.split(/\r?\n/)[0]?.slice(0, 200),
+      ...(output.split(/\r?\n/)[0] ? { version: output.split(/\r?\n/)[0]!.slice(0, 200) } : {}),
       verification: 'verified',
       message: output.split(/\r?\n/)[0]?.slice(0, 200) || 'Runtime detected.',
     };
