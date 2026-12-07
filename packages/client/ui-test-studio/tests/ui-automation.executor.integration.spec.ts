@@ -59,7 +59,7 @@ describe('local Playwright executor integration', () => {
       { id: 'screenshot', kind: 'screenshot', title: 'Capture result' },
     ]
     const result = await executeUiAutomationAsset(asset(steps), {
-      workspaceRoot, allowedOrigins: [origin], allowHttp: true, resolveSecret: async reference => reference === 's-fixture' ? 'fixture-only-secret' : Promise.reject(new Error('Unknown fixture secret.')), signal: new AbortController().signal,
+      workspaceRoot, allowedOrigins: [origin], allowHttp: true, captureTrace: true, resolveSecret: async reference => reference === 's-fixture' ? 'fixture-only-secret' : Promise.reject(new Error('Unknown fixture secret.')), signal: new AbortController().signal,
     })
     expect(result.status).toBe('passed')
     expect(result.passed).toBe(6)
