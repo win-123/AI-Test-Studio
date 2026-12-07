@@ -129,3 +129,7 @@
 
 .evidenceLinks { display:flex; align-items:center; gap:8px; flex-wrap:wrap; color:var(--studio-muted); font-size:10px; }
 .evidenceLinks a { color:var(--dsw-alias-brand-primary-new-colorprimary-new-color); text-decoration:underline; }
+
+.performanceApproval { display:flex; align-items:flex-start; gap:9px; margin:14px 0; color:var(--studio-muted); font-size:11px; line-height:1.7; }
+.performanceApproval input { flex:none; margin-top:3px; }
+.performanceOutput { max-height:260px; overflow:auto; padding:12px; border:1px solid var(--studio-line); border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-bg-base); color:var(--studio-ink); font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -15,6 +15,8 @@ const SAFE_ENVIRONMENT_KEYS = new Set([
 
 export interface PerformanceProcessOptions {
   engine: PerformanceEngine;
+  /** Caller-generated stable run id for cancellation and result lookup. */
+  id?: string;
   /** Explicitly selected executable path returned by runtime setup. */
   executablePath: string;
   workspaceRoot: string;
@@ -74,7 +76,7 @@ function makeArguments(engine: PerformanceEngine, scriptPath: string, artifactDi
  * Callers must enforce the Host-owned origin and load policy before invoking this adapter.
  */
 export async function runPerformanceProcess(options: PerformanceProcessOptions): Promise<PerformanceProcessResult> {
-  const id = 'perf-' + randomUUID();
+  const id = options.id ?? 'perf-' + randomUUID();
   const startedAt = new Date().toISOString();
   const started = Date.now();
   const finish = (status: PerformanceProcessResult['status'], exitCode: number | null, stdout: string, stderr: string,
@@ -99,7 +101,6 @@ export async function runPerformanceProcess(options: PerformanceProcessOptions):
     executable = await realpath(options.executablePath);
     script = await realpath(options.scriptPath);
     if (!within(root, script)) throw new Error('Performance script must be inside the selected workspace.');
-    if (!within(root, executable) && !isAbsolute(executable)) throw new Error('Invalid runtime executable path.');
     await access(executable, constants.X_OK);
     const scriptExtension = options.engine === 'k6' ? '.js' : '.jmx';
     if (!script.toLowerCase().endsWith(scriptExtension)) throw new Error(`Expected a ${scriptExtension} performance script.`);

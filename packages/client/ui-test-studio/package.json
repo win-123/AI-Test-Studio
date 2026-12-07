@@ -65,6 +65,7 @@
   "dependencies": {
     "@ai-test-studio/api-replay": "workspace:~",
     "@ai-test-studio/domain": "workspace:~",
+    "@ai-test-studio/performance-engine": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "zod": "4.6.6",

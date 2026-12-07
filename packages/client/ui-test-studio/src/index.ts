@@ -1,7 +1,7 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { basename, isAbsolute, relative, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -17,6 +17,8 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
+import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
+import type { PerformanceScenario } from '@ai-test-studio/performance-engine'
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
 import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
@@ -38,6 +40,9 @@ const MAX_CONCURRENT_CASE_GENERATIONS = 2
 let activeUiStepGenerations = 0
 const activeUiStepGenerationScenarioIds = new Set<string>()
 const activeUiRecordingProjects = new Map<string, string>()
+const activePerformanceRuns = new Map<string, AbortController>()
+const completedPerformanceRuns = new Map<string, Awaited<ReturnType<typeof runPerformanceProcess>>>()
+const MAX_CONCURRENT_PERFORMANCE_RUNS = 2
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 type JsonRecord = Record<string, unknown>
@@ -1145,4 +1150,118 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Workflow execution failed.', 422) }
   }), 'ai-test-studio: API workflow execution')
+
+  ctx.effect(() => register('/api/test-studio/performance/runtimes', ['GET'], async () => {
+    return Response.json({ runtimes: detectPerformanceRuntimes() }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: local performance runtime discovery')
+
+  ctx.effect(() => register('/api/test-studio/performance/runs', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.projectId)
+        || !['k6', 'jmeter'].includes(String(value.engine)) || typeof value.executablePath !== 'string'
+        || !isAbsolute(value.executablePath) || value.approved !== true || typeof value.runId !== 'string'
+        || !/^[a-zA-Z0-9-]{8,80}$/.test(value.runId) || !isRecord(value.scenario)) {
+        return jsonError('A project, engine, absolute runtime path, run id, scenario and explicit approval are required.')
+      }
+      if (activePerformanceRuns.has(value.runId) || completedPerformanceRuns.has(value.runId)) return jsonError('Performance run id already exists.', 409)
+      if (activePerformanceRuns.size >= MAX_CONCURRENT_PERFORMANCE_RUNS) return jsonError('Too many concurrent performance runs. Wait for an active run to finish.', 429)
+      const executableName = basename(value.executablePath).toLowerCase()
+      const executableMatchesEngine = value.engine === 'k6' ? /^k6(?:\.exe)?$/.test(executableName) : /^jmeter(?:\.exe)?$/.test(executableName)
+      if (!executableMatchesEngine) return jsonError('Choose the executable that matches the selected performance engine.', 422)
+      const project = projects.get(value.projectId)
+      if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before running performance tests.', 409)
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length) return jsonError('Performance execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
+      const scenario = value.scenario as unknown as PerformanceScenario
+      if (!scenario || !Array.isArray(scenario.requests) || scenario.requests.length < 1 || scenario.requests.length > 100) return jsonError('Performance scenario must contain 1–100 requests.')
+      const parseDuration = (input: string): number => {
+        const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(input)
+        if (!match) return Number.POSITIVE_INFINITY
+        const amount = Number(match[1])
+        return amount * (match[2] === 'ms' ? 0.001 : match[2] === 's' ? 1 : match[2] === 'm' ? 60 : 3600)
+      }
+      const stageDuration = (scenario.load?.stages ?? []).reduce((total, stage) => total + parseDuration(stage.duration), 0)
+      const stagesExceedPolicy = (scenario.load?.stages ?? []).some(stage => !Number.isInteger(stage.target) || stage.target < 0 || stage.target > 500)
+      if (!scenario.load || !Number.isInteger(scenario.load.virtualUsers) || scenario.load.virtualUsers < 1 || scenario.load.virtualUsers > 500
+        || parseDuration(scenario.load.duration) > 600 || parseDuration(scenario.load.duration) <= 0
+        || parseDuration(scenario.load.rampUp ?? '0s') > 600 || stageDuration > 600 || stagesExceedPolicy) {
+        return jsonError('Host safety policy limits performance tests to 1–500 virtual users and at most 10 minutes.', 422)
+      }
+      const allowedOrigins = new Set(policy.allowedOrigins.map(origin => { try { return new URL(origin).origin } catch { return '' } }).filter(Boolean))
+      for (const item of scenario.requests) {
+        if (!item || typeof item.url !== 'string') return jsonError('Invalid performance request URL.')
+        for (const [headerName, headerValue] of Object.entries(item.headers ?? {})) {
+          if (SENSITIVE_FIELD.test(headerName) && typeof headerValue === 'string' && headerValue.length > 0) {
+            return jsonError('Do not embed credentials in performance scripts. Secret injection must be configured through a protected runtime adapter.', 422)
+          }
+        }
+        let target: URL
+        try { target = new URL(item.url, scenario.baseUrl) } catch { return jsonError('Performance request URL is invalid.') }
+        if (target.username || target.password || !['http:', 'https:'].includes(target.protocol)
+          || target.protocol === 'http:' && !policy.allowHttp || !allowedOrigins.has(target.origin)) {
+          return jsonError(`Performance target is not permitted by the Desktop Host origin policy: ${target.origin}`, 403)
+        }
+      }
+      const generated = value.engine === 'k6' ? generateK6Script(scenario) : generateJMeterPlan(scenario)
+      const root = await realpath(project.workspacePath)
+      const artifactRoot = resolve(root, '.ai-test-studio', 'artifacts', 'performance', value.runId)
+      await mkdir(artifactRoot, { recursive: true })
+      const actualArtifactRoot = await realpath(artifactRoot)
+      const artifactRelative = relative(root, actualArtifactRoot)
+      if (!artifactRelative || artifactRelative.startsWith('..') || isAbsolute(artifactRelative)) return jsonError('Performance artifact path escaped the project workspace.', 403)
+      const scriptPath = resolve(actualArtifactRoot, generated.fileName)
+      await writeFile(scriptPath, generated.content, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+      const controller = new AbortController()
+      const abort = () => controller.abort(request.signal.reason)
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      activePerformanceRuns.set(value.runId, controller)
+      try {
+        const runtimeEnvironment = Object.fromEntries(
+          ['PATH', 'JAVA_HOME', 'JRE_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'SystemRoot']
+            .flatMap(key => typeof process.env[key] === 'string' ? [[key, process.env[key] as string]] : []),
+        )
+        const result = await runPerformanceProcess({
+          id: value.runId,
+          engine: value.engine as 'k6' | 'jmeter',
+          executablePath: value.executablePath,
+          workspaceRoot: root,
+          scriptPath,
+          signal: controller.signal,
+          timeoutMs: Math.min(600_000, Math.max(1_000, Number(value.timeoutMs) || 600_000)),
+          environment: runtimeEnvironment,
+        })
+        const safeResult = { ...result, stdout: redactText(result.stdout), stderr: redactText(result.stderr) }
+        completedPerformanceRuns.set(value.runId, safeResult)
+        while (completedPerformanceRuns.size > 50) completedPerformanceRuns.delete(completedPerformanceRuns.keys().next().value!)
+        return Response.json({ run: safeResult, warnings: generated.warnings }, { headers: { 'cache-control': 'no-store' } })
+      } finally {
+        activePerformanceRuns.delete(value.runId)
+        request.signal.removeEventListener('abort', abort)
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Performance execution failed.'
+      return jsonError(message, /not permitted|origin policy/i.test(message) ? 403 : 422)
+    }
+  }), 'ai-test-studio: bounded local performance execution')
+
+  ctx.effect(() => register('/api/test-studio/performance/runs/cancel', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.runId !== 'string') return jsonError('Performance run id is required.')
+      const controller = activePerformanceRuns.get(value.runId)
+      if (!controller) return jsonError('Active performance run was not found.', 404)
+      controller.abort(new Error('Cancelled by user.'))
+      return Response.json({ cancelled: true, runId: value.runId }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to cancel performance run.') }
+  }), 'ai-test-studio: performance run cancellation')
+
+  ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {
+    const runId = new URL(request.url).searchParams.get('runId')
+    if (!runId) return jsonError('Performance run id is required.')
+    const run = completedPerformanceRuns.get(runId)
+    return run ? Response.json({ run }, { headers: { 'cache-control': 'no-store' } }) : jsonError('Performance run was not found.', 404)
+  }), 'ai-test-studio: performance run result')
+
 }

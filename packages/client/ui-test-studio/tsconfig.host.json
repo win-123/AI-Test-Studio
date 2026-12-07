@@ -28,6 +28,9 @@
       "path": "../../../packages/test-studio/domain"
     },
     {
+      "path": "../../../packages/test-studio/performance-engine"
+    },
+    {
       "path": "../../../packages/client/connection"
     },
     {
