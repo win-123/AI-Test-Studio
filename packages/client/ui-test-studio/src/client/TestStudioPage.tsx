@@ -1417,7 +1417,7 @@ function PerformanceWorkspace(): ReactNode {
     }
     void poll()
     return () => { stopped = true; if (timer) clearTimeout(timer) }
-  }, [runId, busy])
+  }, [runId])
   const run = async () => {
     setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([]); setQualityGate(null); setOutcome(''); setLiveLogs([])
     const id = `perf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
