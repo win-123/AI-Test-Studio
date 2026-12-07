@@ -1218,6 +1218,10 @@ export async function apply(ctx: Context): Promise<void> {
       if (request.signal.aborted) abort()
       activePerformanceRuns.set(value.runId, controller)
       try {
+        const runtimeEnvironment = Object.fromEntries(
+          ['PATH', 'JAVA_HOME', 'JRE_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'SystemRoot']
+            .flatMap(key => typeof process.env[key] === 'string' ? [[key, process.env[key] as string]] : []),
+        )
         const result = await runPerformanceProcess({
           id: value.runId,
           engine: value.engine as 'k6' | 'jmeter',
@@ -1226,6 +1230,7 @@ export async function apply(ctx: Context): Promise<void> {
           scriptPath,
           signal: controller.signal,
           timeoutMs: Math.min(600_000, Math.max(1_000, Number(value.timeoutMs) || 600_000)),
+          environment: runtimeEnvironment,
         })
         const safeResult = { ...result, stdout: redactText(result.stdout), stderr: redactText(result.stderr) }
         completedPerformanceRuns.set(value.runId, safeResult)
