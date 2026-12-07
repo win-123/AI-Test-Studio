@@ -1,6 +1,6 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -18,7 +18,8 @@ import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
-import type { PerformanceScenario } from '@ai-test-studio/performance-engine'
+import { analyzePerformanceOutput } from '@ai-test-studio/performance-engine'
+import type { PerformanceMetrics, PerformanceScenario } from '@ai-test-studio/performance-engine'
 import { buildRequirementAnalysisPrompt, parseRequirementAnalysisOutput, requirementAnalysisRecordSchema, validateAnalysisEvidence } from './requirement-analysis.js'
 import { buildTestCaseGenerationPrompt, parseGeneratedTestCases, validateGeneratedTestCases } from './case-generation.js'
 import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
@@ -1233,9 +1234,33 @@ export async function apply(ctx: Context): Promise<void> {
           environment: runtimeEnvironment,
         })
         const safeResult = { ...result, stdout: redactText(result.stdout), stderr: redactText(result.stderr) }
+        let metrics: PerformanceMetrics | undefined
+        const reportWarnings = [...generated.warnings]
+        try {
+          const artifactPath = value.engine === 'k6' ? result.artifacts.summaryPath : result.artifacts.resultsPath
+          if (artifactPath) {
+            const artifactText = await readFile(artifactPath, 'utf8')
+            metrics = analyzePerformanceOutput(value.engine as 'k6' | 'jmeter', artifactText).metrics
+          } else reportWarnings.push('The engine did not produce its expected summary artifact; raw process results were saved.')
+        } catch (error) {
+          reportWarnings.push(error instanceof Error ? error.message : 'Unable to parse performance result artifact.')
+        }
+        const report = {
+          schemaVersion: 1,
+          projectId: project.id,
+          projectName: project.name,
+          scenarioId: scenario.id,
+          scenarioName: scenario.name,
+          engine: value.engine,
+          run: safeResult,
+          metrics: metrics ?? null,
+          warnings: reportWarnings,
+          savedAt: new Date().toISOString(),
+        }
+        await writeFile(resolve(actualArtifactRoot, 'report.json'), JSON.stringify(report, null, 2), { encoding: 'utf8', mode: 0o600 })
         completedPerformanceRuns.set(value.runId, safeResult)
         while (completedPerformanceRuns.size > 50) completedPerformanceRuns.delete(completedPerformanceRuns.keys().next().value!)
-        return Response.json({ run: safeResult, warnings: generated.warnings }, { headers: { 'cache-control': 'no-store' } })
+        return Response.json({ run: safeResult, metrics: metrics ?? null, warnings: reportWarnings, report }, { headers: { 'cache-control': 'no-store' } })
       } finally {
         activePerformanceRuns.delete(value.runId)
         request.signal.removeEventListener('abort', abort)
@@ -1256,6 +1281,36 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ cancelled: true, runId: value.runId }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to cancel performance run.') }
   }), 'ai-test-studio: performance run cancellation')
+
+  ctx.effect(() => register('/api/test-studio/performance/runs/history', ['GET'], async request => {
+    const url = new URL(request.url)
+    const projectId = url.searchParams.get('projectId')
+    if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
+    const project = projects.get(projectId)
+    if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before reading performance history.', 409)
+    try {
+      const root = await realpath(project.workspacePath)
+      const directory = resolve(root, '.ai-test-studio', 'artifacts', 'performance')
+      const actualDirectory = await realpath(directory)
+      const relativeDirectory = relative(root, actualDirectory)
+      if (!relativeDirectory || relativeDirectory.startsWith('..') || isAbsolute(relativeDirectory)) return jsonError('Performance history path escaped the selected workspace.', 403)
+      const entries = await readdir(actualDirectory, { withFileTypes: true })
+      const reports: JsonRecord[] = []
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !/^[a-zA-Z0-9-]{8,80}$/.test(entry.name)) continue
+        try {
+          const reportPath = resolve(actualDirectory, entry.name, 'report.json')
+          const report = JSON.parse(await readFile(reportPath, 'utf8')) as unknown
+          if (isRecord(report) && report.projectId === projectId && report.schemaVersion === 1) reports.push(report)
+        } catch { /* Ignore incomplete or unreadable report directories. */ }
+      }
+      reports.sort((a, b) => String(isRecord(b.run) ? b.run.startedAt : '').localeCompare(String(isRecord(a.run) ? a.run.startedAt : '')))
+      return Response.json({ reports: reports.slice(0, 50) }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return Response.json({ reports: [] }, { headers: { 'cache-control': 'no-store' } })
+      return jsonError(error instanceof Error ? error.message : 'Unable to read performance history.', 422)
+    }
+  }), 'ai-test-studio: durable performance report history')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {
     const runId = new URL(request.url).searchParams.get('runId')
