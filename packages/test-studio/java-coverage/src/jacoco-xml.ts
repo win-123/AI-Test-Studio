@@ -22,7 +22,10 @@ const COUNTER_TYPES = new Set<JaCoCoCounterType>([
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
 
 function decodeXml(value: string): string {
-  return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_entity, token: string) => {
+  if (/&(?!(?:#x[\da-fA-F]+|#\d+|amp|lt|gt|quot|apos);)/.test(value)) {
+    throw new Error('Unknown or unterminated XML entity reference');
+  }
+  return value.replace(/&(#x[\da-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_entity, token: string) => {
     if (token === 'amp') return '&';
     if (token === 'lt') return '<';
     if (token === 'gt') return '>';
@@ -31,9 +34,12 @@ function decodeXml(value: string): string {
     const codePoint = token.startsWith('#x')
       ? Number.parseInt(token.slice(2), 16)
       : Number.parseInt(token.slice(1), 10);
-    if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff
-      || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
-      throw new Error(`Invalid XML character reference: &${token};`);
+    const validXmlCharacter = codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
+      || (codePoint >= 0x20 && codePoint <= 0xd7ff)
+      || (codePoint >= 0xe000 && codePoint <= 0xfffd)
+      || (codePoint >= 0x10000 && codePoint <= 0x10ffff);
+    if (!Number.isInteger(codePoint) || !validXmlCharacter) {
+      throw new Error(\`Invalid XML character reference: &\${token};\`);
     }
     return String.fromCodePoint(codePoint);
   });
@@ -41,16 +47,18 @@ function decodeXml(value: string): string {
 
 function parseAttributes(source: string): Record<string, string> {
   const attributes: Record<string, string> = {};
-  const pattern = /([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
-  let consumed = '';
+  const pattern = /([^\s=<>/]+)\s*=\s*("[^"]*"|'[^']*')/g;
+  let consumed = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(source)) !== null) {
-    const gap = source.slice(consumed.length, match.index);
-    if (gap.trim()) throw new Error('Malformed XML attribute list');
-    attributes[match[1]!] = decodeXml(match[3] ?? match[4] ?? '');
-    consumed = pattern.lastIndex.toString() ? source.slice(0, pattern.lastIndex) : '';
+    if (source.slice(consumed, match.index).trim()) throw new Error('Malformed XML attribute list');
+    const name = match[1]!;
+    if (Object.hasOwn(attributes, name)) throw new Error(\`Duplicate XML attribute: \${name}\`);
+    const quoted = match[2]!;
+    attributes[name] = decodeXml(quoted.slice(1, -1));
+    consumed = pattern.lastIndex;
   }
-  if (source.slice(consumed.length).trim()) throw new Error('Malformed XML attribute list');
+  if (source.slice(consumed).trim()) throw new Error('Malformed XML attribute list');
   return attributes;
 }
 
