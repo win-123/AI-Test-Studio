@@ -822,6 +822,7 @@ export async function apply(ctx: Context): Promise<void> {
       const result = await startUiAutomationRecording({
         allowedOrigins: policy.allowedOrigins,
         allowHttp: policy.allowHttp,
+        allowPrivateNetwork: process.env.AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK === 'true',
         startUrl: value.startUrl,
         captureTextValues: value.captureTextValues === true,
         onStopped: recordingId => activeUiRecordingProjects.delete(recordingId),
@@ -878,6 +879,7 @@ export async function apply(ctx: Context): Promise<void> {
           workspaceRoot: project.workspacePath,
           allowedOrigins: policy.allowedOrigins,
           allowHttp: policy.allowHttp,
+          allowPrivateNetwork: process.env.AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK === 'true',
           captureTrace: value.captureTrace === true,
           resolveSecret: async reference => {
             if (!/^[a-z0-9-]{1,80}$/.test(reference) || !secrets.get(reference)) throw new Error('UI automation secret reference is invalid or unavailable.')
