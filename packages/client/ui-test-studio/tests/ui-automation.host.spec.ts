@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildUiAutomationGenerationPrompt, parseGeneratedUiAutomationSteps, uiAutomationAssetSchema, uiAutomationRunSchema, uiAutomationStepSchema } from '../src/ui-automation.js'
-import { isAllowedUiAutomationUrl, matchesUiAutomationUrlPattern } from '../src/ui-automation-executor.js'
+import { buildRecordedUiAutomationSteps, isAllowedUiAutomationUrl, matchesUiAutomationUrlPattern } from '../src/ui-automation-executor.js'
 
 const validStep = {
   id: 'step-1',
@@ -8,6 +8,21 @@ const validStep = {
   title: 'Open account menu',
   locator: { strategy: 'role', role: 'button', value: 'Account' },
 }
+
+describe('UI browser recording conversion', () => {
+  it('converts semantic actions and excludes sensitive field actions', () => {
+    const steps = buildRecordedUiAutomationSteps([
+      { kind: 'navigate', url: 'https://example.test/login' },
+      { kind: 'fill', locator: { strategy: 'label', value: 'Email' }, value: '' },
+      { kind: 'fill', locator: { strategy: 'label', value: 'Password' }, sensitive: true },
+      { kind: 'click', locator: { strategy: 'role', role: 'button', value: 'Sign in', exact: true } },
+    ])
+    expect(steps.map(step => step.kind)).toEqual(['navigate', 'fill', 'click', 'screenshot'])
+    expect(steps[1]).toMatchObject({ kind: 'fill', value: '' })
+    expect(JSON.stringify(steps)).not.toContain('Password')
+    expect(uiAutomationStepSchema.array().safeParse(steps).success).toBe(true)
+  })
+})
 
 describe('UI automation asset schema', () => {
   it('accepts bounded structured browser steps', () => {
