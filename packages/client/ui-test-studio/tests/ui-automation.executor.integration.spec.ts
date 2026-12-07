@@ -64,10 +64,15 @@ describe('local Playwright executor integration', () => {
     expect(result.status).toBe('passed')
     expect(result.passed).toBe(6)
     expect(result.failed).toBe(0)
-    expect(result.evidence).toHaveLength(1)
-    expect(result.evidence[0]?.path).toContain('.ai-test-studio/artifacts/ui/')
-    const screenshot = await readFile(join(workspaceRoot, result.evidence[0]!.path))
+    expect(result.evidence.filter(item => item.kind === 'screenshot')).toHaveLength(1)
+    expect(result.evidence.some(item => item.kind === 'trace')).toBe(true)
+    const screenshotEvidence = result.evidence.find(item => item.kind === 'screenshot')!
+    expect(screenshotEvidence.path).toContain('.ai-test-studio/artifacts/ui/')
+    const screenshot = await readFile(join(workspaceRoot, screenshotEvidence.path))
     expect(screenshot.byteLength).toBeGreaterThan(0)
+    const traceEvidence = result.evidence.find(item => item.kind === 'trace')!
+    const trace = await readFile(join(workspaceRoot, traceEvidence.path))
+    expect(trace.subarray(0, 2).toString()).toBe('PK')
   })
 
   it.skipIf(!enabled)('blocks a redirect to an origin outside the allowlist', async () => {
