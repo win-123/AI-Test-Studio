@@ -1,7 +1,7 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { basename, isAbsolute, relative, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -42,6 +42,7 @@ const activeUiStepGenerationScenarioIds = new Set<string>()
 const activeUiRecordingProjects = new Map<string, string>()
 const activePerformanceRuns = new Map<string, AbortController>()
 const completedPerformanceRuns = new Map<string, Awaited<ReturnType<typeof runPerformanceProcess>>>()
+const MAX_CONCURRENT_PERFORMANCE_RUNS = 2
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 type JsonRecord = Record<string, unknown>
@@ -1164,6 +1165,10 @@ export async function apply(ctx: Context): Promise<void> {
         return jsonError('A project, engine, absolute runtime path, run id, scenario and explicit approval are required.')
       }
       if (activePerformanceRuns.has(value.runId) || completedPerformanceRuns.has(value.runId)) return jsonError('Performance run id already exists.', 409)
+      if (activePerformanceRuns.size >= MAX_CONCURRENT_PERFORMANCE_RUNS) return jsonError('Too many concurrent performance runs. Wait for an active run to finish.', 429)
+      const executableName = basename(value.executablePath).toLowerCase()
+      const executableMatchesEngine = value.engine === 'k6' ? /^k6(?:\.exe)?$/.test(executableName) : /^jmeter(?:\.exe)?$/.test(executableName)
+      if (!executableMatchesEngine) return jsonError('Choose the executable that matches the selected performance engine.', 422)
       const project = projects.get(value.projectId)
       if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before running performance tests.', 409)
       const policy = hostPolicy()
@@ -1176,8 +1181,11 @@ export async function apply(ctx: Context): Promise<void> {
         const amount = Number(match[1])
         return amount * (match[2] === 'ms' ? 0.001 : match[2] === 's' ? 1 : match[2] === 'm' ? 60 : 3600)
       }
+      const stageDuration = (scenario.load?.stages ?? []).reduce((total, stage) => total + parseDuration(stage.duration), 0)
+      const stagesExceedPolicy = (scenario.load?.stages ?? []).some(stage => !Number.isInteger(stage.target) || stage.target < 0 || stage.target > 500)
       if (!scenario.load || !Number.isInteger(scenario.load.virtualUsers) || scenario.load.virtualUsers < 1 || scenario.load.virtualUsers > 500
-        || parseDuration(scenario.load.duration) > 600 || parseDuration(scenario.load.duration) <= 0) {
+        || parseDuration(scenario.load.duration) > 600 || parseDuration(scenario.load.duration) <= 0
+        || parseDuration(scenario.load.rampUp ?? '0s') > 600 || stageDuration > 600 || stagesExceedPolicy) {
         return jsonError('Host safety policy limits performance tests to 1–500 virtual users and at most 10 minutes.', 422)
       }
       const allowedOrigins = new Set(policy.allowedOrigins.map(origin => { try { return new URL(origin).origin } catch { return '' } }).filter(Boolean))
