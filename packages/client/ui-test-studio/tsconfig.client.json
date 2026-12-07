@@ -26,6 +26,9 @@
     },
     {
       "path": "../../../packages/test-studio/api-import"
+    },
+    {
+      "path": "../../../packages/test-studio/java-coverage"
     }
   ],
   "include": [

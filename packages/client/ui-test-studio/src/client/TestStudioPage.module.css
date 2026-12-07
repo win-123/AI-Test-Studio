@@ -147,3 +147,13 @@
 .performanceCompareTable th:first-child,.performanceCompareTable td:first-child { text-align:left; }
 .performanceCompareTable th { color:var(--studio-muted); font-weight:600; }
 @media (max-width:650px) { .performanceMetricGrid { grid-template-columns:repeat(2,minmax(0,1fr)); } .performanceCompareTable { font-size:9px; } }
+
+.whiteboxNotice { margin:10px 0 0; padding:10px 12px; border-left:3px solid var(--dsw-alias-state-warn-primary); background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 7%,transparent); color:var(--studio-muted); font-size:10px; line-height:1.7; }
+.whiteboxGrid { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(280px,.9fr); gap:12px; margin-top:14px; align-items:start; }
+.whiteboxGrid > .panelCard { min-width:0; }
+.whiteboxGrid .performanceMetricGrid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.whiteboxGrid .performanceOutput { max-height:280px; }
+.whiteboxGrid .historyItem { cursor:default; }
+.editorField > label.secondaryButton { display:inline-flex; width:max-content; max-width:100%; cursor:pointer; }
+.editorField > label.secondaryButton input { display:none; }
+@media (max-width:850px) { .whiteboxGrid { grid-template-columns:1fr; } }
