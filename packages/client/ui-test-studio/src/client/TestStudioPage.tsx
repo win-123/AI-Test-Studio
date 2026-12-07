@@ -200,7 +200,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   )
 }
 
-type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; message?: string }
+type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'api' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; total?: number; message?: string; scenarioId?: string; scenarioVersion?: number }
 
 function ReportsWorkspace(): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
@@ -254,7 +254,7 @@ function ReportsWorkspace(): ReactNode {
       {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化或性能测试报告。</p> : <div className={css.performanceHistoryList}>
         {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
           <span className={css.capabilityDot} />
-          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}</small></span>
+          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}</small></span>
         </article>)}
       </div>}
       {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}
