@@ -923,8 +923,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!runId || !evidencePath) return jsonError('runId and evidence path are required.')
       const run = uiAutomationRuns.get(runId)
       if (!run) return jsonError('UI automation run was not found.', 404)
-      const evidence = run.evidence.find(item => item.path === evidencePath && item.kind === 'screenshot')
-      if (!evidence || !evidence.path.endsWith('.png')) return jsonError('Screenshot evidence was not found.', 404)
+      const evidence = run.evidence.find(item => item.path === evidencePath && (item.kind === 'screenshot' || item.kind === 'trace'))
+      if (!evidence || evidence.kind === 'screenshot' && !evidence.path.endsWith('.png')
+        || evidence.kind === 'trace' && !evidence.path.endsWith('.zip')) return jsonError('Run evidence was not found.', 404)
       if (evidence.path.startsWith('/') || evidence.path.includes(String.fromCharCode(92)) || evidence.path.includes('%')
         || evidence.path.includes(':') || evidence.path.split('/').some(part => part === '..' || part === '.')) {
         return jsonError('Invalid evidence path.')
@@ -936,13 +937,14 @@ export async function apply(ctx: Context): Promise<void> {
       const relativePath = relative(root, filePath)
       if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) return jsonError('Evidence path escaped the project workspace.', 403)
       const info = await stat(filePath)
-      if (!info.isFile() || info.size > 5 * 1024 * 1024) return jsonError('Screenshot is unavailable or exceeds the 5 MiB preview limit.', 413)
+      const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
+      if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
       const bytes = await readFile(filePath)
       return new Response(new Uint8Array(bytes), {
         headers: {
-          'content-type': 'image/png',
+          'content-type': evidence.kind === 'trace' ? 'application/zip' : 'image/png',
           'content-length': String(bytes.byteLength),
-          'content-disposition': 'inline',
+          'content-disposition': evidence.kind === 'trace' ? 'attachment; filename="playwright-trace.zip"' : 'inline',
           'cache-control': 'no-store',
           'x-content-type-options': 'nosniff',
         },
