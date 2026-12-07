@@ -143,6 +143,12 @@ function toTestScenario(scenario: StoredScenario): TestScenario {
       ...(expected === undefined ? {} : { expected }),
       ...(message === undefined ? {} : { message }),
     })),
+    sourceRefs: scenario.sourceRefs.map(({ sourceId, locator, excerpt, ...sourceRef }) => ({
+      ...sourceRef,
+      ...(sourceId === undefined ? {} : { sourceId }),
+      ...(locator === undefined ? {} : { locator }),
+      ...(excerpt === undefined ? {} : { excerpt }),
+    })),
   }
 }
 
