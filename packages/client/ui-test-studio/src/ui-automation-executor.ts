@@ -332,6 +332,27 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
   }
 }
 
+
+export function buildRecordedUiAutomationSteps(actions: Array<RecordedUiAction | { kind: 'navigate'; url: string }>): UiAutomationStep[] {
+  const steps: UiAutomationStep[] = []
+  let index = 0
+  for (const action of actions) {
+    if ('sensitive' in action && action.sensitive) continue
+    index += 1
+    if (action.kind === 'navigate') {
+      steps.push({ id: 'record-' + index, kind: 'navigate', title: '打开页面', url: action.url })
+    } else if (action.kind === 'click') {
+      steps.push({ id: 'record-' + index, kind: 'click', title: '点击元素', locator: action.locator })
+    } else if (action.kind === 'check' || action.kind === 'uncheck') {
+      steps.push({ id: 'record-' + index, kind: action.kind, title: action.kind === 'check' ? '勾选选项' : '取消勾选', locator: action.locator })
+    } else {
+      steps.push({ id: 'record-' + index, kind: action.kind, title: action.kind === 'fill' ? '填写字段' : '选择选项', locator: action.locator, value: action.value ?? '' })
+    }
+  }
+  steps.push({ id: 'record-' + (index + 1), kind: 'screenshot', title: '录制结束截图' })
+  return steps
+}
+
 export async function stopUiAutomationRecording(recordingId: string): Promise<{ steps: UiAutomationStep[]; warnings: string[]; durationMs: number }> {
   const session = activeRecordings.get(recordingId)
   if (!session) throw new Error('UI recording session was not found or has already stopped.')
@@ -339,22 +360,7 @@ export async function stopUiAutomationRecording(recordingId: string): Promise<{ 
   const timer = (session as ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }).timer
   if (timer) clearTimeout(timer)
   try {
-    const steps: UiAutomationStep[] = []
-    let index = 0
-    for (const action of session.actions) {
-      if ('sensitive' in action && action.sensitive) continue
-      index += 1
-      if (action.kind === 'navigate') {
-        steps.push({ id: 'record-' + index, kind: 'navigate', title: '打开页面', url: action.url })
-      } else if (action.kind === 'click') {
-        steps.push({ id: 'record-' + index, kind: 'click', title: '点击元素', locator: action.locator })
-      } else if (action.kind === 'check' || action.kind === 'uncheck') {
-        steps.push({ id: 'record-' + index, kind: action.kind, title: action.kind === 'check' ? '勾选选项' : '取消勾选', locator: action.locator })
-      } else {
-        steps.push({ id: 'record-' + index, kind: action.kind, title: action.kind === 'fill' ? '填写字段' : '选择选项', locator: action.locator, value: action.value ?? '' })
-      }
-    }
-    steps.push({ id: 'record-' + (index + 1), kind: 'screenshot', title: '录制结束截图' })
+    const steps = buildRecordedUiAutomationSteps(session.actions)
     return { steps, warnings: [...new Set(session.warnings)], durationMs: Date.now() - session.startedAt }
   } finally {
     await session.browser.close().catch(() => undefined)
