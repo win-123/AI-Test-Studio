@@ -1,0 +1,205 @@
+import type { JavaSourceFile } from './types.js';
+
+export type JavaSyntaxKind =
+  | 'compilationUnit' | 'packageDeclaration' | 'importDeclaration'
+  | 'classDeclaration' | 'interfaceDeclaration' | 'enumDeclaration'
+  | 'recordDeclaration' | 'annotationDeclaration' | 'methodDeclaration'
+  | 'constructorDeclaration' | 'fieldDeclaration' | 'annotation' | 'other';
+
+export interface JavaSourceRange {
+  /** UTF-16 offsets, matching JavaScript string indexing. */
+  startOffset: number;
+  endOffset: number;
+  startLine: number;
+  endLine: number;
+}
+
+export interface JavaSyntaxNode {
+  kind: JavaSyntaxKind;
+  name?: string | null;
+  type?: string;
+  parameterTypes?: string[];
+  modifiers?: string[];
+  annotations?: string[];
+  isStatic?: boolean;
+  isAbstract?: boolean;
+  isDefault?: boolean;
+  isVarargs?: boolean;
+  range: JavaSourceRange;
+  children?: JavaSyntaxNode[];
+}
+
+export interface JavaParserBackend {
+  readonly id: string;
+  readonly grammarVersion: string;
+  parse(source: string, sourcePath: string): JavaSyntaxNode;
+}
+
+export interface JavaImport {
+  name: string;
+  isStatic: boolean;
+  isWildcard: boolean;
+  range: JavaSourceRange;
+}
+
+export interface JavaDeclaration {
+  id: string;
+  kind: Exclude<JavaSyntaxKind, 'compilationUnit' | 'packageDeclaration' | 'importDeclaration' | 'annotation' | 'other'>;
+  name: string;
+  ownerId: string | null;
+  qualifiedName: string;
+  signature: string | null;
+  type: string | null;
+  modifiers: string[];
+  annotations: string[];
+  isStatic: boolean;
+  isAbstract: boolean;
+  isDefault: boolean;
+  isVarargs: boolean;
+  range: JavaSourceRange;
+}
+
+export type JavaParseDiagnosticCode = 'PARSE_FAILED' | 'INVALID_SYNTAX_TREE' | 'NODE_LIMIT' | 'DEPTH_LIMIT';
+
+export interface JavaParseDiagnostic {
+  code: JavaParseDiagnosticCode;
+  path: string;
+  message: string;
+  range?: JavaSourceRange;
+}
+
+export interface JavaParsedSource {
+  path: string;
+  parser: { id: string; grammarVersion: string };
+  packageName: string | null;
+  imports: JavaImport[];
+  declarations: JavaDeclaration[];
+  diagnostics: JavaParseDiagnostic[];
+}
+
+export interface JavaParseOptions {
+  maxNodes?: number;
+  maxDepth?: number;
+}
+
+const DEFAULT_MAX_NODES = 250_000;
+const DEFAULT_MAX_DEPTH = 256;
+const TYPE_KINDS = new Set<JavaSyntaxKind>([
+  'classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration',
+]);
+const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
+  ...TYPE_KINDS, 'methodDeclaration', 'constructorDeclaration', 'fieldDeclaration',
+]);
+
+function validRange(range: JavaSourceRange | undefined, sourceLength: number): boolean {
+  return Boolean(range && typeof range === 'object')
+    && Number.isSafeInteger(range.startOffset)
+    && Number.isSafeInteger(range.endOffset)
+    && range.startOffset >= 0
+    && range.endOffset >= range.startOffset
+    && range.endOffset <= sourceLength
+    && Number.isSafeInteger(range.startLine)
+    && Number.isSafeInteger(range.endLine)
+    && range.startLine > 0
+    && range.endLine >= range.startLine;
+}
+
+function declarationId(path: string, kind: JavaSyntaxKind, name: string, start: number, signature: string | null): string {
+  return `${path}#${kind}:${name}:${signature ?? ''}:${start}`;
+}
+
+/** Normalize a real parser backend's syntax tree; this module never heuristically parses source text. */
+export function parseJavaSource(
+  source: JavaSourceFile,
+  backend: JavaParserBackend,
+  options: JavaParseOptions = {},
+): JavaParsedSource {
+  const maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES;
+  const maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
+  for (const [name, value] of Object.entries({ maxNodes, maxDepth })) {
+    if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`${name} must be a positive safe integer`);
+  }
+
+  const result: JavaParsedSource = {
+    path: source.path, parser: { id: backend.id, grammarVersion: backend.grammarVersion },
+    packageName: null, imports: [], declarations: [], diagnostics: [],
+  };
+  let root: JavaSyntaxNode;
+  try {
+    root = backend.parse(source.content, source.path);
+  } catch (error) {
+    result.diagnostics.push({
+      code: 'PARSE_FAILED', path: source.path,
+      message: error instanceof Error ? error.message : 'Java parser failed without an error message',
+    });
+    return result;
+  }
+  if (!root || root.kind !== 'compilationUnit' || !validRange(root.range, source.content.length)) {
+    result.diagnostics.push({
+      code: 'INVALID_SYNTAX_TREE', path: source.path,
+      message: 'Parser backend must return a compilationUnit with a valid source range',
+    });
+    return result;
+  }
+
+  let visited = 0;
+  let stopped = false;
+  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string): void => {
+    if (stopped) return;
+    visited += 1;
+    if (visited > maxNodes) {
+      result.diagnostics.push({ code: 'NODE_LIMIT', path: source.path, message: `Syntax tree exceeds the ${maxNodes} node limit` });
+      stopped = true;
+      return;
+    }
+    if (depth > maxDepth) {
+      result.diagnostics.push({ code: 'DEPTH_LIMIT', path: source.path, message: `Syntax tree exceeds the ${maxDepth} level depth limit` });
+      stopped = true;
+      return;
+    }
+    if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)
+      || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
+        'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
+        'fieldDeclaration', 'annotation', 'other'].includes(node.kind)
+      || (node.children !== undefined && !Array.isArray(node.children))) {
+      result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: 'Parser backend returned a node with an invalid source range' });
+      stopped = true;
+      return;
+    }
+
+    if (node.kind === 'packageDeclaration' && node.name) {
+      if (result.packageName === null) result.packageName = node.name;
+      else result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: 'Multiple package declarations were returned' });
+    } else if (node.kind === 'importDeclaration' && node.name) {
+      result.imports.push({ name: node.name, isStatic: node.isStatic === true, isWildcard: node.name.endsWith('.*'), range: node.range });
+    }
+
+    let nextOwnerId = ownerId;
+    let nextOwnerName = ownerName;
+    if (DECLARATION_KINDS.has(node.kind)) {
+      if (!node.name) {
+        result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Declaration node ${node.kind} has no name`, range: node.range });
+        stopped = true;
+        return;
+      }
+      const signature = node.kind === 'methodDeclaration' || node.kind === 'constructorDeclaration'
+        ? `${node.name}(${(node.parameterTypes ?? []).join(',')})` : null;
+      const qualifiedName = ownerName ? `${ownerName}.${node.name}` : (result.packageName ? `${result.packageName}.${node.name}` : node.name);
+      const id = declarationId(source.path, node.kind, node.name, node.range.startOffset, signature);
+      result.declarations.push({
+        id, kind: node.kind as JavaDeclaration['kind'], name: node.name, ownerId,
+        qualifiedName, signature, type: node.type ?? null,
+        modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
+        isStatic: node.isStatic === true, isAbstract: node.isAbstract === true,
+        isDefault: node.isDefault === true, isVarargs: node.isVarargs === true, range: node.range,
+      });
+      if (TYPE_KINDS.has(node.kind)) {
+        nextOwnerId = id;
+        nextOwnerName = qualifiedName;
+      }
+    }
+    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName);
+  };
+  visit(root, 0, null, '');
+  return result;
+}

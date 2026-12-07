@@ -1,0 +1,40 @@
+# @ai-test-studio/java-analysis
+
+Workspace-confined Java source ingestion and parser-neutral static analysis contracts.
+
+## Current capabilities
+
+- Load only explicitly selected workspace-relative `.java` files.
+- Reject path traversal, symlink escapes, invalid UTF-8 and oversized inputs.
+- Normalize parser output into stable package/import/declaration records.
+- Preserve overloaded methods as distinct declarations and retain source ranges.
+- Bound syntax-tree node count and nesting depth.
+- Keep static declarations separate from JaCoCo runtime coverage.
+
+## Parser backend boundary
+
+The package exposes `JavaParserBackend` and `parseJavaSource`. A backend must perform real Java grammar parsing and return the documented parser-neutral `JavaSyntaxNode` tree. The adapter deliberately does not use regular expressions or attempt to parse Java source heuristically.
+
+No concrete Java grammar package is bundled yet. The next integration step is to select and pin a maintained parser backend, then map its CST/AST nodes into this contract with compatibility fixtures. This separation keeps parser-specific node names out of the analysis model and lets the desktop Host choose a compatible implementation without loading native binaries or executing project build scripts.
+
+## Usage
+
+```ts
+import { loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis';
+import type { JavaParserBackend } from '@ai-test-studio/java-analysis';
+
+const workspace = await loadJavaSourceWorkspace('/selected/project', [
+  'src/main/java/com/acme/PaymentController.java',
+]);
+
+// Supply a pinned Java grammar backend from the Host integration.
+declare const javaParser: JavaParserBackend;
+const parsed = workspace.sources.map(source => parseJavaSource(source, javaParser));
+```
+
+## Commands
+
+```sh
+pnpm --filter @ai-test-studio/java-analysis typecheck
+pnpm --filter @ai-test-studio/java-analysis test
+```
