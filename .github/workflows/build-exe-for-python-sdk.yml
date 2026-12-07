@@ -439,7 +439,7 @@ jobs:
         if: >-
           inputs.ci
           && runner.os != 'Windows'
-          && steps.real-api-key-windows.outputs.available == 'true'
+          && steps.real-api-key-posix.outputs.available == 'true'
           && (github.event_name != 'pull_request'
               || !(github.event.pull_request.head.repo.fork
                    || github.event.pull_request.user.login == 'dependabot[bot]'))
