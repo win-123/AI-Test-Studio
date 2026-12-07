@@ -87,7 +87,7 @@ function combinePaths(classPaths: string[], methodPaths: string[]): string[] {
 }
 
 function mappingPaths(annotation: JavaBytecodeAnnotation): string[] {
-  return [...stringValues(annotation.values.value), ...stringValues(annotation.values.path)];
+  return [...new Set([...stringValues(annotation.values.value), ...stringValues(annotation.values.path)])];
 }
 
 function classPaths(analysis: JavaBytecodeAnalysis): string[] {
