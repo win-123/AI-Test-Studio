@@ -172,6 +172,195 @@ async function assertStep(page: Page, step: UiAutomationStep, timeoutMs: number)
   }
 }
 
+
+export interface UiAutomationRecordingOptions {
+  workspaceRoot: string
+  allowedOrigins: string[]
+  allowHttp?: boolean
+  startUrl: string
+  captureTextValues?: boolean
+}
+
+interface RecordedUiAction {
+  kind: 'click' | 'fill' | 'select' | 'check' | 'uncheck'
+  locator: { strategy: 'role' | 'label' | 'placeholder' | 'test_id' | 'css'; value: string; role?: string; exact?: boolean }
+  value?: string
+  sensitive?: boolean
+}
+
+interface ActiveUiRecording {
+  browser: Awaited<ReturnType<typeof chromium.launch>>
+  page: Page
+  startedAt: number
+  actions: Array<RecordedUiAction | { kind: 'navigate'; url: string }>
+  warnings: string[]
+  allowedOrigins: string[]
+  allowHttp: boolean
+}
+
+const activeRecordings = new Map<string, ActiveUiRecording>()
+const MAX_ACTIVE_RECORDINGS = 1
+const MAX_RECORDING_DURATION_MS = 15 * 60_000
+const MAX_RECORDED_ACTIONS = 500
+
+/**
+ * Opens a visible local Chromium window and records semantic browser actions.
+ * Text values are excluded by default; sensitive fields are never captured.
+ */
+export async function startUiAutomationRecording(options: UiAutomationRecordingOptions): Promise<{ recordingId: string; startedAt: string }> {
+  if (activeRecordings.size >= MAX_ACTIVE_RECORDINGS) throw new Error('A UI recording session is already active.')
+  if (!isAllowedUiAutomationUrl(options.startUrl, options.allowedOrigins, options.allowHttp)) {
+    throw new Error('Recording start URL is not in the explicit origin allowlist.')
+  }
+  const browser = await chromium.launch({ headless: false, timeout: 30_000 })
+  try {
+    const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', ignoreHTTPSErrors: false })
+    const page = await context.newPage()
+    const recordingId = 'uirc-' + randomUUID()
+    const session: ActiveUiRecording = {
+      browser, page, startedAt: Date.now(),
+      actions: [{ kind: 'navigate', url: options.startUrl }],
+      warnings: [], allowedOrigins: options.allowedOrigins, allowHttp: options.allowHttp ?? false,
+    }
+    activeRecordings.set(recordingId, session)
+    await context.route('**/*', async route => {
+      if (isAllowedUiAutomationUrl(route.request().url(), session.allowedOrigins, session.allowHttp)) await route.continue()
+      else await route.abort('blockedbyclient')
+    })
+    await context.routeWebSocket('**/*', socket => {
+      if (isAllowedUiAutomationUrl(socket.url(), session.allowedOrigins, session.allowHttp)) socket.connectToServer()
+      else socket.close({ code: 1008, reason: 'WebSocket origin is not allowed.' })
+    })
+    page.on('framenavigated', frame => {
+      if (frame !== page.mainFrame()) return
+      const url = frame.url()
+      if (!url || !isAllowedUiAutomationUrl(url, session.allowedOrigins, session.allowHttp)) return
+      const previous = session.actions.at(-1)
+      if (previous?.kind === 'navigate' && previous.url === url) return
+      if (session.actions.length < MAX_RECORDED_ACTIONS) session.actions.push({ kind: 'navigate', url })
+    })
+    await page.exposeBinding('__dshRecordUiAction', (_source, payload: unknown) => {
+      if (session.actions.length >= MAX_RECORDED_ACTIONS) return
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return
+      const value = payload as Record<string, unknown>
+      if (!['click', 'fill', 'select', 'check', 'uncheck'].includes(String(value.kind))) return
+      const locator = value.locator
+      if (!locator || typeof locator !== 'object' || Array.isArray(locator)) return
+      const item = locator as Record<string, unknown>
+      if (typeof item.strategy !== 'string' || typeof item.value !== 'string' || !item.value || item.value.length > 2048) return
+      const strategy = item.strategy
+      if (!['role', 'label', 'placeholder', 'test_id', 'css'].includes(strategy)) return
+      const action: RecordedUiAction = {
+        kind: value.kind as RecordedUiAction['kind'],
+        locator: {
+          strategy: strategy as RecordedUiAction['locator']['strategy'],
+          value: item.value,
+          ...(typeof item.role === 'string' ? { role: item.role.slice(0, 80) } : {}),
+          ...(typeof item.exact === 'boolean' ? { exact: item.exact } : {}),
+        },
+      }
+      if (action.kind === 'fill' || action.kind === 'select') {
+        if (value.sensitive === true) {
+          action.sensitive = true
+          session.warnings.push('检测到密码、验证码或其他敏感字段：已跳过该字段的值，请在编辑器中绑定 secretRef。')
+        } else if (options.captureTextValues === true && typeof value.value === 'string') {
+          action.value = value.value.slice(0, 16_384)
+        } else {
+          action.value = ''
+        }
+      }
+      session.actions.push(action)
+    })
+    await page.addInitScript((captureValues: boolean) => {
+      const identify = (element: Element): Record<string, unknown> | null => {
+        const el = element as HTMLInputElement
+        const type = (el.getAttribute('type') || '').toLowerCase()
+        const metadata = [type, el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('aria-label'), el.getAttribute('placeholder')].join(' ')
+        const sensitive = /password|one-time-code|otp|token|secret|authorization|card|cvv|密码|口令|验证码|动态码|令牌|密钥|安全码/i.test(metadata)
+        if (sensitive) return { sensitive: true, locator: { strategy: 'label', value: el.labels?.[0]?.textContent?.trim() || el.getAttribute('aria-label') || el.name || el.id || 'Sensitive field' } }
+        const testId = el.getAttribute('data-testid')
+        if (testId) return { locator: { strategy: 'test_id', value: testId } }
+        const label = el.labels?.[0]?.textContent?.trim()
+        if (label) return { locator: { strategy: 'label', value: label } }
+        const placeholder = el.getAttribute('placeholder')
+        if (placeholder) return { locator: { strategy: 'placeholder', value: placeholder } }
+        const aria = el.getAttribute('aria-label')
+        if (aria) return { locator: { strategy: 'role', role: el.tagName === 'TEXTAREA' ? 'textbox' : el.type === 'checkbox' ? 'checkbox' : 'textbox', value: aria } }
+        if (el.id && /^[a-zA-Z][\w-]{0,63}$/.test(el.id)) return { locator: { strategy: 'css', value: '#' + CSS.escape(el.id) } }
+        return null
+      }
+      const send = (kind: string, target: Element, value?: string) => {
+        const found = identify(target)
+        if (!found || !found.locator) return
+        const detail = found as { sensitive?: boolean; locator: Record<string, unknown> }
+        void (window as unknown as { __dshRecordUiAction?: (payload: unknown) => Promise<void> }).__dshRecordUiAction?.({
+          kind, locator: detail.locator, sensitive: detail.sensitive === true,
+          ...(captureValues && value !== undefined && detail.sensitive !== true ? { value } : {}),
+        })
+      }
+      document.addEventListener('click', event => {
+        const target = (event.target as Element | null)?.closest('button,a,[role="button"],input[type="submit"],input[type="button"]')
+        if (target) {
+          const testId = target.getAttribute('data-testid')
+          const label = target.getAttribute('aria-label') || target.textContent?.trim()
+          const role = target.tagName === 'A' ? 'link' : 'button'
+          if (testId) send('click', target)
+          else if (label) void (window as unknown as { __dshRecordUiAction?: (payload: unknown) => Promise<void> }).__dshRecordUiAction?.({ kind: 'click', locator: { strategy: 'role', role, value: label.slice(0, 200), exact: true } })
+        }
+      }, true)
+      document.addEventListener('change', event => {
+        const target = event.target as HTMLInputElement | HTMLSelectElement | null
+        if (!target) return
+        if (target instanceof HTMLSelectElement) send('select', target, target.value)
+        else if (target.type === 'checkbox' || target.type === 'radio') send(target.checked ? 'check' : 'uncheck', target)
+        else if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) send('fill', target, target.value)
+      }, true)
+      document.addEventListener('input', event => {
+        const target = event.target as HTMLInputElement | HTMLTextAreaElement | null
+        if (!target || target instanceof HTMLInputElement && ['password','hidden','submit','button','checkbox','radio','file'].includes(target.type)) return
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) send('fill', target, target.value)
+      }, true)
+    }, options.captureTextValues === true)
+    await page.goto(options.startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+    const timer = setTimeout(() => { void stopUiAutomationRecording(recordingId).catch(() => undefined) }, MAX_RECORDING_DURATION_MS)
+    ;(session as ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }).timer = timer
+    return { recordingId, startedAt: new Date(session.startedAt).toISOString() }
+  } catch (error) {
+    activeRecordings.delete('') 
+    await browser.close().catch(() => undefined)
+    throw error
+  }
+}
+
+export async function stopUiAutomationRecording(recordingId: string): Promise<{ steps: UiAutomationStep[]; warnings: string[]; durationMs: number }> {
+  const session = activeRecordings.get(recordingId)
+  if (!session) throw new Error('UI recording session was not found or has already stopped.')
+  activeRecordings.delete(recordingId)
+  const timer = (session as ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }).timer
+  if (timer) clearTimeout(timer)
+  try {
+    const steps: UiAutomationStep[] = []
+    let index = 0
+    for (const action of session.actions) {
+      if ('sensitive' in action && action.sensitive) continue
+      index += 1
+      if (action.kind === 'navigate') {
+        steps.push({ id: 'record-' + index, kind: 'navigate', title: '打开页面', url: action.url })
+      } else if (action.kind === 'click') {
+        steps.push({ id: 'record-' + index, kind: 'click', title: '点击元素', locator: action.locator })
+      } else if (action.kind === 'check' || action.kind === 'uncheck') {
+        steps.push({ id: 'record-' + index, kind: action.kind, title: action.kind === 'check' ? '勾选选项' : '取消勾选', locator: action.locator })
+      } else {
+        steps.push({ id: 'record-' + index, kind: action.kind, title: action.kind === 'fill' ? '填写字段' : '选择选项', locator: action.locator, value: action.value ?? '' })
+      }
+    }
+    steps.push({ id: 'record-' + (index + 1), kind: 'screenshot', title: '录制结束截图' })
+    return { steps, warnings: [...new Set(session.warnings)], durationMs: Date.now() - session.startedAt }
+  } finally {
+    await session.browser.close().catch(() => undefined)
+  }
+}
+
 /**
  * Deterministic local Playwright executor. It runs only in the Host process,
  * rejects every request outside the explicit origin allowlist, and writes
