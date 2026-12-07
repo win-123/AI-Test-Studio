@@ -16,10 +16,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isSecret(value: unknown): value is { $secret: string } {
-  return isRecord(value) && typeof value.$secret === 'string';
-}
-
 function assertValue(value: unknown, expected: unknown, operator: string): boolean {
   switch (operator) {
     case 'exists': return value !== null && value !== undefined;
