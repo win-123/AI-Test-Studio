@@ -71,6 +71,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     if (!file) return
     setBusy(true)
     try {
+      if (file.size > 20 * 1024 * 1024) throw new Error('JaCoCo XML exceeds the 20 MiB file-size limit')
       const xml = await file.text()
       const parsed = importJaCoCoXml(xml)
       setReport(parsed)
@@ -85,6 +86,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     if (!file) return
     setBusy(true)
     try {
+      if (file.size > 128 * 1024 * 1024) throw new Error('WAR/JAR exceeds the 128 MiB archive-size limit')
       const bytes = new Uint8Array(await file.arrayBuffer())
       const result = inspectJavaArchive(bytes, { fileName: file.name })
       setArchive(result)
@@ -99,6 +101,9 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     if (!files.length) return
     setBusy(true)
     try {
+      if (files.length > 500) throw new Error('At most 500 class files can be imported at once')
+      if (files.some(file => file.size > 64 * 1024 * 1024)) throw new Error('A class file exceeds the 64 MiB per-file limit')
+      if (files.reduce((total, file) => total + file.size, 0) > 256 * 1024 * 1024) throw new Error('Class file batch exceeds the 256 MiB total limit')
       const parsed: JavaBytecodeAnalysis[] = []
       for (const file of files) parsed.push(analyzeJavaClassFile(new Uint8Array(await file.arrayBuffer())))
       setBytecode(previous => [...previous, ...parsed])
@@ -113,6 +118,9 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     if (!files.length) return
     setBusy(true)
     try {
+      if (files.length > 500) throw new Error('At most 500 Java source files can be imported at once')
+      if (files.some(file => file.size > 4 * 1024 * 1024)) throw new Error('A Java source file exceeds the 4 MiB per-file limit')
+      if (files.reduce((total, file) => total + file.size, 0) > 64 * 1024 * 1024) throw new Error('Java source batch exceeds the 64 MiB total limit')
       const parsed: JavaSourceAnalysis[] = []
       for (const file of files) parsed.push(analyzeJavaSource(await file.text(), file.name))
       setSources(previous => [...previous, ...parsed])
