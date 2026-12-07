@@ -464,6 +464,7 @@ export async function executeUiAutomationAsset(
       for (let index = 0; index < asset.steps.length; index += 1) {
         if (signal.aborted) throw new DOMException('Execution cancelled.', 'AbortError')
         const step = asset.steps[index]
+        if (!step) throw new Error(`UI automation step is missing at index ${index}.`)
         const stepStarted = Date.now()
         const stepTimeout = step.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS
         emit({ type: 'step_started', stepId: step.id, kind: step.kind, index })
