@@ -1266,11 +1266,11 @@ export async function apply(ctx: Context): Promise<void> {
           onOutput: event => {
             const log = performanceRunLogs.get(runId)
             if (!log) return
-            log.events.push({ id: log.nextId++, stream: event.stream, text: redactText(event.text).slice(0, 16_384), at: event.at })
+            log.events.push({ id: log.nextId++, stream: event.stream, text: redactText(String(event.text)).slice(0, 16_384), at: event.at })
             if (log.events.length > MAX_PERFORMANCE_LOG_EVENTS) log.events.splice(0, log.events.length - MAX_PERFORMANCE_LOG_EVENTS)
           },
         })
-        const safeResult = { ...result, stdout: redactText(result.stdout), stderr: redactText(result.stderr) }
+        const safeResult = { ...result, stdout: redactText(String(result.stdout)), stderr: redactText(String(result.stderr)) }
         let metrics: PerformanceMetrics | undefined
         const reportWarnings = [...generated.warnings]
         try {
