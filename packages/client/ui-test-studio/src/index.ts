@@ -114,7 +114,7 @@ function validStep(value: unknown): value is ApiReplayStep {
 }
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
 
-function uiAssetIdentity(asset: { assetId?: string; id: string }): string { return asset.assetId ?? asset.id }
+function uiAssetIdentity(asset: { assetId?: string | undefined; id: string }): string { return asset.assetId ?? asset.id }
 
 
 export async function apply(ctx: Context): Promise<void> {
@@ -821,7 +821,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!(await stat(workspaceRoot)).isDirectory()) return jsonError('The authorized project workspace is not a directory.', 409)
       const result = await startUiAutomationRecording({
         allowedOrigins: policy.allowedOrigins,
-        allowHttp: policy.allowHttp,
+        allowHttp: policy.allowHttp ?? false,
         allowPrivateNetwork: process.env.AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK === 'true',
         startUrl: value.startUrl,
         captureTextValues: value.captureTextValues === true,
@@ -878,7 +878,7 @@ export async function apply(ctx: Context): Promise<void> {
         result = await executeUiAutomationAsset(asset, {
           workspaceRoot: project.workspacePath,
           allowedOrigins: policy.allowedOrigins,
-          allowHttp: policy.allowHttp,
+          allowHttp: policy.allowHttp ?? false,
           allowPrivateNetwork: process.env.AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK === 'true',
           captureTrace: value.captureTrace === true,
           resolveSecret: async reference => {
