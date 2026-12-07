@@ -179,6 +179,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
         <PerformanceWorkspace />
       ) : active === 'ui' ? (
         <UiAutomationWorkspace />
+      ) : active === 'reports' ? (
+        <ReportsWorkspace />
       ) : (
         <div className={css.content}>
           <section className={css.moduleHero}>
@@ -196,6 +198,68 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
       <footer className={css.footer}><span>AI Test Studio</span><span>Built on DeepSeek Harness · Developer Preview</span></footer>
     </main>
   )
+}
+
+type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; message?: string }
+
+function ReportsWorkspace(): ReactNode {
+  const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
+  const [projectId, setProjectId] = useState('')
+  const [reports, setReports] = useState<UnifiedReportView[]>([])
+  const [omitted, setOmitted] = useState<string[]>([])
+  const [note, setNote] = useState('')
+  const [loading, setLoading] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      if (!response.ok) throw new Error('无法读取测试项目')
+      return response.json()
+    }).then((payload: { projects?: Array<{ id: string; name: string }> }) => {
+      if (!alive) return
+      const items = payload.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setNote(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+  useEffect(() => {
+    if (!projectId) { setReports([]); return }
+    let alive = true
+    setLoading(true)
+    void fetch(`/api/test-studio/reports?projectId=${encodeURIComponent(projectId)}`).then(async response => {
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '无法读取统一测试报告')
+      return payload as { reports?: UnifiedReportView[]; omittedCategories?: string[]; note?: string }
+    }).then(payload => {
+      if (!alive) return
+      setReports(payload.reports ?? [])
+      setOmitted(payload.omittedCategories ?? [])
+      setNote(payload.note ?? '')
+    }).catch(error => { if (alive) setNote(error instanceof Error ? error.message : String(error)) })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [projectId])
+  const passed = reports.filter(report => report.status === 'passed' || report.status === 'success').length
+  const failed = reports.filter(report => report.status === 'failed' || report.status === 'error').length
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>统一测试报告中心</h2><span>{loading ? 'LOADING…' : `${reports.length} REPORTS`}</span></div>
+      <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+      <div className={css.performanceMetricGrid}>
+        <article><small>报告总数</small><strong>{reports.length}</strong></article>
+        <article><small>通过</small><strong>{passed}</strong></article>
+        <article><small>失败</small><strong>{failed}</strong></article>
+        <article><small>来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
+      </div>
+      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化或性能测试报告。</p> : <div className={css.performanceHistoryList}>
+        {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
+          <span className={css.capabilityDot} />
+          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}</small></span>
+        </article>)}
+      </div>}
+      {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}
+    </section>
+  </div>
 }
 
 function Metric({ label, value, note }: { label: string; value: string; note: string }): ReactNode {
@@ -1276,6 +1340,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
 type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
 type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
 type PerformanceMetricsView = { sampleCount: number; successfulRequests: number; failedRequests: number; errorRate: number; avgResponseTimeMs: number; minResponseTimeMs: number; maxResponseTimeMs: number; p50ResponseTimeMs: number; p90ResponseTimeMs: number; p95ResponseTimeMs: number; p99ResponseTimeMs: number; throughputPerSecond: number; receivedBytes: number; sentBytes: number }
+type PerformanceLogEvent = { id: number; stream: 'stdout' | 'stderr' | 'system'; text: string; at: string }
 type PerformanceQualityGateView = { status: 'passed' | 'failed' | 'not_evaluated'; evaluatedAt: string; checks: Array<{ metric: string; operator: 'less_than_or_equal' | 'greater_than_or_equal'; expected: number; actual: number; passed: boolean }>; failures: string[] }
 type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: { id: string; status: string; startedAt: string; finishedAt: string; durationMs: number; message: string }; metrics: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView; outcome?: string; warnings: string[]; savedAt: string }
 
@@ -1299,6 +1364,7 @@ function PerformanceWorkspace(): ReactNode {
   const [warnings, setWarnings] = useState<string[]>([])
   const [qualityGate, setQualityGate] = useState<PerformanceQualityGateView | null>(null)
   const [outcome, setOutcome] = useState('')
+  const [liveLogs, setLiveLogs] = useState<PerformanceLogEvent[]>([])
   const [runtimeMessage, setRuntimeMessage] = useState('尚未检测')
   const [historyReports, setHistoryReports] = useState<PerformanceReportView[]>([])
   const [currentMetrics, setCurrentMetrics] = useState<PerformanceMetricsView | null>(null)
@@ -1332,8 +1398,28 @@ function PerformanceWorkspace(): ReactNode {
   }, [projectId])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { setSelectedBaselineId(''); setSelectedCompareId(''); setCurrentMetrics(null); void loadHistory() }, [loadHistory])
+  useEffect(() => {
+    if (!runId) return
+    let stopped = false
+    let cursor = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/test-studio/performance/runs/logs?runId=${encodeURIComponent(runId)}&after=${cursor}`)
+        if (response.ok) {
+          const payload = await response.json() as { events?: PerformanceLogEvent[]; nextCursor?: number; active?: boolean }
+          const events = Array.isArray(payload.events) ? payload.events : []
+          if (events.length) { cursor = Number(payload.nextCursor) || events[events.length - 1]!.id; setLiveLogs(current => [...current, ...events].slice(-500)) }
+          if (!payload.active && events.length === 0) return
+        }
+      } catch { /* transient polling errors are retried while the run is active */ }
+      if (!stopped) timer = setTimeout(() => { void poll() }, 700)
+    }
+    void poll()
+    return () => { stopped = true; if (timer) clearTimeout(timer) }
+  }, [runId])
   const run = async () => {
-    setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([]); setQualityGate(null); setOutcome('')
+    setBusy(true); setResult(null); setCurrentMetrics(null); setWarnings([]); setQualityGate(null); setOutcome(''); setLiveLogs([])
     const id = `perf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
     setRunId(id); setMessage('正在通过 Desktop Host 校验并启动本地执行器…')
     try {
@@ -1386,6 +1472,10 @@ function PerformanceWorkspace(): ReactNode {
         <span className={css.apiStatus}>{message}</span>
       </div>
     </section>
+    {(busy || liveLogs.length > 0) && <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>实时执行日志</h2><span>{busy ? 'LIVE' : 'COMPLETED'} · {liveLogs.length} EVENTS</span></div>
+      <pre className={css.performanceOutput}>{liveLogs.length ? liveLogs.map(event => `[${new Date(event.at).toLocaleTimeString()}] [${event.stream}] ${event.text}`).join('\\n') : '等待执行器输出…'}</pre>
+    </section>}
     {result && qualityGate && <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>性能质量门禁</h2><span>{qualityGate.status === 'passed' ? 'PASSED' : qualityGate.status === 'failed' ? 'FAILED' : 'NOT EVALUATED'}</span></div>
       {qualityGate.status === 'not_evaluated' ? <p className={css.apiStatus}>未执行门禁判定：未配置阈值或没有可用的标准化指标。缺少指标不会被视为通过。</p> : <>

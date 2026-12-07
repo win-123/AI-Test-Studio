@@ -20,8 +20,11 @@ afterEach(() => { for (const directory of directories.splice(0)) rmSync(director
 describe('performance process runner', () => {
   it.skipIf(process.platform === 'win32')('runs k6 without a shell and redacts credentials', async () => {
     const { root, script, executable } = fixture();
-    const result = await runPerformanceProcess({ engine: 'k6', executablePath: executable, workspaceRoot: root, scriptPath: script, signal: new AbortController().signal });
+    const outputEvents: Array<{ stream: string; text: string }> = []
+    const result = await runPerformanceProcess({ engine: 'k6', executablePath: executable, workspaceRoot: root, scriptPath: script, signal: new AbortController().signal, onOutput: event => outputEvents.push(event) });
     expect(result).toMatchObject({ status: 'passed', exitCode: 0, engine: 'k6' });
+    expect(outputEvents.some(event => event.stream === 'stdout' && event.text.includes('run completed'))).toBe(true)
+    expect(outputEvents.some(event => event.text.includes('bearer-secret'))).toBe(false)
     expect(result.stdout).toContain('run completed');
     expect(result.stderr).not.toContain('bearer-secret');
     expect(result.artifacts.summaryPath).toContain('.ai-test-studio/artifacts/performance/');
