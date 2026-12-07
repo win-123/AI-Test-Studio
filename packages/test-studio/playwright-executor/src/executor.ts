@@ -12,10 +12,6 @@ function readSteps(input: ExecutionInput): UiStep[] {
   return Array.isArray(value) ? value as UiStep[] : input.scenario.steps as UiStep[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 function assertValue(value: unknown, expected: unknown, operator: string): boolean {
   switch (operator) {
     case 'exists': return value !== null && value !== undefined;
