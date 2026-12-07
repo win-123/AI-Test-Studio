@@ -130,8 +130,9 @@ export function parseJMeterJtl(source: string): PerformanceMetrics {
   const durations = samples.map(row => row.elapsed);
   const sampleCount = samples.length;
   const failedRequests = samples.filter(row => !row.success).length;
-  const start = Math.min(...samples.map(row => row.timestamp));
-  const end = Math.max(...samples.map(row => row.timestamp + row.elapsed));
+  const bounds = samples.reduce((value, row) => ({ start: Math.min(value.start, row.timestamp), end: Math.max(value.end, row.timestamp + row.elapsed) }), { start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY });
+  const start = bounds.start;
+  const end = bounds.end;
   const durationSeconds = Math.max((end - start) / 1000, 0.001);
   return {
     sampleCount,
@@ -166,7 +167,7 @@ export function comparePerformanceMetrics(
   current: PerformanceMetrics,
 ): PerformanceMetricDelta[] {
   const lowerIsBetter: Array<keyof PerformanceMetrics> = [
-    'errorRate', 'avgResponseTimeMs', 'minResponseTimeMs', 'maxResponseTimeMs',
+    'errorRate', 'failedRequests', 'avgResponseTimeMs', 'minResponseTimeMs', 'maxResponseTimeMs',
     'p50ResponseTimeMs', 'p90ResponseTimeMs', 'p95ResponseTimeMs', 'p99ResponseTimeMs',
   ];
   const higherIsBetter: Array<keyof PerformanceMetrics> = ['throughputPerSecond', 'successfulRequests'];
