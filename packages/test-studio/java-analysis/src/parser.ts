@@ -91,8 +91,9 @@ const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
   ...TYPE_KINDS, 'methodDeclaration', 'constructorDeclaration', 'fieldDeclaration',
 ]);
 
-function validRange(range: JavaSourceRange, sourceLength: number): boolean {
-  return Number.isSafeInteger(range.startOffset)
+function validRange(range: JavaSourceRange | undefined, sourceLength: number): boolean {
+  return Boolean(range && typeof range === 'object')
+    && Number.isSafeInteger(range.startOffset)
     && Number.isSafeInteger(range.endOffset)
     && range.startOffset >= 0
     && range.endOffset >= range.startOffset
@@ -156,7 +157,11 @@ export function parseJavaSource(
       stopped = true;
       return;
     }
-    if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)) {
+    if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)
+      || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
+        'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
+        'fieldDeclaration', 'annotation', 'other'].includes(node.kind)
+      || (node.children !== undefined && !Array.isArray(node.children))) {
       result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: 'Parser backend returned a node with an invalid source range' });
       stopped = true;
       return;
