@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactN
 import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
+import { JavaCoverageWorkspace } from './JavaCoverageWorkspace.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './TestStudioPage.module.css'
 
@@ -11,7 +12,7 @@ declare global {
   }
 }
 
-type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'performance' | 'runs' | 'reports' | 'extensions'
+type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'whitebox' | 'performance' | 'runs' | 'reports' | 'extensions'
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
@@ -19,6 +20,7 @@ const sections: readonly { id: SectionId; label: string; title: string; descript
   { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 用例生成基于已审核需求分析，结果先作为可追溯草稿，人工确认后保存。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
+  { id: 'whitebox', label: 'Java 白盒', title: 'Java 白盒分析', description: '关联 Spring 接口、Java 调用链、源码位置与 JaCoCo 覆盖率。', detail: '导入 JaCoCo XML、Java 源码、class 文件和 WAR/JAR 清单，分析 API 用例与代码覆盖缺口。' },
   { id: 'performance', label: '性能测试', title: '性能测试', description: '将业务场景转换为 k6 或 JMeter 脚本，配置负载模型并执行。', detail: '支持本地 k6/JMeter 执行、目标白名单、负载限制、结果解析、历史报告与基线比较。' },
   { id: 'runs', label: '执行中心', title: '执行中心', description: '统一调度 UI、API 和性能任务，查看实时进度、日志与失败原因。', detail: '每次执行将关联测试资产版本、执行器版本、环境快照和原始结果。' },
   { id: 'reports', label: '测试报告', title: '测试报告', description: '汇总通过率、失败分布、需求覆盖和性能指标，形成质量结论。', detail: '没有真实执行数据时不展示虚构覆盖率或通过率。' },
@@ -173,6 +175,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             finally { setApiBusy(false) }
           }}
         />
+      ) : active === 'whitebox' ? (
+        <JavaCoverageWorkspace apiRequests={apiRequests} />
       ) : active === 'requirements' || active === 'cases' ? (
         <PlanningWorkspace mode={active} />
       ) : active === 'performance' ? (
