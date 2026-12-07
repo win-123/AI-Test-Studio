@@ -43,3 +43,34 @@ describe('performance script generation', () => {
     expect(validatePerformanceScenario(unsafe).some(x => x.code === 'FORBIDDEN_HEADER')).toBe(true);
   });
 });
+
+
+describe('performance report analysis', () => {
+  it('normalizes k6 summary metrics', async () => {
+    const { parseK6Summary } = await import('../src/report.js');
+    const metrics = parseK6Summary({ metrics: {
+      http_req_duration: { values: { avg: 120, min: 10, max: 500, med: 90, 'p(90)': 220, 'p(95)': 300, 'p(99)': 450 } },
+      http_reqs: { values: { count: 100, rate: 5 } },
+      http_req_failed: { values: { rate: 0.02 } },
+      data_received: { values: { count: 4096 } },
+      data_sent: { values: { count: 2048 } },
+    } });
+    expect(metrics).toMatchObject({ sampleCount: 100, successfulRequests: 98, failedRequests: 2, errorRate: 0.02, avgResponseTimeMs: 120, p95ResponseTimeMs: 300, throughputPerSecond: 5, receivedBytes: 4096 });
+  });
+
+  it('parses JMeter CSV including quoted commas and computes percentiles', async () => {
+    const { parseJMeterJtl } = await import('../src/report.js');
+    const metrics = parseJMeterJtl('timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes\n1000,100,"GET /, home",200,OK,t1,text,true,,1000,100\n1100,300,POST /order,500,Error,t1,text,false,failed,2000,200\n');
+    expect(metrics).toMatchObject({ sampleCount: 2, successfulRequests: 1, failedRequests: 1, errorRate: 0.5, minResponseTimeMs: 100, maxResponseTimeMs: 300, receivedBytes: 3000, sentBytes: 300 });
+    expect(metrics.p95ResponseTimeMs).toBeGreaterThan(100);
+  });
+
+  it('compares latency and throughput with direction-aware regression labels', async () => {
+    const { comparePerformanceMetrics } = await import('../src/report.js');
+    const before = { sampleCount: 10, successfulRequests: 9, failedRequests: 1, errorRate: .1, avgResponseTimeMs: 200, minResponseTimeMs: 10, maxResponseTimeMs: 400, p50ResponseTimeMs: 150, p90ResponseTimeMs: 300, p95ResponseTimeMs: 350, p99ResponseTimeMs: 390, throughputPerSecond: 5, receivedBytes: 100, sentBytes: 20 };
+    const after = { ...before, avgResponseTimeMs: 250, p95ResponseTimeMs: 420, throughputPerSecond: 7 };
+    const delta = comparePerformanceMetrics(before, after);
+    expect(delta.find(item => item.metric === 'avgResponseTimeMs')?.direction).toBe('regressed');
+    expect(delta.find(item => item.metric === 'throughputPerSecond')?.direction).toBe('improved');
+  });
+});
