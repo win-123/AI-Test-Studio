@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeJavaClassFile } from '../src/java-bytecode-analysis.js';
+import { analyzeJavaClassFile, buildJavaBytecodeCallGraph, linkJavaBytecodeMethodsToSource } from '../src/java-bytecode-analysis.js';
+import { analyzeJavaSource } from '../src/java-source-analysis.js';
 
 function classFixture(): Uint8Array {
   const bytes: number[] = [];
@@ -53,4 +54,27 @@ describe('analyzeJavaClassFile', () => {
     const result = analyzeJavaClassFile(classFixture());
     expect(result.diagnostics).toEqual([]);
   });
+
+  it('builds a call graph and links bytecode methods to source declarations', () => {
+    const bytecode = analyzeJavaClassFile(classFixture());
+    const graph = buildJavaBytecodeCallGraph([bytecode]);
+    expect(graph.nodes).toHaveLength(2);
+    expect(graph.edges).toMatchObject([{
+      callerId: 'sample/Foo#run()V',
+      targetId: 'sample/Foo#target()V',
+      resolution: 'resolved',
+      sourceLine: 42,
+    }]);
+    const source = analyzeJavaSource(`
+      package sample;
+      class Foo {
+        void run() { target(); }
+        void target() { }
+      }
+    `);
+    const links = linkJavaBytecodeMethodsToSource([bytecode], [source]);
+    expect(links.map(link => link.status)).toEqual(['matched', 'matched']);
+    expect(links[0]?.sourceMethodId).toBe(source.methods[0]?.id);
+  });
+
 });
