@@ -47,6 +47,7 @@ describe('visible browser action recorder', () => {
       response.end(`<!doctype html><html><body>
         <form><label>Email <input type="email" aria-label="Email"></label>
         <label>Password <input type="password" aria-label="Password"></label>
+        <label>验证码 <input type="text" name="verification"></label>
         <button type="button">Sign in</button></form></body></html>`)
     })
     const session = await startUiAutomationRecording({
@@ -56,6 +57,7 @@ describe('visible browser action recorder', () => {
     recordingIds.push(session.recordingId)
     await session.page.getByLabel('Email').fill('person@example.test')
     await session.page.getByLabel('Password').fill('never-persist-this-password')
+    await session.page.getByLabel('验证码').fill('654321')
     await session.page.getByRole('button', { name: 'Sign in' }).click()
     await session.page.waitForTimeout(100)
     const result = await stopUiAutomationRecording(session.recordingId)
@@ -64,6 +66,8 @@ describe('visible browser action recorder', () => {
     expect(result.steps.find(step => step.kind === 'fill')).toMatchObject({ value: '' })
     expect(JSON.stringify(result.steps)).not.toContain('never-persist-this-password')
     expect(JSON.stringify(result.steps)).not.toContain('Password')
+    expect(JSON.stringify(result.steps)).not.toContain('654321')
+    expect(JSON.stringify(result.steps)).not.toContain('验证码')
   })
 })
 
