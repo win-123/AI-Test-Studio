@@ -681,6 +681,7 @@
       "@ai-test-studio/domain": ["./packages/test-studio/domain/src/index.ts"],
       "@ai-test-studio/api-import": ["./packages/test-studio/api-import/src/index.ts"],
       "@ai-test-studio/api-replay": ["./packages/test-studio/api-replay/src/index.ts"],
+      "@ai-test-studio/playwright-executor": ["./packages/test-studio/playwright-executor/src/index.ts"],
       // END generated package aliases
     }
   }
