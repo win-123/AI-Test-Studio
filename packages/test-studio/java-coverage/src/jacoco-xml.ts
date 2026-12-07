@@ -6,6 +6,7 @@ import type {
   JavaCoverageLine,
   JavaCoverageMethod,
   JavaCoveragePackage,
+  JavaCoverageSourceFile,
   JavaCoverageReport,
 } from './types.js';
 
@@ -181,7 +182,12 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
   const report = parseXml(xml);
   const packages: JavaCoveragePackage[] = children(report, 'package').map((pkg) => {
     const classes = children(pkg, 'class').map(parseClass);
-    return { name: pkg.attributes.name ?? '', classes, counters: counters(pkg) };
+    const sourceFiles: JavaCoverageSourceFile[] = children(pkg, 'sourcefile').map((source) => ({
+      name: source.attributes.name ?? '',
+      lines: parseLines([source]),
+      counters: counters(source),
+    }));
+    return { name: pkg.attributes.name ?? '', classes, sourceFiles, counters: counters(pkg) };
   });
 
   const reportCounters = counters(report);
@@ -208,10 +214,14 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
           uncoveredMethods.push({ className: cls.name, methodName: method.name, descriptor: method.descriptor });
         }
       }
-      for (const line of cls.lines) {
-        if (!line.instructionCovered) uncoveredLines.push({ className: cls.name, sourceFile: cls.sourceFile, line: line.line });
+    }
+    for (const source of pkg.sourceFiles) {
+      const matchingClasses = pkg.classes.filter((cls) => cls.sourceFile === source.name);
+      const className = matchingClasses.length === 1 ? matchingClasses[0]!.name : null;
+      for (const line of source.lines) {
+        if (!line.instructionCovered) uncoveredLines.push({ className, sourceFile: source.name, line: line.line });
         if (line.missedBranches > 0) uncoveredBranches.push({
-          className: cls.name, sourceFile: cls.sourceFile, line: line.line, missed: line.missedBranches,
+          className, sourceFile: source.name, line: line.line, missed: line.missedBranches,
         });
       }
     }
