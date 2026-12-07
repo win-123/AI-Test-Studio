@@ -477,6 +477,7 @@ function UiAutomationWorkspace(): ReactNode {
   }, [])
 
   useEffect(() => {
+    setSelectedRunDetail(null)
     if (!projectId) { setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId(''); return }
     let alive = true
     setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId('')
