@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import { access, mkdir, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { chromium } from 'playwright'
@@ -12,6 +14,7 @@ export interface UiAutomationExecutorOptions {
   workspaceRoot: string
   allowedOrigins: string[]
   allowHttp?: boolean
+  allowPrivateNetwork?: boolean
   signal: AbortSignal
   resolveSecret?: (reference: string) => Promise<string>
   captureTrace?: boolean
@@ -64,6 +67,81 @@ export function isAllowedUiAutomationUrl(value: string, allowedOrigins: string[]
     }))
     return allowed.has(requestOrigin)
   } catch { return false }
+}
+
+export function isPrivateUiAutomationIpAddress(address: string): boolean {
+  const version = isIP(address)
+  if (version === 4) {
+    const octets = address.split('.').map(Number)
+    if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return true
+    const value = (((octets[0]! * 256 + octets[1]!) * 256 + octets[2]!) * 256 + octets[3]!) >>> 0
+    const inRange = (network: string, prefix: number) => {
+      const parts = network.split('.').map(Number)
+      const base = (((parts[0]! * 256 + parts[1]!) * 256 + parts[2]!) * 256 + parts[3]!) >>> 0
+      const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0
+      return (value & mask) === (base & mask)
+    }
+    return [
+      ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+      ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
+      ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+      ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+    ].some(([network, prefix]) => inRange(String(network), Number(prefix)))
+  }
+  if (version === 6) {
+    const normalized = address.toLowerCase().split('%')[0] ?? ''
+    if (normalized.startsWith('::ffff:')) {
+      const mapped = normalized.slice('::ffff:'.length)
+      if (isIP(mapped) === 4) return isPrivateUiAutomationIpAddress(mapped)
+      const groups = mapped.split(':')
+      if (groups.length === 2 && groups.every(group => /^[0-9a-f]{1,4}$/.test(group))) {
+        const high = Number.parseInt(groups[0]!, 16)
+        const low = Number.parseInt(groups[1]!, 16)
+        const ipv4 = [high >> 8, high & 255, low >> 8, low & 255].join('.')
+        return isPrivateUiAutomationIpAddress(ipv4)
+      }
+      return true
+    }
+    if (normalized === '::' || normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd')
+      || /^fe[89ab]/.test(normalized) || normalized.startsWith('ff') || normalized.startsWith('2002:')
+      || normalized.startsWith('2001:db8:')) return true
+    const firstGroup = Number.parseInt(normalized.split(':')[0] || '0', 16)
+    if (!Number.isFinite(firstGroup) || firstGroup < 0x2000 || firstGroup > 0x3fff) return true
+    const groups = normalized.split(':')
+    if (firstGroup === 0x2001) {
+      const secondGroup = Number.parseInt(groups[1] || '0', 16)
+      if (secondGroup <= 0x01ff) return true
+    }
+    return false
+  }
+  return true
+}
+
+/**
+ * Checks the exact allowlist and resolves DNS before a browser request is
+ * continued. This blocks common private/reserved-address SSRF paths by default.
+ * The browser performs its own DNS resolution, so deployments must still use
+ * an OS/network egress firewall when DNS rebinding is in the threat model.
+ */
+export async function isAllowedUiAutomationRequestUrl(
+  value: string,
+  allowedOrigins: string[],
+  allowHttp = false,
+  allowPrivateNetwork = false,
+): Promise<boolean> {
+  if (!isAllowedUiAutomationUrl(value, allowedOrigins, allowHttp)) return false
+  let hostname: string
+  try { hostname = new URL(value).hostname.replace(/^\[|\]$/g, '') } catch { return false }
+  if (isIP(hostname)) return allowPrivateNetwork || !isPrivateUiAutomationIpAddress(hostname)
+  if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
+    return allowPrivateNetwork
+  }
+  try {
+    const records = await lookup(hostname, { all: true, verbatim: true })
+    return records.length > 0 && (allowPrivateNetwork || records.every(record => !isPrivateUiAutomationIpAddress(record.address)))
+  } catch {
+    return false
+  }
 }
 
 function safeMessage(error: unknown, redactions: string[] = []): string {
@@ -177,6 +255,7 @@ async function assertStep(page: Page, step: UiAutomationStep, timeoutMs: number)
 export interface UiAutomationRecordingOptions {
   allowedOrigins: string[]
   allowHttp?: boolean
+  allowPrivateNetwork?: boolean
   startUrl: string
   headless?: boolean
   captureTextValues?: boolean
@@ -198,6 +277,7 @@ interface ActiveUiRecording {
   warnings: string[]
   allowedOrigins: string[]
   allowHttp: boolean
+  allowPrivateNetwork: boolean
   onStopped?: (recordingId: string) => void
   timer?: ReturnType<typeof setTimeout>
 }
@@ -236,16 +316,16 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
       browser, page, startedAt: Date.now(),
       actions: [{ kind: 'navigate', url: safeStartUrl }],
       warnings: safeStartUrl !== options.startUrl ? ['录制的 URL 已移除查询参数和片段；如测试需要这些参数，请在步骤编辑器中手动补充。'] : [],
-      allowedOrigins: options.allowedOrigins, allowHttp: options.allowHttp ?? false,
+      allowedOrigins: options.allowedOrigins, allowHttp: options.allowHttp ?? false, allowPrivateNetwork: options.allowPrivateNetwork ?? false,
       ...(options.onStopped ? { onStopped: options.onStopped } : {}),
     }
     activeRecordings.set(recordingId, session)
     await context.route('**/*', async route => {
-      if (isAllowedUiAutomationUrl(route.request().url(), session.allowedOrigins, session.allowHttp)) await route.continue()
+      if (await isAllowedUiAutomationRequestUrl(route.request().url(), session.allowedOrigins, session.allowHttp, session.allowPrivateNetwork)) await route.continue()
       else await route.abort('blockedbyclient')
     })
-    await context.routeWebSocket('**/*', socket => {
-      if (isAllowedUiAutomationUrl(socket.url(), session.allowedOrigins, session.allowHttp)) socket.connectToServer()
+    await context.routeWebSocket('**/*', async socket => {
+      if (await isAllowedUiAutomationRequestUrl(socket.url(), session.allowedOrigins, session.allowHttp, session.allowPrivateNetwork)) await socket.connectToServer()
       else socket.close({ code: 1008, reason: 'WebSocket origin is not allowed.' })
     })
     page.on('framenavigated', frame => {
@@ -443,14 +523,14 @@ export async function executeUiAutomationAsset(
     const timeout = Math.min(MAX_EXECUTION_TIMEOUT_MS, Math.max(1_000, ...asset.steps.map(step => step.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS)))
     page.setDefaultTimeout(Math.min(timeout, MAX_EXECUTION_TIMEOUT_MS))
     await context.route('**/*', async route => {
-      if (isAllowedUiAutomationUrl(route.request().url(), options.allowedOrigins, options.allowHttp)) {
+      if (await isAllowedUiAutomationRequestUrl(route.request().url(), options.allowedOrigins, options.allowHttp, options.allowPrivateNetwork)) {
         await route.continue()
       } else {
         await route.abort('blockedbyclient')
       }
     })
-    await context.routeWebSocket('**/*', socket => {
-      if (isAllowedUiAutomationUrl(socket.url(), options.allowedOrigins, options.allowHttp)) {
+    await context.routeWebSocket('**/*', async socket => {
+      if (await isAllowedUiAutomationRequestUrl(socket.url(), options.allowedOrigins, options.allowHttp, options.allowPrivateNetwork)) {
         socket.connectToServer()
       } else {
         socket.close({ code: 1008, reason: 'WebSocket origin is not allowed.' })
