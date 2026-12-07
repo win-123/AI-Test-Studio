@@ -39,9 +39,16 @@ export interface JavaCoverageClass {
   counters: CoverageCounter[];
 }
 
+export interface JavaCoverageSourceFile {
+  name: string;
+  lines: JavaCoverageLine[];
+  counters: CoverageCounter[];
+}
+
 export interface JavaCoveragePackage {
   name: string;
   classes: JavaCoverageClass[];
+  sourceFiles: JavaCoverageSourceFile[];
   counters: CoverageCounter[];
 }
 
@@ -60,8 +67,8 @@ export interface JavaCoverageReport {
   uncovered: {
     classes: string[];
     methods: Array<{ className: string; methodName: string; descriptor: string }>;
-    lines: Array<{ className: string; sourceFile: string | null; line: number }>;
-    branches: Array<{ className: string; sourceFile: string | null; line: number; missed: number }>;
+    lines: Array<{ className: string | null; sourceFile: string; line: number }>;
+    branches: Array<{ className: string | null; sourceFile: string; line: number; missed: number }>;
   };
 }
 
