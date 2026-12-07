@@ -166,9 +166,10 @@ describe('linkApiCasesToSpringJavaCoverage', () => {
     const links = linkApiCasesToSpringJavaCoverage([
       { id: 'bad-url', method: 'GET', url: 'http://[' },
       { id: 'credentials', method: 'GET', url: 'https://user:pass@example.test/api/payments/42' },
+      { id: 'unsupported-scheme', method: 'GET', url: 'ftp://example.test/api/payments/42' },
     ], framework([endpoint()]), coverageReport());
 
-    expect(links.map(link => link.status)).toEqual(['unmatched', 'unmatched']);
+    expect(links.map(link => link.status)).toEqual(['unmatched', 'unmatched', 'unmatched']);
     expect(links.every(link => link.path === null)).toBe(true);
   });
 
