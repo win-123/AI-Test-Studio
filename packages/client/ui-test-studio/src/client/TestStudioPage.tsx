@@ -175,7 +175,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
         />
       ) : active === 'requirements' || active === 'cases' ? (
         <PlanningWorkspace mode={active} />
-      ) : active === 'ui' ? (
+      ) : active === 'performance' ? (\n        <PerformanceWorkspace />\n      ) : active === 'ui' ? (
         <UiAutomationWorkspace />
       ) : (
         <div className={css.content}>
@@ -1267,5 +1267,103 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     </>}
     {analysisMessage && <p className={css.apiStatus}>{analysisMessage}</p>}
     {message && <p className={css.apiStatus}>{message}</p>}
+  </div>
+}
+
+
+type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
+type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
+
+function PerformanceWorkspace(): ReactNode {
+  const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
+  const [projectId, setProjectId] = useState('')
+  const [engine, setEngine] = useState<'k6' | 'jmeter'>('k6')
+  const [runtimes, setRuntimes] = useState<PerformanceRuntimeOption[]>([])
+  const [executablePath, setExecutablePath] = useState('')
+  const [scenarioJson, setScenarioJson] = useState(JSON.stringify({
+    id: 'smoke-performance', name: 'Authorized smoke performance test', baseUrl: 'https://example.com',
+    requests: [{ id: 'home', name: 'Home page', method: 'GET', url: 'https://example.com/', expectedStatus: 200 }],
+    load: { virtualUsers: 1, duration: '30s', rampUp: '5s' },
+  }, null, 2))
+  const [approved, setApproved] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [runId, setRunId] = useState('')
+  const [message, setMessage] = useState('检查运行时、目标地址和负载配置；确认授权后再启动。')
+  const [result, setResult] = useState<PerformanceRunResult | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
+  const [runtimeMessage, setRuntimeMessage] = useState('尚未检测')
+  const refresh = useCallback(async () => {
+    try {
+      const [projectsResponse, runtimesResponse] = await Promise.all([fetch('/api/test-studio/projects'), fetch('/api/test-studio/performance/runtimes')])
+      const [projectState, runtimeState] = await Promise.all([projectsResponse.json(), runtimesResponse.json()])
+      if (!projectsResponse.ok) throw new Error(projectState.error ?? '无法读取测试项目')
+      if (!runtimesResponse.ok) throw new Error(runtimeState.error ?? '无法检测性能运行时')
+      const items = (projectState.projects ?? []) as Array<{ id: string; name: string }>
+      const found = (runtimeState.runtimes ?? []) as PerformanceRuntimeOption[]
+      setProjects(items); setProjectId(current => current || items[0]?.id || '')
+      setRuntimes(found); setRuntimeMessage(found.map(item => `${item.engine}: ${item.message}`).join(' · '))
+      const selected = found.find(item => item.engine === engine && item.available && item.executablePath)
+      if (selected?.executablePath) setExecutablePath(current => current || selected.executablePath!)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }, [engine])
+  useEffect(() => { void refresh() }, [refresh])
+  const run = async () => {
+    setBusy(true); setResult(null); setWarnings([])
+    const id = `perf-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
+    setRunId(id); setMessage('正在通过 Desktop Host 校验并启动本地执行器…')
+    try {
+      const scenario: unknown = JSON.parse(scenarioJson)
+      const response = await fetch('/api/test-studio/performance/runs', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, engine, executablePath, runId: id, approved, scenario }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? `Host returned HTTP ${response.status}`)
+      setResult(payload.run as PerformanceRunResult)
+      setWarnings(Array.isArray(payload.warnings) ? payload.warnings : [])
+      setMessage(payload.run?.message ?? '性能测试已完成')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+  const cancel = async () => {
+    if (!runId) return
+    try {
+      const response = await fetch('/api/test-studio/performance/runs/cancel', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '取消请求失败')
+      setMessage('已发送取消请求，等待执行器退出…')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+  const selectedRuntime = runtimes.find(item => item.engine === engine)
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>本地性能测试执行器</h2><span>K6 · JMETER</span></div>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择已授权工作区项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+        <div className={css.editorField}><label>执行引擎</label><select value={engine} onChange={event => { setEngine(event.target.value as 'k6' | 'jmeter'); setExecutablePath(''); setApproved(false) }}><option value="k6">k6</option><option value="jmeter">Apache JMeter</option></select></div>
+        <div className={css.editorField}><label>本地可执行文件绝对路径</label><input value={executablePath} onChange={event => setExecutablePath(event.target.value)} placeholder={selectedRuntime?.executablePath ?? '例如 /opt/homebrew/bin/k6'} /></div>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy} onClick={() => void refresh()}>重新检测</button><span>{selectedRuntime?.verification ?? 'not_verified'} · {selectedRuntime?.message ?? runtimeMessage}</span></div>
+      </div>
+    </section>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>场景与负载配置</h2><span>REVIEW BEFORE RUN</span></div>
+      <div className={css.editorField}><label>性能场景 JSON（请求目标必须在 Host 允许的 Origin 中）</label><textarea rows={16} spellCheck={false} value={scenarioJson} onChange={event => { setScenarioJson(event.target.value); setApproved(false) }} /></div>
+      <label className={css.performanceApproval}><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> 我已确认测试目标归我方所有或已获得授权，并理解最多 500 VU、最长 10 分钟的限制。</label>
+      <div className={css.apiActions}>
+        <button className={css.primaryButton} type="button" disabled={busy || !projectId || !executablePath.trim() || !approved} onClick={() => void run()}>{busy ? '执行中…' : '确认并启动性能测试'}</button>
+        <button className={css.secondaryButton} type="button" disabled={!busy || !runId} onClick={() => void cancel()}>取消执行</button>
+        <span className={css.apiStatus}>{message}</span>
+      </div>
+    </section>
+    {result && <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>执行结果</h2><span>{result.status.toUpperCase()} · {result.durationMs} MS</span></div>
+      <p>{result.message} · Exit code: {String(result.exitCode)}</p>
+      {warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+      <div className={css.editorField}><label>标准输出</label><pre className={css.performanceOutput}>{result.stdout || '（无标准输出）'}</pre></div>
+      <div className={css.editorField}><label>错误输出</label><pre className={css.performanceOutput}>{result.stderr || '（无错误输出）'}</pre></div>
+      <div className={css.editorField}><label>结果产物路径</label><pre className={css.performanceOutput}>{JSON.stringify(result.artifacts, null, 2)}</pre></div>
+    </section>}
   </div>
 }
