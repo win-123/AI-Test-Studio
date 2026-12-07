@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeJavaSource } from '../src/java-source-analysis.js';
+import { analyzeJavaSource, linkUncoveredJaCoCoMethods } from '../src/java-source-analysis.js';
+import { importJaCoCoXml } from '../src/jacoco-xml.js';
 
 describe('analyzeJavaSource', () => {
   it('indexes package, class, methods and same-class method calls', () => {
