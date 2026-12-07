@@ -259,3 +259,62 @@ function callArgumentCount(tokens: Token[], line: number, name: string): number 
   const end = matching(tokens, index + 1, '(', ')');
   return end < 0 ? -1 : countParameters(tokens, index + 1, end);
 }
+
+export interface UncoveredMethodSourceLink {
+  className: string;
+  methodName: string;
+  descriptor: string;
+  status: 'matched' | 'ambiguous' | 'not_found';
+  sourceMethodId: string | null;
+  candidateMethodIds: string[];
+}
+
+function descriptorParameterCount(descriptor: string): number | null {
+  if (!descriptor.startsWith('(')) return null;
+  let index = 1;
+  let count = 0;
+  while (index < descriptor.length && descriptor[index] !== ')') {
+    while (descriptor[index] === '[') index++;
+    if (descriptor[index] === 'L') {
+      const end = descriptor.indexOf(';', index);
+      if (end < 0) return null;
+      index = end + 1;
+    } else if ('BCDFIJSZ'.includes(descriptor[index] ?? '')) {
+      index++;
+    } else {
+      return null;
+    }
+    count++;
+  }
+  return descriptor[index] === ')' ? count : null;
+}
+
+/**
+ * Correlates JaCoCo uncovered methods to source-index methods conservatively.
+ * JVM descriptors are used for parameter arity; overloaded methods with the same
+ * arity remain ambiguous because this lightweight source index does not resolve types.
+ */
+export function linkUncoveredJaCoCoMethods(
+  report: import('./types.js').JavaCoverageReport,
+  analyses: JavaSourceAnalysis[],
+): UncoveredMethodSourceLink[] {
+  const sourceMethods = analyses.flatMap((analysis) => analysis.methods);
+  return report.uncovered.methods.map((uncovered) => {
+    const normalizedClass = uncovered.className.replaceAll('/', '.');
+    const parameterCount = descriptorParameterCount(uncovered.descriptor);
+    const candidates = sourceMethods.filter((method) =>
+      method.className === normalizedClass
+      && method.name === uncovered.methodName
+      && parameterCount !== null
+      && method.parameterCount === parameterCount,
+    );
+    return {
+      className: uncovered.className,
+      methodName: uncovered.methodName,
+      descriptor: uncovered.descriptor,
+      status: candidates.length === 1 ? 'matched' : candidates.length > 1 ? 'ambiguous' : 'not_found',
+      sourceMethodId: candidates.length === 1 ? candidates[0]!.id : null,
+      candidateMethodIds: candidates.map((candidate) => candidate.id),
+    };
+  });
+}
