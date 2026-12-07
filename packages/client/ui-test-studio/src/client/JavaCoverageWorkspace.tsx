@@ -80,7 +80,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   }
 
   const importArchive = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0]
+    const input = event.currentTarget
+    const file = input.files?.[0]
     if (!file) return
     setBusy(true)
     try {
@@ -89,7 +90,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       setArchive(result)
       setMessage(file.name + ' 清单分析完成。当前只读取 ZIP 元数据，不解压、不加载或执行归档内容。')
     } catch (error) { setMessage('WAR/JAR 分析失败：' + readError(error)) }
-    finally { event.currentTarget.value = ''; setBusy(false) }
+    finally { input.value = ''; setBusy(false) }
   }
 
   const importClasses = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -107,7 +108,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   }
 
   const importSources = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.currentTarget.files ?? [])
+    const input = event.currentTarget
+    const files = Array.from(input.files ?? [])
     if (!files.length) return
     setBusy(true)
     try {
