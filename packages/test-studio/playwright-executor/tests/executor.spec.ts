@@ -37,7 +37,7 @@ function fakeSession(): PlaywrightSession {
 
 describe('PlaywrightExecutor', () => {
   it('validates UI steps and rejects unsupported scenario types', async () => {
-    const executor = new PlaywrightExecutor({ launch: vi.fn(), assertNavigationAllowed: vi.fn(async () => undefined), saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(), assertNavigationAllowed: vi.fn(async () => undefined), shouldCaptureScreenshot: vi.fn(async () => true), saveArtifact: vi.fn() });
     const valid = await executor.validate(createInput([{ id: 's1', kind: 'navigate', input: 'https://example.test' }]));
     const invalid = await executor.validate(createInput([{ id: 's1', kind: 'navigate', input: 'file:///etc/passwd' }]));
     const wrongType = await executor.validate(createInput([{ id: 's1', kind: 'click', target: '#submit' }], 'api'));
@@ -52,7 +52,7 @@ describe('PlaywrightExecutor', () => {
       id: `${kind}-1`, executionId, kind, relativePath: fileName, mediaType,
     }));
     const assertNavigationAllowed = vi.fn(async () => undefined);
-    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed, saveArtifact });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed, shouldCaptureScreenshot: vi.fn(async () => true), saveArtifact });
     const input = createInput([
       { id: 's1', kind: 'navigate', input: 'https://example.test' },
       { id: 's2', kind: 'fill', target: '#email', input: 'qa@example.test' },
@@ -72,7 +72,7 @@ describe('PlaywrightExecutor', () => {
     let release!: () => void;
     const session = fakeSession();
     session.page.goto = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
-    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed: vi.fn(async () => undefined), saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed: vi.fn(async () => undefined), shouldCaptureScreenshot: vi.fn(async () => false), saveArtifact: vi.fn() });
     const input = createInput([{ id: 's1', kind: 'navigate', input: 'https://example.test' }]);
     const prepared = await executor.prepare(input, new AbortController().signal);
     const controller = new AbortController();
@@ -89,7 +89,7 @@ describe('PlaywrightExecutor', () => {
   it('does not navigate when the Host egress policy rejects the origin', async () => {
     const session = fakeSession();
     const assertNavigationAllowed = vi.fn(async () => { throw new Error('Origin is not approved'); });
-    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed, saveArtifact: vi.fn() });
+    const executor = new PlaywrightExecutor({ launch: vi.fn(async () => session), assertNavigationAllowed, shouldCaptureScreenshot: vi.fn(async () => false), saveArtifact: vi.fn() });
     const input = createInput([{ id: 's1', kind: 'navigate', input: 'https://blocked.example' }]);
     const prepared = await executor.prepare(input, new AbortController().signal);
     const events = [];
