@@ -14,7 +14,7 @@ The new `@ai-test-studio/java-coverage` package parses JaCoCo XML reports and ex
 - uncovered classes, methods, lines and branch locations;
 - `null` percentage when a counter has no executable elements.
 
-The importer rejects DTD/custom entity declarations, malformed XML, negative/non-integer counters, and reports larger than 20 MiB by default. The size limit is configurable.
+The importer rejects DTD/custom entity declarations, unknown or unterminated entity references, duplicate attributes, invalid XML character references, malformed XML, negative/non-integer counters, and reports larger than 20 MiB by default. The size limit is configurable.
 
 ## Boundaries and next increments
 
