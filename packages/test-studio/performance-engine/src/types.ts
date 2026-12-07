@@ -18,6 +18,17 @@ export interface PerformanceRequest {
   timeoutMs?: number;
 }
 
+export interface PerformanceQualityGate {
+  /** Maximum allowed response time in milliseconds. */
+  maxP95ResponseTimeMs?: number;
+  /** Maximum allowed error rate as a fraction from 0 to 1. */
+  maxErrorRate?: number;
+  /** Minimum required throughput in requests per second. */
+  minThroughputPerSecond?: number;
+  /** Minimum required successful requests. */
+  minSuccessfulRequests?: number;
+}
+
 export interface PerformanceScenario {
   id: string;
   name: string;
@@ -30,6 +41,7 @@ export interface PerformanceScenario {
     stages?: Array<{ duration: string; target: number }>;
   };
   thresholds?: PerformanceThreshold[];
+  qualityGate?: PerformanceQualityGate;
   tags?: Record<string, string>;
 }
 
