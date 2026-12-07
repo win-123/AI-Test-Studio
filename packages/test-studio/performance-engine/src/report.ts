@@ -55,6 +55,7 @@ function emptyMetrics(): PerformanceMetrics {
 }
 
 function parseCsv(source: string): string[][] {
+  source = source.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
