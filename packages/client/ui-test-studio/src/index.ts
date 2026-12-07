@@ -1191,7 +1191,7 @@ export async function apply(ctx: Context): Promise<void> {
         || !/^[a-zA-Z0-9-]{8,80}$/.test(value.runId) || !isRecord(value.scenario)) {
         return jsonError('A project, engine, absolute runtime path, run id, scenario and explicit approval are required.')
       }
-      const runId = runId
+      const runId = value.runId
       if (activePerformanceRuns.has(runId) || completedPerformanceRuns.has(runId)) return jsonError('Performance run id already exists.', 409)
       if (activePerformanceRuns.size >= MAX_CONCURRENT_PERFORMANCE_RUNS) return jsonError('Too many concurrent performance runs. Wait for an active run to finish.', 429)
       const executableName = basename(value.executablePath).toLowerCase()
