@@ -65,6 +65,16 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(parseJavaSource(source, backend(deep), { maxNodes: 2 }).diagnostics[0]?.code).toBe('NODE_LIMIT');
   });
 
+  it('rejects nodes with a missing source range at runtime', () => {
+    const malformed = { kind: 'classDeclaration', name: 'PaymentController' } as unknown as JavaSyntaxNode;
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [malformed],
+    };
+    const result = parseJavaSource(source, backend(tree));
+    expect(result.diagnostics[0]?.code).toBe('INVALID_SYNTAX_TREE');
+    expect(result.declarations).toEqual([]);
+  });
+
   it('rejects unnamed declarations and duplicate package declarations', () => {
     const tree: JavaSyntaxNode = { kind: 'compilationUnit', range: range(0, source.content.length), children: [
       { kind: 'packageDeclaration', name: 'a', range: range(0, 1) },
