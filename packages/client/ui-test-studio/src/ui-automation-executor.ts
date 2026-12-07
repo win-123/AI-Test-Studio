@@ -213,10 +213,11 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
     throw new Error('Recording start URL is not in the explicit origin allowlist.')
   }
   const browser = await chromium.launch({ headless: false, timeout: 30_000 })
+  let recordingId: string | undefined
   try {
     const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', ignoreHTTPSErrors: false })
     const page = await context.newPage()
-    const recordingId = 'uirc-' + randomUUID()
+    recordingId = 'uirc-' + randomUUID()
     const session: ActiveUiRecording = {
       browser, page, startedAt: Date.now(),
       actions: [{ kind: 'navigate', url: options.startUrl }],
@@ -315,18 +316,17 @@ export async function startUiAutomationRecording(options: UiAutomationRecordingO
         else if (target.type === 'checkbox' || target.type === 'radio') send(target.checked ? 'check' : 'uncheck', target)
         else if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) send('fill', target, target.value)
       }, true)
-      document.addEventListener('input', event => {
-        const target = event.target as HTMLInputElement | HTMLTextAreaElement | null
-        if (!target || target instanceof HTMLInputElement && ['password','hidden','submit','button','checkbox','radio','file'].includes(target.type)) return
-        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) send('fill', target, target.value)
-      }, true)
     }, options.captureTextValues === true)
     await page.goto(options.startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-    const timer = setTimeout(() => { void stopUiAutomationRecording(recordingId).catch(() => undefined) }, MAX_RECORDING_DURATION_MS)
+    const timer = setTimeout(() => { void stopUiAutomationRecording(recordingId!).catch(() => undefined) }, MAX_RECORDING_DURATION_MS)
     ;(session as ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }).timer = timer
     return { recordingId, startedAt: new Date(session.startedAt).toISOString() }
   } catch (error) {
-    activeRecordings.delete('') 
+    if (recordingId) {
+      const session = activeRecordings.get(recordingId) as (ActiveUiRecording & { timer?: ReturnType<typeof setTimeout> }) | undefined
+      if (session?.timer) clearTimeout(session.timer)
+      activeRecordings.delete(recordingId)
+    }
     await browser.close().catch(() => undefined)
     throw error
   }
