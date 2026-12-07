@@ -63,3 +63,9 @@ console.log(index.diagnostics);
 This is a lightweight lexical index, not a full Java compiler AST. It does not resolve overloads by Java type system, inherited methods, reflection, dynamic dispatch, lambdas, generated code or cross-module symbols. Unresolved targets remain `null`; consumers must not infer a confirmed call edge from a name-only match. Use compiler-backed analysis for refactoring-grade semantics.
 
 Static source indexing is separate from JaCoCo runtime coverage. It does not claim that any method or branch executed.
+
+### Correlate uncovered methods with source
+
+`linkUncoveredJaCoCoMethods(report, analyses)` matches uncovered JaCoCo methods to indexed Java methods using the JVM method descriptor's parameter arity. It only returns a source method ID when exactly one candidate exists. Same-name, same-arity overloads remain `ambiguous`; synthetic methods, inherited methods and unavailable sources remain `not_found`.
+
+This conservative link is useful for navigation and gap triage, but it is not test-to-method attribution and does not identify which test should cover a method.
