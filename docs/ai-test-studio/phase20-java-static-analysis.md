@@ -105,3 +105,9 @@ Tests must assert both successful symbols/edges and diagnostics for unsupported 
 - Ambiguous and unsupported constructs produce diagnostics, not fabricated targets.
 - Workspace path and resource limits are tested.
 - Static analysis output is visibly distinct from imported runtime coverage.
+
+## P0 implementation increment: workspace ingestion
+
+The initial `@ai-test-studio/java-analysis` package now provides `loadJavaSourceWorkspace(workspaceRoot, selectedPaths, options)`. It reads only explicitly selected, workspace-relative `.java` files and returns normalized source records plus structured diagnostics. It resolves the workspace root and each file's real path before reading, rejects symlink targets outside the authorized root, validates UTF-8, sorts paths deterministically, and enforces file-count, per-file-byte and aggregate-byte limits. The loader never invokes a compiler, build tool, shell, class loader or application code.
+
+The package is added to the host TypeScript project references and pnpm workspace lock importer. The parser dependency remains deliberately unpinned: `@lezer/java` is MIT-licensed, but the latest published version is very recent and the upstream repository is archived/moved. We should not pin it until its language-level coverage, maintenance ownership and lockfile release-age policy are checked. The next implementation step is a parser adapter spike with fixtures, followed by declaration extraction; no regex-based Java parser will be introduced.
