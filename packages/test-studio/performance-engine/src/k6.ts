@@ -8,7 +8,6 @@ export function generateK6Script(scenario: PerformanceScenario): ScriptGeneratio
   const errors = issues.filter(issue => issue.severity === 'error');
   if (errors.length) throw new Error(errors.map(issue => `${issue.path ?? 'scenario'}: ${issue.message}`).join('; '));
   const warnings = issues.filter(issue => issue.severity === 'warning').map(issue => issue.message);
-  const baseUrl = scenario.baseUrl ? new URL(scenario.baseUrl).origin : '';
   const requests = scenario.requests.map((request, index) => {
     const url = new URL(request.url, scenario.baseUrl).toString();
     const headers = Object.fromEntries(Object.entries(request.headers ?? {}).filter(([, value]) => typeof value === 'string'));
