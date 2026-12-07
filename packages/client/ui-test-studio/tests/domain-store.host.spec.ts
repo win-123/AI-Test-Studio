@@ -48,11 +48,19 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens v1-v4 workspaces while adding UI assets and durable UI run history', () => {
-    expect(apiTestStudioDomain.version).toBe(5)
-    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4])
+  it('opens v1-v5 workspaces while adding project-linked API execution history', () => {
+    expect(apiTestStudioDomain.version).toBe(6)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5])
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
+  })
+
+  it('accepts optional project and scenario links on API execution records while keeping legacy records valid', () => {
+    const base = { id: 'api-run-1', status: 'passed', startedAt: new Date(0).toISOString(), finishedAt: new Date(1).toISOString(), durationMs: 1, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [] }
+    expect(executionRecordSchema.safeParse(base).success).toBe(true)
+    expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', scenarioId: 'case-1', scenarioVersion: 2 }).success).toBe(true)
+    expect(executionRecordSchema.safeParse({ ...base, projectId: '../outside' }).success).toBe(false)
+    expect(executionRecordSchema.safeParse({ ...base, scenarioVersion: 0 }).success).toBe(false)
   })
 
   it('accepts environment values and secret references without storing secret material', () => {

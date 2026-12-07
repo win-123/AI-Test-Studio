@@ -98,6 +98,9 @@ export const secretMetadataSchema = z.object({
 export interface StoredSecret { id: string; name: string; updatedAt: string }
 
 export const executionRecordSchema = z.object({
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
+  scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
+  scenarioVersion: z.number().int().positive().optional(),
   id: z.string().min(1).max(128),
   status: z.string().min(1).max(32),
   startedAt: z.string(),
@@ -112,13 +115,13 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 5 adds durable UI automation run records. Version 4 added immutable
- * UI asset revisions; older v1-v4 workspace records remain readable.
+ * Version 6 adds optional project/scenario references to API execution history.
+ * Older v1-v5 workspace records remain readable.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 5,
-  compatibleVersions: [1, 2, 3, 4],
+  version: 6,
+  compatibleVersions: [1, 2, 3, 4, 5],
   layout: 'per-record',
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),

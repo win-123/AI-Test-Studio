@@ -1088,6 +1088,16 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
+      const requestedProjectId = typeof value.projectId === 'string' ? value.projectId : undefined
+      const requestedScenarioId = typeof value.scenarioId === 'string' ? value.scenarioId : undefined
+      const selectedProject = requestedProjectId ? projects.get(requestedProjectId) : undefined
+      if (requestedProjectId && !selectedProject) return jsonError('Selected project was not found.', 404)
+      const selectedScenario = requestedScenarioId ? scenarios.get(requestedScenarioId) : undefined
+      if (requestedScenarioId && !selectedScenario) return jsonError('Selected API scenario was not found.', 404)
+      if (selectedScenario && (!['api', 'mixed'].includes(selectedScenario.scenarioType) || selectedScenario.reviewStatus !== 'approved')) return jsonError('Select an approved API or mixed scenario.', 409)
+      if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
+      const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
+      const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
       const suppliedVariables = isRecord(value.variables) ? value.variables : {}
@@ -1098,13 +1108,13 @@ export async function apply(ctx: Context): Promise<void> {
       const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
       if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
       const executionId = `api-${randomUUID()}`
-      const scenario = {
-        id: executionId, projectId: 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
+      const scenario = selectedScenario ?? ({
+        id: executionId, projectId: linkedProjectId ?? 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
         description: '', scenarioType: 'api', tags: [], preconditions: [], steps: [], inputs: variables,
         assertions: [], testDataRefs: [], assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
         createdAt: startedAt, updatedAt: startedAt,
-      } as TestScenario
-      const input: ExecutionInput = { executionId, projectId: 'local', scenario, workspaceRoot: process.cwd(), environment: {}, options: { apiRequests: value.steps } }
+      } as TestScenario)
+      const input: ExecutionInput = { executionId, projectId: linkedProjectId ?? 'local', scenario, workspaceRoot: linkedProject?.workspacePath ?? process.cwd(), environment: {}, options: { apiRequests: value.steps } }
       const executor = new ApiReplayExecutor({
         getPolicy: () => Promise.resolve(hostPolicy()),
         resolveSecret: async reference => {
@@ -1131,6 +1141,8 @@ export async function apply(ctx: Context): Promise<void> {
       const summary = isRecord(terminal?.data) ? terminal.data : {}
       const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
       const run: StoredRun = {
+        ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
+        ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
@@ -1366,55 +1378,44 @@ export async function apply(ctx: Context): Promise<void> {
     const projectId = new URL(request.url).searchParams.get('projectId')
     if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
     const project = projects.get(projectId)
-    if (!project?.workspacePath) return jsonError('Select and authorize a project workspace before reading reports.', 409)
+    if (!project) return jsonError('Project was not found.', 404)
     const reports: Array<Record<string, unknown>> = []
     for (const [, run] of uiAutomationRuns.entries()) {
       if (run.projectId !== projectId) continue
-      reports.push({
-        id: run.id, projectId, category: 'ui', status: run.status,
-        startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs,
-        title: 'UI automation', scenarioId: run.scenarioId, assetVersion: run.assetVersion,
-        passed: run.passed, failed: run.failed, message: run.message,
-      })
+      reports.push({ id: run.id, projectId, category: 'ui', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: 'UI automation', scenarioId: run.scenarioId, assetVersion: run.assetVersion, passed: run.passed, failed: run.failed, message: run.message })
     }
-    try {
-      const root = await realpath(project.workspacePath)
-      const directory = resolve(root, '.ai-test-studio', 'artifacts', 'performance')
-      const actualDirectory = await realpath(directory)
-      const relativeDirectory = relative(root, actualDirectory)
-      if (relativeDirectory && !relativeDirectory.startsWith('..') && !isAbsolute(relativeDirectory)) {
-        const entries = await readdir(actualDirectory, { withFileTypes: true })
-        for (const entry of entries.filter(item => item.isDirectory()).slice(0, 200)) {
-          if (!/^[a-zA-Z0-9-]{8,80}$/.test(entry.name)) continue
-          try {
-            const actualPath = await realpath(resolve(actualDirectory, entry.name, 'report.json'))
-            const relativePath = relative(actualDirectory, actualPath)
-            if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) continue
-            const info = await stat(actualPath)
-            if (!info.isFile() || info.size > 256 * 1024) continue
-            const report = JSON.parse(await readFile(actualPath, 'utf8')) as unknown
-            if (!isRecord(report) || report.projectId !== projectId || !isRecord(report.run)) continue
-            reports.push({
-              id: report.run.id, projectId, category: 'performance',
-              status: report.outcome ?? report.run.status,
-              startedAt: report.run.startedAt, finishedAt: report.run.finishedAt,
-              durationMs: report.run.durationMs, title: report.scenarioName,
-              engine: report.engine, metrics: report.metrics ?? null,
-              qualityGate: report.qualityGate ?? null,
-            })
-          } catch { /* Ignore incomplete or unsafe report files. */ }
+    for (const [, run] of executions.entries()) {
+      if (run.projectId !== projectId) continue
+      reports.push({ id: run.id, projectId, category: 'api', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow', scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion, total: run.total, passed: run.passed, failed: run.failed, message: run.message })
+    }
+    if (project.workspacePath) {
+      try {
+        const root = await realpath(project.workspacePath)
+        const directory = resolve(root, '.ai-test-studio', 'artifacts', 'performance')
+        const actualDirectory = await realpath(directory)
+        const relativeDirectory = relative(root, actualDirectory)
+        if (relativeDirectory && !relativeDirectory.startsWith('..') && !isAbsolute(relativeDirectory)) {
+          const entries = await readdir(actualDirectory, { withFileTypes: true })
+          for (const entry of entries.filter(item => item.isDirectory()).slice(0, 200)) {
+            if (!/^[a-zA-Z0-9-]{8,80}$/.test(entry.name)) continue
+            try {
+              const actualPath = await realpath(resolve(actualDirectory, entry.name, 'report.json'))
+              const relativePath = relative(actualDirectory, actualPath)
+              if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) continue
+              const info = await stat(actualPath)
+              if (!info.isFile() || info.size > 256 * 1024) continue
+              const report = JSON.parse(await readFile(actualPath, 'utf8')) as unknown
+              if (!isRecord(report) || report.projectId !== projectId || !isRecord(report.run)) continue
+              reports.push({ id: report.run.id, projectId, category: 'performance', status: report.outcome ?? report.run.status, startedAt: report.run.startedAt, finishedAt: report.run.finishedAt, durationMs: report.run.durationMs, title: report.scenarioName, engine: report.engine, metrics: report.metrics ?? null, qualityGate: report.qualityGate ?? null })
+            } catch { /* Ignore incomplete or unsafe report files. */ }
+          }
         }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return jsonError(error instanceof Error ? error.message : 'Unable to read performance reports.', 422)
       }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return jsonError(error instanceof Error ? error.message : 'Unable to read performance reports.', 422)
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
-    return Response.json({
-      reports: reports.slice(0, 100),
-      availableCategories: ['ui', 'performance'],
-      omittedCategories: ['api'],
-      note: 'API replay records are not yet linked to a project id in the durable execution schema, so they are intentionally excluded rather than attributed to the wrong project.',
-    }, { headers: { 'cache-control': 'no-store' } })
+    return Response.json({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: unified project report center')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {

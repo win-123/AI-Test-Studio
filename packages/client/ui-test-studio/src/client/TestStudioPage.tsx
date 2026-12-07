@@ -200,7 +200,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   )
 }
 
-type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; message?: string }
+type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'api' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; total?: number; message?: string; scenarioId?: string; scenarioVersion?: number }
 
 function ReportsWorkspace(): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
@@ -251,10 +251,10 @@ function ReportsWorkspace(): ReactNode {
         <article><small>失败</small><strong>{failed}</strong></article>
         <article><small>来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
       </div>
-      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化或性能测试报告。</p> : <div className={css.performanceHistoryList}>
+      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化、API 或性能测试报告。</p> : <div className={css.performanceHistoryList}>
         {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
           <span className={css.capabilityDot} />
-          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}</small></span>
+          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}</small></span>
         </article>)}
       </div>}
       {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}
@@ -279,7 +279,9 @@ function ApiWorkspace(props: {
   const request = props.requests[props.selectedIndex]
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string; baseUrl: string; variables: Record<string, unknown> }>>([])
   const [secrets, setSecrets] = useState<Array<{ id: string; name: string }>>([])
-  const [history, setHistory] = useState<Array<{ id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
+  const [history, setHistory] = useState<Array<{ id: string; projectId?: string; scenarioId?: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
+  const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
+  const [projectId, setProjectId] = useState('')
   const [environmentId, setEnvironmentId] = useState('')
   const [environmentName, setEnvironmentName] = useState('开发环境')
   const [baseUrl, setBaseUrl] = useState('')
@@ -298,11 +300,12 @@ function ApiWorkspace(props: {
     void fetch('/api/test-studio/state').then(async response => {
       if (!response.ok) throw new Error(`读取工作区失败：${response.status}`)
       return response.json()
-    }).then((state: { environments?: typeof environments; secrets?: typeof secrets; history?: typeof history }) => {
+    }).then((state: { environments?: typeof environments; secrets?: typeof secrets; history?: typeof history; projects?: Array<{ id: string; name: string }> }) => {
       if (!alive) return
       setEnvironments(state.environments ?? [])
       setSecrets(state.secrets ?? [])
       setHistory(state.history ?? [])
+      setProjects(state.projects ?? [])
       const first = state.environments?.[0]
       if (first) {
         setEnvironmentId(first.id); setEnvironmentName(first.name); setBaseUrl(first.baseUrl ?? '')
@@ -380,7 +383,7 @@ function ApiWorkspace(props: {
     workflowAbortRef.current = controller
     try {
       const steps = JSON.parse(workflowJson) as unknown
-      const response = await fetch('/api/test-studio/workflow', { method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'API 工作流', environmentId: environmentId || undefined, steps }) })
+      const response = await fetch('/api/test-studio/workflow', { method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'API 工作流', projectId: projectId || undefined, environmentId: environmentId || undefined, steps }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
       setWorkflowOutput(JSON.stringify(result, null, 2))
@@ -448,6 +451,7 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
+      <div className={css.editorField}><label>关联测试项目（可选）</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">不关联项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
       <div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
       <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
