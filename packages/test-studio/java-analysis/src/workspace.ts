@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath } from 'node:fs/promises';
+import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { JavaSourceDiagnostic, JavaSourceFile, JavaSourceWorkspaceOptions, JavaSourceWorkspaceResult } from './types.js';
 
@@ -90,46 +90,82 @@ export async function loadJavaSourceWorkspace(
         continue;
       }
 
-      const metadata = await lstat(resolved);
-      if (!metadata.isFile()) {
-        diagnostics.push({
-          code: 'NOT_A_FILE',
-          path: relativePath,
-          message: 'Selected source path is not a regular file',
-        });
-        continue;
-      }
-      if (metadata.size > limits.maxFileBytes) {
-        diagnostics.push({
-          code: 'FILE_SIZE_LIMIT',
-          path: relativePath,
-          message: `File is ${metadata.size} bytes; per-file limit is ${limits.maxFileBytes}`,
-        });
-        continue;
-      }
-      if (totalBytes + metadata.size > limits.maxTotalBytes) {
-        diagnostics.push({
-          code: 'TOTAL_SIZE_LIMIT',
-          path: relativePath,
-          message: `Workspace source limit of ${limits.maxTotalBytes} bytes would be exceeded`,
-        });
-        break;
-      }
-
-      const bytes = await readFile(resolved);
-      let content: string;
+      const handle = await open(resolved, 'r');
       try {
-        content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      } catch {
-        diagnostics.push({
-          code: 'INVALID_UTF8',
-          path: relativePath,
-          message: 'Java source is not valid UTF-8',
-        });
-        continue;
+        const metadata = await handle.stat();
+        if (!metadata.isFile()) {
+          diagnostics.push({
+            code: 'NOT_A_FILE',
+            path: relativePath,
+            message: 'Selected source path is not a regular file',
+          });
+          continue;
+        }
+        if (metadata.size > limits.maxFileBytes) {
+          diagnostics.push({
+            code: 'FILE_SIZE_LIMIT',
+            path: relativePath,
+            message: `File is ${metadata.size} bytes; per-file limit is ${limits.maxFileBytes}`,
+          });
+          continue;
+        }
+        const remainingBytes = limits.maxTotalBytes - totalBytes;
+        if (metadata.size > remainingBytes) {
+          diagnostics.push({
+            code: 'TOTAL_SIZE_LIMIT',
+            path: relativePath,
+            message: `Workspace source limit of ${limits.maxTotalBytes} bytes would be exceeded`,
+          });
+          break;
+        }
+
+        // Read in bounded chunks and allow one extra byte to detect a file that
+        // grows after stat(), without ever buffering beyond the configured limit.
+        const allowedBytes = Math.min(limits.maxFileBytes, remainingBytes);
+        const chunks: Buffer[] = [];
+        let byteLength = 0;
+        let exceededLimit = false;
+        while (byteLength <= allowedBytes) {
+          const chunk = Buffer.allocUnsafe(Math.min(64 * 1_024, allowedBytes - byteLength + 1));
+          const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, null);
+          if (bytesRead === 0) break;
+          byteLength += bytesRead;
+          if (byteLength > allowedBytes) {
+            exceededLimit = true;
+            break;
+          }
+          chunks.push(Buffer.from(chunk.subarray(0, bytesRead)));
+        }
+        if (exceededLimit) {
+          const isFileLimit = limits.maxFileBytes <= remainingBytes;
+          diagnostics.push({
+            code: isFileLimit ? 'FILE_SIZE_LIMIT' : 'TOTAL_SIZE_LIMIT',
+            path: relativePath,
+            message: isFileLimit
+              ? `File grew beyond the per-file limit of ${limits.maxFileBytes} bytes while being read`
+              : `Workspace source limit of ${limits.maxTotalBytes} bytes would be exceeded`,
+          });
+          if (!isFileLimit) break;
+          continue;
+        }
+
+        const bytes = Buffer.concat(chunks, byteLength);
+        let sourceText: string;
+        try {
+          sourceText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          diagnostics.push({
+            code: 'INVALID_UTF8',
+            path: relativePath,
+            message: 'Java source is not valid UTF-8',
+          });
+          continue;
+        }
+        totalBytes += bytes.byteLength;
+        sources.push({ path: relativePath, content: sourceText, byteLength: bytes.byteLength });
+      } finally {
+        await handle.close();
       }
-      totalBytes += bytes.byteLength;
-      sources.push({ path: relativePath, content, byteLength: bytes.byteLength });
     } catch (error) {
       diagnostics.push({
         code: 'READ_FAILED',
