@@ -21272,9 +21272,6 @@ importers:
       '@ai-test-studio/domain':
         specifier: workspace:~
         version: link:../../test-studio/domain
-      '@ai-test-studio/performance-engine':
-        specifier: workspace:*
-        version: link:../../test-studio/performance-engine
       playwright:
         specifier: 1.61.1
         version: 1.61.1
@@ -21294,6 +21291,9 @@ importers:
       '@ai-test-studio/api-import':
         specifier: workspace:~
         version: link:../../test-studio/api-import
+      '@ai-test-studio/performance-engine':
+        specifier: workspace:~
+        version: link:../../test-studio/performance-engine
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
@@ -21327,6 +21327,10 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.3.1
+    peerDependencies:
+      '@ai-test-studio/performance-engine':
+        specifier: workspace:~
+        version: link:../../test-studio/performance-engine
 
 packages:
 
