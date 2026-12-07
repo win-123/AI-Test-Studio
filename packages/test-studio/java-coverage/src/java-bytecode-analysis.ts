@@ -1,3 +1,16 @@
+export type JavaBytecodeAnnotationValue =
+  | { kind: 'string'; value: string }
+  | { kind: 'enum'; typeName: string; constantName: string }
+  | { kind: 'class'; descriptor: string }
+  | { kind: 'constant'; constantPoolIndex: number }
+  | { kind: 'annotation'; annotation: JavaBytecodeAnnotation }
+  | { kind: 'array'; values: JavaBytecodeAnnotationValue[] };
+
+export interface JavaBytecodeAnnotation {
+  descriptor: string;
+  values: Record<string, JavaBytecodeAnnotationValue>;
+}
+
 export interface JavaBytecodeCall {
   callerName: string;
   callerDescriptor: string;
@@ -20,6 +33,7 @@ export interface JavaBytecodeMethod {
   codeLength: number;
   lineNumbers: Array<{ bytecodeOffset: number; line: number }>;
   calls: JavaBytecodeCall[];
+  annotations: JavaBytecodeAnnotation[];
 }
 
 export interface JavaBytecodeAnalysis {
@@ -30,6 +44,7 @@ export interface JavaBytecodeAnalysis {
   minorVersion: number;
   accessFlags: number;
   sourceFile: string | null;
+  annotations: JavaBytecodeAnnotation[];
   methods: JavaBytecodeMethod[];
   calls: JavaBytecodeCall[];
   diagnostics: string[];
@@ -155,6 +170,52 @@ function dynamicReference(pool: CpEntry[], index: number): { name: string; descr
   const nameAndType = pool[entry.nameAndTypeIndex];
   if (nameAndType?.tag !== 12) throw new Error('Invalid invokedynamic NameAndType constant');
   return { name: utf8(pool, nameAndType.nameIndex), descriptor: utf8(pool, nameAndType.descriptorIndex) };
+}
+
+function readAnnotationValue(reader: ClassReader, pool: CpEntry[], depth = 0): JavaBytecodeAnnotationValue {
+  if (depth > 32) throw new Error('Java annotation nesting exceeds the supported depth');
+  const tag = String.fromCharCode(reader.u1());
+  if (tag === 's') return { kind: 'string', value: utf8(pool, reader.u2()) };
+  if (tag === 'e') return { kind: 'enum', typeName: utf8(pool, reader.u2()), constantName: utf8(pool, reader.u2()) };
+  if (tag === 'c') return { kind: 'class', descriptor: utf8(pool, reader.u2()) };
+  if (tag === '@') return { kind: 'annotation', annotation: readAnnotation(reader, pool, depth + 1) };
+  if (tag === '[') {
+    const count = reader.u2();
+    if (count > 10_000) throw new Error('Java annotation array exceeds the supported item limit');
+    return { kind: 'array', values: Array.from({ length: count }, () => readAnnotationValue(reader, pool, depth + 1)) };
+  }
+  if ('BCDFIJSZ'.includes(tag)) return { kind: 'constant', constantPoolIndex: reader.u2() };
+  throw new Error(`Unsupported Java annotation element tag: ${tag}`);
+}
+
+function readAnnotation(reader: ClassReader, pool: CpEntry[], depth = 0): JavaBytecodeAnnotation {
+  if (depth > 32) throw new Error('Java annotation nesting exceeds the supported depth');
+  const descriptor = utf8(pool, reader.u2());
+  const pairCount = reader.u2();
+  const values: Record<string, JavaBytecodeAnnotationValue> = {};
+  for (let i = 0; i < pairCount; i++) {
+    const name = utf8(pool, reader.u2());
+    if (Object.hasOwn(values, name)) throw new Error(`Duplicate Java annotation element: ${name}`);
+    values[name] = readAnnotationValue(reader, pool, depth + 1);
+  }
+  return { descriptor, values };
+}
+
+function readAnnotationAttribute(reader: ClassReader, pool: CpEntry[]): JavaBytecodeAnnotation[] {
+  const count = reader.u2();
+  if (count > 10_000) throw new Error('Java annotation count exceeds the supported item limit');
+  return Array.from({ length: count }, () => readAnnotation(reader, pool));
+}
+
+function appendAnnotations(
+  attributeName: string,
+  attribute: ClassReader,
+  pool: CpEntry[],
+  annotations: JavaBytecodeAnnotation[],
+): void {
+  if (attributeName === 'RuntimeVisibleAnnotations' || attributeName === 'RuntimeInvisibleAnnotations') {
+    annotations.push(...readAnnotationAttribute(attribute, pool));
+  }
 }
 
 function instructionLength(code: Uint8Array, offset: number): number {
@@ -284,19 +345,23 @@ export function analyzeJavaClassFile(bytes: Uint8Array, options: JavaBytecodeOpt
     const descriptor = utf8(pool, reader.u2());
     const attributeCount = reader.u2();
     let codeInfo = { maxStack: null as number | null, maxLocals: null as number | null, codeLength: 0, lineNumbers: [] as Array<{bytecodeOffset:number;line:number}>, calls: [] as JavaBytecodeCall[] };
+    const annotations: JavaBytecodeAnnotation[] = [];
     for (let j = 0; j < attributeCount; j++) {
       const attributeName = utf8(pool, reader.u2());
       const attribute = reader.sub(reader.u4());
       if (attributeName === 'Code') codeInfo = readCodeAttribute(attribute, pool, name, descriptor);
+      appendAnnotations(attributeName, attribute, pool, annotations);
     }
-    methods.push({ name, descriptor, accessFlags: flags, ...codeInfo });
+    methods.push({ name, descriptor, accessFlags: flags, annotations, ...codeInfo });
   }
   const sourceFileAttribute = { value: null as string | null };
+  const classAnnotations: JavaBytecodeAnnotation[] = [];
   const classAttributeCount = reader.u2();
   for (let i = 0; i < classAttributeCount; i++) {
     const name = utf8(pool, reader.u2());
     const attribute = reader.sub(reader.u4());
     if (name === 'SourceFile') sourceFileAttribute.value = utf8(pool, attribute.u2());
+    appendAnnotations(name, attribute, pool, classAnnotations);
   }
   const calls = methods.flatMap(method => method.calls);
   for (const call of calls) {
@@ -306,7 +371,7 @@ export function analyzeJavaClassFile(bytes: Uint8Array, options: JavaBytecodeOpt
   }
   return {
     className: thisName, superName, interfaces, majorVersion, minorVersion,
-    accessFlags, sourceFile: sourceFileAttribute.value, methods, calls, diagnostics: [],
+    accessFlags, sourceFile: sourceFileAttribute.value, annotations: classAnnotations, methods, calls, diagnostics: [],
   };
 }
 
