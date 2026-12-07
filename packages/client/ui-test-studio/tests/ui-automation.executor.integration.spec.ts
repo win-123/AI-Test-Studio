@@ -3,12 +3,13 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { executeUiAutomationAsset } from '../src/ui-automation-executor.js'
+import { executeUiAutomationAsset, startUiAutomationRecording, stopUiAutomationRecording } from '../src/ui-automation-executor.js'
 import type { UiAutomationAsset } from '../src/ui-automation.js'
 
 const enabled = process.env.TEST_UI_AUTOMATION_BROWSER === '1'
 const servers: Array<ReturnType<typeof createServer>> = []
 const workspaces: string[] = []
+const recordingIds: string[] = []
 
 async function startServer(handler: (url: URL, response: import('node:http').ServerResponse) => void): Promise<string> {
   const server = createServer((request, response) => {
@@ -34,8 +35,36 @@ function asset(steps: UiAutomationAsset['steps']): UiAutomationAsset {
 }
 
 afterEach(async () => {
+  await Promise.all(recordingIds.splice(0).map(id => stopUiAutomationRecording(id).catch(() => undefined)))
   await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => resolve()))))
   await Promise.all(workspaces.splice(0).map(path => rm(path, { recursive: true, force: true })))
+})
+
+describe('visible browser action recorder', () => {
+  it.skipIf(!enabled)('captures semantic actions without recording password values', async () => {
+    const origin = await startServer((_url, response) => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end(`<!doctype html><html><body>
+        <form><label>Email <input type="email" aria-label="Email"></label>
+        <label>Password <input type="password" aria-label="Password"></label>
+        <button type="button">Sign in</button></form></body></html>`)
+    })
+    const session = await startUiAutomationRecording({
+      allowedOrigins: [origin], allowHttp: true, startUrl: origin + '/login',
+      headless: true, captureTextValues: false,
+    })
+    recordingIds.push(session.recordingId)
+    await session.page.getByLabel('Email').fill('person@example.test')
+    await session.page.getByLabel('Password').fill('never-persist-this-password')
+    await session.page.getByRole('button', { name: 'Sign in' }).click()
+    await session.page.waitForTimeout(100)
+    const result = await stopUiAutomationRecording(session.recordingId)
+    recordingIds.splice(recordingIds.indexOf(session.recordingId), 1)
+    expect(result.steps.map(step => step.kind)).toEqual(['navigate', 'fill', 'click', 'screenshot'])
+    expect(result.steps.find(step => step.kind === 'fill')).toMatchObject({ value: '' })
+    expect(JSON.stringify(result.steps)).not.toContain('never-persist-this-password')
+    expect(JSON.stringify(result.steps)).not.toContain('Password')
+  })
 })
 
 describe('local Playwright executor integration', () => {
