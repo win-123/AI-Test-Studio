@@ -75,6 +75,30 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]).toMatchObject({ resolution: 'resolved', targetId: targetMethod.id, reason: 'cross-file-type-match' });
   });
 
+  it('does not match wildcard imports by a partial package-name prefix', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'BillingService';
+    call.name = 'charge';
+    callerSource.imports = [{ name: 'demo.billing.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } }];
+    const base = source().declarations[0];
+    const method = source().declarations[2];
+    if (!base || !method) throw new Error('Billing fixture is incomplete');
+    const wrongPackage: JavaParsedSource = { ...source(), path: 'src/BillingService.java', packageName: 'demo.billingExtra', declarations: [{ ...base, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.billingExtra.BillingService' }, { ...method, id: 'Billing#method:charge:1', name: 'charge', qualifiedName: 'demo.billingExtra.BillingService.charge', ownerId: 'Billing#class:0' }], imports: [], callSites: [] };
+    const graph = buildJavaCallGraph([callerSource, wrongPackage]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null });
+  });
+
+  it('does not resolve super calls to methods declared on the current type', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'super';
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'unsupported-super-dispatch' });
+  });
+
   it('does not guess when a simple receiver name is ambiguous across packages', () => {
     const callerSource = source();
     const call = callerSource.callSites[0];

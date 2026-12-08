@@ -17,7 +17,7 @@ export interface JavaCallGraphEdge {
   callSiteId: string;
   targetId: string | null;
   resolution: JavaCallResolution;
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch';
 }
 
 export interface JavaCallGraph {
@@ -72,7 +72,10 @@ function resolveReceiverType(source: JavaParsedSource, receiver: string, sources
       if (declaration.name !== simpleName) return false;
       if (candidateSource.packageName === source.packageName) return true;
       if (explicitImports.some(item => item.name === declaration.qualifiedName)) return true;
-      return wildcardImports.some(item => declaration.qualifiedName.startsWith(item.name.slice(0, -1)));
+      return wildcardImports.some(item => {
+        const packageName = item.name.slice(0, -1);
+        return declaration.qualifiedName.startsWith(packageName + '.');
+      });
     }));
   const unique = new Map(candidates.map(type => [type.id, type]));
   if (unique.size === 1) return { type: [...unique.values()][0] ?? null, ambiguous: false };
@@ -83,7 +86,8 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
   const receiver = call.receiver?.trim();
   let targetType: JavaDeclaration | null = null;
   let crossFile = false;
-  if (!receiver || receiver === 'this' || receiver === 'super') targetType = enclosingType(caller, byId);
+  if (receiver === 'super') return { candidates: [], reason: 'unsupported-super-dispatch' };
+  if (!receiver || receiver === 'this') targetType = enclosingType(caller, byId);
   else {
     const resolved = resolveReceiverType(source, receiver, sources);
     if (resolved.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
@@ -100,11 +104,11 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
 }
 
 /**
- * Builds a deliberately conservative, source-local call graph.
- * It resolves only unqualified/this/super calls to a unique same-type method
- * and constructor expressions to a unique same-compilation-unit type constructor.
- * Cross-type dispatch, imports, inheritance, reflection, and dynamic receivers
- * remain unresolved rather than being guessed.
+ * Builds a deliberately conservative call graph over the selected source set.
+ * It resolves unique same-type calls and type-qualified receiver calls when the
+ * selected declarations and package/import metadata identify one candidate.
+ * It does not perform Java compiler symbol binding, infer variable receiver types,
+ * or model inheritance/virtual dispatch, reflection, or external dependencies.
  */
 export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCallGraph {
   const declarations = sources.flatMap((source) => source.declarations);
