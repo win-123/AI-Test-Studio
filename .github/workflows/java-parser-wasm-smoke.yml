@@ -13,6 +13,8 @@ on:
     paths:
       - "packages/test-studio/java-analysis/**"
       - "packages/client/ui-test-studio/**"
+      - "apps/desktop/**"
+      - "apps/desktop-host/**"
       - "scripts/verify-java-tree-sitter-wasm.mjs"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -113,3 +115,29 @@ jobs:
             parser.delete()
           }
           NODE
+
+  desktop-packaged-runtime:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Install the frozen workspace dependency graph
+        run: pnpm install --frozen-lockfile
+      - name: Build an unsigned local Desktop app and smoke its packaged runtime
+        shell: bash
+        run: |
+          if [ "$(uname -m)" = "arm64" ]; then
+            target=mac-arm64
+          else
+            target=mac-x64
+          fi
+          pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/package-target.ts "$target" --unsigned --dir
