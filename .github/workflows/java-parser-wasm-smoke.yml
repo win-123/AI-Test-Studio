@@ -7,10 +7,15 @@ on:
       - "scripts/verify-java-tree-sitter-wasm.mjs"
       - ".github/workflows/java-parser-wasm-smoke.yml"
   push:
-    branches: [main]
+    branches:
+      - main
+      - codex/phase20-java-parser-range-guard
     paths:
       - "packages/test-studio/java-analysis/**"
+      - "packages/client/ui-test-studio/**"
       - "scripts/verify-java-tree-sitter-wasm.mjs"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/java-parser-wasm-smoke.yml"
 
 permissions:
@@ -61,3 +66,50 @@ jobs:
           JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
         shell: pwsh
         run: '& "$env:INSTALL_DIR/node_modules/.bin/tsx.cmd" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"'
+
+  host-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Install the frozen workspace dependency graph
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Typecheck the Host project and referenced Java analysis package
+        run: pnpm exec tsc -b packages/client/ui-test-studio/tsconfig.host.json --pretty false
+      - name: Bundle the Test Studio Host package
+        run: pnpm --filter @deepseek-ai/dsh-client-ui-test-studio run bundle
+      - name: Load the pinned Java WASM grammar from the Host package dependency context
+        working-directory: packages/client/ui-test-studio
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { fileURLToPath } from 'node:url'
+          import { Language, Parser } from 'web-tree-sitter'
+          import { wasmURL } from '@2h2d/tree-sitter-wasms'
+
+          await Parser.init()
+          const parser = new Parser()
+          try {
+            const grammarUrl = wasmURL('java')
+            const language = await Language.load(fileURLToPath(grammarUrl))
+            parser.setLanguage(language)
+            const tree = parser.parse('package smoke; class HostRuntimeSmoke { void run() {} }')
+            try {
+              assert.equal(tree.rootNode.type, 'program')
+              assert.equal(tree.rootNode.hasError, false)
+            } finally {
+              tree.delete()
+            }
+          } finally {
+            parser.delete()
+          }
+          NODE
