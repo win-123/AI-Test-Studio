@@ -1,0 +1,37 @@
+name: Java parser WASM smoke
+
+on:
+  pull_request:
+    paths:
+      - "packages/test-studio/java-analysis/**"
+      - "scripts/verify-java-tree-sitter-wasm.mjs"
+      - ".github/workflows/java-parser-wasm-smoke.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/test-studio/java-analysis/**"
+      - "scripts/verify-java-tree-sitter-wasm.mjs"
+      - ".github/workflows/java-parser-wasm-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  java-parser-wasm-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - name: Install exact parser runtime and grammar package
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+        run: |
+          npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1
+          cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Load Java WASM and parse a Java fixture
+        run: node "${{ runner.temp }}/java-parser-smoke/verify-java-tree-sitter-wasm.mjs"
