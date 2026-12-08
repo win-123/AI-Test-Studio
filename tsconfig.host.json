@@ -8,6 +8,7 @@
     "rewriteRelativeImportExtensions": false
   },
   "include": [
+    "packages/client/ui-test-studio/tests/java-analysis-host.spec.ts",
     "packages/test-studio/api-import/src/**/*.ts",
     "packages/test-studio/api-import/tests/**/*.ts",
     "apps/web/tests/device-pairing.e2e.ts",
