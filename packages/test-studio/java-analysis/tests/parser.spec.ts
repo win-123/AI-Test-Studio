@@ -75,6 +75,23 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(result.declarations).toEqual([]);
   });
 
+  it('rejects malformed optional parser metadata without throwing', () => {
+    const malformedMethod = {
+      kind: 'methodDeclaration', name: 'pay', parameterTypes: 'java.lang.String',
+      modifiers: ['public'], annotations: [], range: range(10, 20),
+    } as unknown as JavaSyntaxNode;
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [malformedMethod],
+    };
+    expect(() => parseJavaSource(source, backend(tree))).not.toThrow();
+    const result = parseJavaSource(source, backend(tree));
+    expect(result.diagnostics[0]).toMatchObject({
+      code: 'INVALID_SYNTAX_TREE',
+      path: source.path,
+    });
+    expect(result.declarations).toEqual([]);
+  });
+
   it('rejects unnamed declarations and duplicate package declarations', () => {
     const tree: JavaSyntaxNode = { kind: 'compilationUnit', range: range(0, source.content.length), children: [
       { kind: 'packageDeclaration', name: 'a', range: range(0, 1) },
