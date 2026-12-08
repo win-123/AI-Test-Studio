@@ -86,7 +86,9 @@ describe('Tree-sitter Java backend mapping', () => {
     expect(result.packageName).toBe('com.acme');
     expect(result.imports).toMatchObject([{ name: 'java.util.Collections.*', isStatic: true, isWildcard: true }]);
     expect(result.declarations.map(item => item.qualifiedName)).toEqual(['com.acme.Pay', 'com.acme.Pay.run']);
-    expect(result.declarations[0]?.superTypes).toEqual(['BasePay', 'Payable']);
+    expect(result.declarations[0]).toMatchObject({
+      superClass: 'BasePay', interfaces: ['Payable'], superTypes: ['BasePay', 'Payable'],
+    });
     expect(result.callSites).toHaveLength(2);
     expect(result.callSites[0]).toMatchObject({
       kind: 'methodInvocation', name: 'charge', receiver: 'svc', argumentCount: 1,
