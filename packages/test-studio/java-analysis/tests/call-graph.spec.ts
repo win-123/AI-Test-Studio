@@ -39,10 +39,11 @@ describe('Java source-local call graph', () => {
 
   it('does not guess when overload arity is unavailable', () => {
     const parsed = source();
-    parsed.declarations.push({
-      ...parsed.declarations[2]!, id: 'A#method:work:3', signature: 'work(Integer)',
-    });
-    parsed.callSites[0]!.argumentCount = null;
+    const existingTarget = parsed.declarations.find(declaration => declaration.id === 'A#method:work:2');
+    const call = parsed.callSites[0];
+    if (!existingTarget || !call) throw new Error('Call graph fixture is incomplete');
+    parsed.declarations.push({ ...existingTarget, id: 'A#method:work:3', signature: 'work(Integer)' });
+    call.argumentCount = null;
     const graph = buildJavaCallGraph([parsed]);
     expect(graph.edges[0]).toMatchObject({ resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads' });
     expect(graph.ambiguousCount).toBe(1);
@@ -50,14 +51,18 @@ describe('Java source-local call graph', () => {
 
   it('leaves external or dynamic receivers unresolved', () => {
     const parsed = source();
-    parsed.callSites[0]!.receiver = 'paymentService';
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.receiver = 'paymentService';
     const graph = buildJavaCallGraph([parsed]);
     expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'external-or-dynamic-receiver' });
   });
 
   it('keeps call sites without a caller declaration out of the graph', () => {
     const parsed = source();
-    parsed.callSites[0]!.callerDeclarationId = null;
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.callerDeclarationId = null;
     const graph = buildJavaCallGraph([parsed]);
     expect(graph.edges).toEqual([]);
   });
