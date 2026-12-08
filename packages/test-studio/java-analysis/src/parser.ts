@@ -63,7 +63,7 @@ export interface JavaDeclaration {
   isAbstract: boolean;
   isDefault: boolean;
   isVarargs: boolean;
-  superTypes: string[];
+  superTypes?: string[];
   range: JavaSourceRange;
 }
 
