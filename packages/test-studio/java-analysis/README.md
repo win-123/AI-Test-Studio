@@ -16,7 +16,7 @@ Workspace-confined Java source ingestion and parser-neutral static analysis cont
 
 The package exposes `JavaParserBackend` and `parseJavaSource`. A backend must perform real Java grammar parsing and return the documented parser-neutral `JavaSyntaxNode` tree. The adapter deliberately does not use regular expressions or attempt to parse Java source heuristically.
 
-No concrete Java grammar package is bundled yet. The next integration step is to select and pin a maintained parser backend, then map its CST/AST nodes into this contract with compatibility fixtures. This separation keeps parser-specific node names out of the analysis model and lets the desktop Host choose a compatible implementation without loading native binaries or executing project build scripts.
+The package now includes a dependency-free Tree-sitter Java CST adapter (`createTreeSitterJavaBackend`). The Host supplies an initialized web-tree-sitter-compatible parser and owns WASM loading/disposal; the adapter maps the Java grammar root, declarations, imports, annotations, method calls, object creation, and multi-variable fields into the parser-neutral contract. The package does not yet bundle the grammar/runtime or initialize WASM itself. The selected candidate is `@2h2d/tree-sitter-wasms@0.2.1` with `web-tree-sitter@0.26.11`, but the dependency is intentionally not pinned until its published tarball, runtime loading, Electron packaging, and CI are verified.
 
 ## Usage
 
