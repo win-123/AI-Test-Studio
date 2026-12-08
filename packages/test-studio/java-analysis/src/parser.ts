@@ -252,7 +252,7 @@ export function parseJavaSource(
         isDefault: node.isDefault === true, isVarargs: node.isVarargs === true,
         ...(node.superClass === undefined ? {} : { superClass: node.superClass }),
         ...(node.interfaces === undefined ? {} : { interfaces: [...node.interfaces] }),
-        superTypes: [...(node.superTypes ?? node.interfaces ?? []), ...(node.superClass ? [node.superClass] : [])], range: node.range,
+        superTypes: [...(node.superTypes ?? [...(node.superClass ? [node.superClass] : []), ...(node.interfaces ?? [])])], range: node.range,
       });
       if (TYPE_KINDS.has(node.kind)) {
         nextOwnerId = id;
