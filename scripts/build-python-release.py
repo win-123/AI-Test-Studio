@@ -93,6 +93,7 @@ def main() -> None:
         subprocess.run(command, cwd=ROOT, env=None if environment is None else {**os.environ, **environment}, check=True)
     if not expected.is_file():
         raise RuntimeError(f"build did not produce expected wheel: {expected}")
+    report_wheel_contents(expected)
     verify_wheel(expected, args.package, wheel_version, None if args.platform is None else PLATFORMS[args.platform])
     print(expected)
 
@@ -227,6 +228,28 @@ def stage_runtime(destination: Path, version: str, executable: Path, executable_
     resources = executable_name.removeprefix("deepseek-harness-sdk-runtime-").removesuffix(".exe")
     # Wheels materialize interpreter aliases because pip does not restore symlinks.
     shutil.copytree(source_directory / resources, runtime_dir / resources)
+
+
+def report_wheel_contents(wheel: Path, limit: int = 30) -> None:
+    """Print the largest wheel members before size validation so CI failures are actionable."""
+    wheel_size = wheel.stat().st_size
+    print(f"Wheel payload report: {wheel.name} = {wheel_size} bytes")
+    with zipfile.ZipFile(wheel) as archive:
+        files = sorted(
+            (item for item in archive.infolist() if not item.is_dir()),
+            key=lambda item: item.file_size,
+            reverse=True,
+        )
+        total_uncompressed = sum(item.file_size for item in files)
+        total_compressed = sum(item.compress_size for item in files)
+        print(
+            f"Wheel members: {len(files)} files; "
+            f"{total_uncompressed} uncompressed bytes; "
+            f"{total_compressed} compressed payload bytes"
+        )
+        print(f"Largest {min(limit, len(files))} wheel members (uncompressed / compressed bytes):")
+        for item in files[:limit]:
+            print(f"  {item.file_size:>12} / {item.compress_size:>12}  {item.filename}")
 
 
 def verify_wheel(
