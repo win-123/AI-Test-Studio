@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,8 +11,9 @@ const roots: string[] = []
 
 async function createWorkspace(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ai-test-studio-java-host-'))
-  roots.push(root)
-  return root
+  const canonical = await realpath(root)
+  roots.push(canonical)
+  return canonical
 }
 
 afterEach(async () => {
