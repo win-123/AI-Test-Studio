@@ -101,4 +101,20 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(parseJavaSource(source, backend(tree)).diagnostics.map(item => item.code))
       .toEqual(['INVALID_SYNTAX_TREE', 'INVALID_SYNTAX_TREE']);
   });
+  it('rejects child syntax ranges that escape their parent node', () => {
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [
+        { kind: 'classDeclaration', name: 'PaymentController', range: range(10, 30), children: [
+          { kind: 'fieldDeclaration', name: 'service', type: 'PaymentService', range: range(9, 18) },
+        ] },
+      ],
+    };
+    const result = parseJavaSource(source, backend(tree));
+    expect(result.diagnostics[0]).toMatchObject({
+      code: 'INVALID_SYNTAX_TREE',
+      path: source.path,
+    });
+    expect(result.declarations.map(item => item.name)).toEqual(['PaymentController']);
+  });
+
 });
