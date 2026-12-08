@@ -54,7 +54,7 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(declaration).toMatchObject({
       superClass: 'BaseController',
       interfaces: ['Auditable', 'Closeable'],
-      superTypes: ['Auditable', 'Closeable', 'BaseController'],
+      superTypes: ['BaseController', 'Auditable', 'Closeable'],
     });
   });
 
