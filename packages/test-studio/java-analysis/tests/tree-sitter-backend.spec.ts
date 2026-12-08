@@ -27,32 +27,52 @@ function parser(rootNode: TreeSitterJavaNode): TreeSitterJavaParser {
 
 describe('Tree-sitter Java backend mapping', () => {
   it('maps package, imports, declarations and call sites', () => {
-    const sourceText = 'package com.acme; class Pay { void run() { svc.charge(id); new Request(id); } }'.padEnd(103, ' ');
-    const pkg = node('package_declaration', 'package com.acme;', 0, 17);
-    const imported = node('import_declaration', 'import static java.util.Collections.*;', 18, 56);
-    const methodName = node('identifier', 'run', 62, 65);
-    const returnType = node('void_type', 'void', 57, 61);
-    const parameterList = node('formal_parameters', '()', 65, 67);
-    const receiver = node('identifier', 'svc', 70, 73);
-    const callName = node('identifier', 'charge', 74, 80);
-    const args = node('argument_list', '(id)', 80, 84, [node('identifier', 'id', 81, 83)]);
-    const call = node('method_invocation', 'svc.charge(id)', 70, 84, [receiver, callName, args], {
-      object: receiver, name: callName, arguments: args,
-    });
-    const createdType = node('type_identifier', 'Request', 89, 96);
-    const createdArgs = node('argument_list', '(id)', 96, 100, [node('identifier', 'id', 97, 99)]);
-    const creation = node('object_creation_expression', 'new Request(id)', 85, 100, [createdType, createdArgs], {
-      type: createdType, arguments: createdArgs,
-    });
-    const body = node('block', '{ svc.charge(id); new Request(id); }', 68, 102, [call, creation]);
-    const method = node('method_declaration', 'void run() { ... }', 57, 102, [returnType, methodName, parameterList, body], {
-      name: methodName, type: returnType, parameters: parameterList,
-    });
-    const className = node('identifier', 'Pay', 25, 28);
-    const classBody = node('class_body', '{ ... }', 29, 103, [method]);
-    const klass = node('class_declaration', 'class Pay { ... }', 19, 103, [className, classBody], {
-      name: className, body: classBody,
-    });
+    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay { void run() { svc.charge(id); new Request(id); } }';
+    const at = (fragment: string, from = 0): number => {
+      const value = sourceText.indexOf(fragment, from);
+      if (value < 0) throw new Error(`Fixture text not found: ${fragment}`);
+      return value;
+    };
+    const packageStart = at('package com.acme;');
+    const importStart = at('import static');
+    const classStart = at('class Pay');
+    const methodStart = at('void run');
+    const bodyStart = at('{', methodStart);
+    const callStart = at('svc.charge(id)');
+    const creationStart = at('new Request(id)');
+    const classEnd = sourceText.length;
+    const pkg = node('package_declaration', 'package com.acme;', packageStart, packageStart + 'package com.acme;'.length);
+    const importText = 'import static java.util.Collections.*;';
+    const imported = node('import_declaration', importText, importStart, importStart + importText.length);
+    const methodName = node('identifier', 'run', at('run', methodStart), at('run', methodStart) + 3);
+    const returnType = node('void_type', 'void', methodStart, methodStart + 4);
+    const parameterList = node('formal_parameters', '()', at('()', methodStart), at('()', methodStart) + 2);
+    const receiver = node('identifier', 'svc', callStart, callStart + 3);
+    const callName = node('identifier', 'charge', callStart + 4, callStart + 10);
+    const argsStart = callStart + 'svc.charge'.length;
+    const args = node('argument_list', '(id)', argsStart, argsStart + 4, [
+      node('identifier', 'id', argsStart + 1, argsStart + 3),
+    ]);
+    const call = node('method_invocation', 'svc.charge(id)', callStart, callStart + 'svc.charge(id)'.length,
+      [receiver, callName, args], { object: receiver, name: callName, arguments: args });
+    const createdTypeStart = creationStart + 'new '.length;
+    const createdType = node('type_identifier', 'Request', createdTypeStart, createdTypeStart + 7);
+    const createdArgsStart = createdTypeStart + 7;
+    const createdArgs = node('argument_list', '(id)', createdArgsStart, createdArgsStart + 4, [
+      node('identifier', 'id', createdArgsStart + 1, createdArgsStart + 3),
+    ]);
+    const creation = node('object_creation_expression', 'new Request(id)', creationStart,
+      creationStart + 'new Request(id)'.length, [createdType, createdArgs],
+      { type: createdType, arguments: createdArgs });
+    const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation]);
+    const method = node('method_declaration', sourceText.slice(methodStart, classEnd - 1), methodStart, classEnd - 1,
+      [returnType, methodName, parameterList, body], { name: methodName, type: returnType, parameters: parameterList });
+    const classNameStart = classStart + 'class '.length;
+    const className = node('identifier', 'Pay', classNameStart, classNameStart + 3);
+    const classBodyStart = at('{', classStart);
+    const classBody = node('class_body', sourceText.slice(classBodyStart), classBodyStart, classEnd, [method]);
+    const klass = node('class_declaration', sourceText.slice(classStart), classStart, classEnd,
+      [className, classBody], { name: className, body: classBody });
     const root = node('program', sourceText, 0, sourceText.length, [pkg, imported, klass]);
     const result = parseJavaSource({
       path: 'src/Pay.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
