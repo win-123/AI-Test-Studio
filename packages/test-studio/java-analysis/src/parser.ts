@@ -157,12 +157,30 @@ export function parseJavaSource(
       stopped = true;
       return;
     }
+    const validStringArray = (value: unknown): boolean =>
+      value === undefined || (Array.isArray(value) && value.every(item => typeof item === 'string'));
+    const validOptionalString = (value: unknown): boolean =>
+      value === undefined || value === null || typeof value === 'string';
+    const validOptionalBoolean = (value: unknown): boolean =>
+      value === undefined || typeof value === 'boolean';
     if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
         'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
         'fieldDeclaration', 'annotation', 'other'].includes(node.kind)
+      || !validOptionalString(node.name)
+      || !validOptionalString(node.type)
+      || !validStringArray(node.parameterTypes)
+      || !validStringArray(node.modifiers)
+      || !validStringArray(node.annotations)
+      || !validOptionalBoolean(node.isStatic)
+      || !validOptionalBoolean(node.isAbstract)
+      || !validOptionalBoolean(node.isDefault)
+      || !validOptionalBoolean(node.isVarargs)
       || (node.children !== undefined && !Array.isArray(node.children))) {
-      result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: 'Parser backend returned a node with an invalid source range' });
+      result.diagnostics.push({
+        code: 'INVALID_SYNTAX_TREE', path: source.path,
+        message: 'Parser backend returned a node with invalid fields or source range',
+      });
       stopped = true;
       return;
     }
