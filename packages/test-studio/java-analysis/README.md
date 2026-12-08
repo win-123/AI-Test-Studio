@@ -21,16 +21,15 @@ The package now includes a dependency-free Tree-sitter Java CST adapter (`create
 ## Usage
 
 ```ts
-import { createTreeSitterJavaBackend, loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis';
-import type { TreeSitterJavaParser } from '@ai-test-studio/java-analysis';
+import { loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis';
+import type { JavaParserBackend } from '@ai-test-studio/java-analysis';
 
 const workspace = await loadJavaSourceWorkspace('/selected/project', [
   'src/main/java/com/acme/PaymentController.java',
 ]);
 
-// The Host initializes web-tree-sitter and loads the pinned Java WASM grammar.
-declare const treeSitterParser: TreeSitterJavaParser;
-const javaParser = createTreeSitterJavaBackend(treeSitterParser);
+// Supply a pinned Java grammar backend from the Host integration.
+declare const javaParser: JavaParserBackend;
 const parsed = workspace.sources.map(source => parseJavaSource(source, javaParser));
 ```
 

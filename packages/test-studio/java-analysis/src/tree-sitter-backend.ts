@@ -8,7 +8,7 @@ export interface TreeSitterJavaNode {
   readonly endIndex: number;
   readonly startPosition: { row: number; column: number };
   readonly endPosition: { row: number; column: number };
-  readonly namedChildren: readonly TreeSitterJavaNode[];
+  readonly namedChildren: readonly (TreeSitterJavaNode | null)[];
   readonly hasError?: boolean;
   childForFieldName(name: string): TreeSitterJavaNode | null;
 }
@@ -29,13 +29,39 @@ const TYPE_DECLARATIONS: Record<string, JavaSyntaxNode['kind']> = {
   annotation_type_declaration: 'annotationDeclaration',
 };
 
-function rangeOf(node: TreeSitterJavaNode): JavaSourceRange {
+function createUtf8OffsetMap(source: string): Int32Array {
+  const byteLength = new TextEncoder().encode(source).byteLength;
+  const offsets = new Int32Array(byteLength + 1);
+  offsets.fill(-1);
+  let byteOffset = 0;
+  let utf16Offset = 0;
+  for (const character of source) {
+    offsets[byteOffset] = utf16Offset;
+    const codePoint = character.codePointAt(0) ?? 0;
+    byteOffset += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+    utf16Offset += character.length;
+    offsets[byteOffset] = utf16Offset;
+  }
+  return offsets;
+}
+
+function rangeOf(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSourceRange {
+  const startOffset = utf8Offsets[node.startIndex];
+  const endOffset = utf8Offsets[node.endIndex];
+  if (startOffset === undefined || endOffset === undefined || startOffset < 0 || endOffset < 0) {
+    throw new RangeError('Tree-sitter node range is not aligned to UTF-8 character boundaries');
+  }
   return {
-    startOffset: node.startIndex,
-    endOffset: node.endIndex,
+    // Tree-sitter indices are UTF-8 byte offsets; the analysis contract uses JS UTF-16 offsets.
+    startOffset,
+    endOffset,
     startLine: node.startPosition.row + 1,
     endLine: node.endPosition.row + 1,
   };
+}
+
+function namedChildrenOf(node: TreeSitterJavaNode): TreeSitterJavaNode[] {
+  return node.namedChildren.filter((child): child is TreeSitterJavaNode => child !== null);
 }
 
 function field(node: TreeSitterJavaNode, name: string): TreeSitterJavaNode | null {
@@ -62,11 +88,11 @@ function packageName(node: TreeSitterJavaNode): string | undefined {
 }
 
 function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotations: string[] } {
-  const modifierNode = node.namedChildren.find(child => child.type === 'modifiers');
+  const modifierNode = namedChildrenOf(node).find(child => child.type === 'modifiers');
   if (!modifierNode) return { modifiers: [], annotations: [] };
   const modifiers: string[] = [];
   const annotations: string[] = [];
-  for (const child of modifierNode.namedChildren) {
+  for (const child of namedChildrenOf(modifierNode)) {
     if (child.type === 'annotation' || child.type === 'marker_annotation') {
       const annotationName = textOf(field(child, 'name')) ?? child.text.trim().replace(/^@/, '').split(/[ (]/, 1)[0];
       if (annotationName) annotations.push(annotationName);
@@ -83,7 +109,7 @@ function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; isV
   if (!parameters) return { parameterTypes: [], isVarargs: false };
   const parameterTypes: string[] = [];
   let isVarargs = false;
-  for (const parameter of parameters.namedChildren) {
+  for (const parameter of namedChildrenOf(parameters)) {
     const type = field(parameter, 'type');
     let value = textOf(type);
     if (!value) continue;
@@ -97,17 +123,18 @@ function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; isV
 }
 
 function argumentCount(node: TreeSitterJavaNode): number | undefined {
-  return field(node, 'arguments')?.namedChildren.length;
+  const args = field(node, 'arguments');
+  return args ? namedChildrenOf(args).length : undefined;
 }
 
-function mapChildren(node: TreeSitterJavaNode): JavaSyntaxNode[] {
+function mapChildren(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxNode[] {
   const result: JavaSyntaxNode[] = [];
-  for (const child of node.namedChildren) result.push(...mapNode(child));
+  for (const child of namedChildrenOf(node)) result.push(...mapNode(child, utf8Offsets));
   return result;
 }
 
-function mapNode(node: TreeSitterJavaNode): JavaSyntaxNode[] {
-  const base = { range: rangeOf(node) };
+function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxNode[] {
+  const base = { range: rangeOf(node, utf8Offsets) };
   if (node.type === 'package_declaration') {
     const name = packageName(node);
     return name ? [{ ...base, kind: 'packageDeclaration', name }] : [];
@@ -120,19 +147,19 @@ function mapNode(node: TreeSitterJavaNode): JavaSyntaxNode[] {
   const declarationKind = TYPE_DECLARATIONS[node.type];
   if (declarationKind) {
     const name = textOf(field(node, 'name'));
-    if (!name) return [{ ...base, kind: 'other', children: mapChildren(node) }];
+    if (!name) return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     const flags = modifiersOf(node);
     return [{
       ...base, kind: declarationKind, name, ...flags,
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
-      children: mapChildren(node),
+      children: mapChildren(node, utf8Offsets),
     }];
   }
 
   if (node.type === 'method_declaration' || node.type === 'constructor_declaration') {
     const name = textOf(field(node, 'name'));
-    if (!name) return [{ ...base, kind: 'other', children: mapChildren(node) }];
+    if (!name) return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     const flags = modifiersOf(node);
     const parameters = parametersOf(node);
     return [{
@@ -146,21 +173,21 @@ function mapNode(node: TreeSitterJavaNode): JavaSyntaxNode[] {
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
       isDefault: flags.modifiers.includes('default'),
-      children: mapChildren(node),
+      children: mapChildren(node, utf8Offsets),
     }];
   }
 
   if (node.type === 'field_declaration') {
-    const declarators = node.namedChildren.filter(child => child.type === 'variable_declarator');
+    const declarators = namedChildrenOf(node).filter(child => child.type === 'variable_declarator');
     const declaredType = textOf(field(node, 'type'));
     const flags = modifiersOf(node);
     if (declarators.length === 0) {
-      return [{ ...base, kind: 'other', children: mapChildren(node) }];
+      return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     }
     return declarators.map(declarator => ({
-      range: rangeOf(declarator),
+      range: rangeOf(declarator, utf8Offsets),
       kind: 'fieldDeclaration',
-      name: textOf(field(declarator, 'name')) ?? textOf(declarator.namedChildren[0] ?? null) ?? '',
+      name: textOf(field(declarator, 'name')) ?? textOf(namedChildrenOf(declarator)[0] ?? null) ?? '',
       type: declaredType,
       ...flags,
       isStatic: flags.modifiers.includes('static'),
@@ -174,8 +201,8 @@ function mapNode(node: TreeSitterJavaNode): JavaSyntaxNode[] {
       ...base, kind: 'methodInvocation', name,
       receiver: textOf(field(node, 'object')) ?? null,
       argumentCount: argumentCount(node),
-      children: mapChildren(node),
-    }] : [{ ...base, kind: 'other', children: mapChildren(node) }];
+      children: mapChildren(node, utf8Offsets),
+    }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }
 
   if (node.type === 'object_creation_expression') {
@@ -183,16 +210,16 @@ function mapNode(node: TreeSitterJavaNode): JavaSyntaxNode[] {
     return name ? [{
       ...base, kind: 'objectCreationExpression', name,
       argumentCount: argumentCount(node),
-      children: mapChildren(node),
-    }] : [{ ...base, kind: 'other', children: mapChildren(node) }];
+      children: mapChildren(node, utf8Offsets),
+    }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }
 
   if (node.type === 'annotation' || node.type === 'marker_annotation') {
     const name = textOf(field(node, 'name')) ?? node.text.trim().replace(/^@/, '').split(/[ (]/, 1)[0];
-    return [{ ...base, kind: 'annotation', name, children: mapChildren(node) }];
+    return [{ ...base, kind: 'annotation', name, children: mapChildren(node, utf8Offsets) }];
   }
 
-  return [{ ...base, kind: 'other', children: mapChildren(node) }];
+  return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
 }
 
 /**
@@ -216,7 +243,8 @@ export function createTreeSitterJavaBackend(
       if (root.hasError) {
         throw new SyntaxError('Java source contains Tree-sitter syntax errors');
       }
-      return { kind: 'compilationUnit', range: rangeOf(root), children: mapChildren(root) };
+      const utf8Offsets = createUtf8OffsetMap(source);
+      return { kind: 'compilationUnit', range: rangeOf(root, utf8Offsets), children: mapChildren(root, utf8Offsets) };
     },
   };
 }

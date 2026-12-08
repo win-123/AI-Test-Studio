@@ -93,6 +93,23 @@ describe('Tree-sitter Java backend mapping', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('converts Tree-sitter UTF-8 byte offsets into JavaScript UTF-16 offsets', () => {
+    const prefix = '// 注释🙂 ';
+    const sourceText = `${prefix}class A {}`;
+    const byteStart = new TextEncoder().encode(prefix).byteLength;
+    const byteLength = new TextEncoder().encode(sourceText).byteLength;
+    const className = node('identifier', 'A', byteStart + 6, byteStart + 7);
+    const klass = node('class_declaration', 'class A {}', byteStart, byteLength, [className], { name: className });
+    const root = node('program', sourceText, 0, byteLength, [klass]);
+    const result = parseJavaSource({
+      path: 'src/Unicode.java', content: sourceText, byteLength,
+    }, createTreeSitterJavaBackend(parser(root)));
+
+    expect(result.declarations[0]?.range.startOffset).toBe(prefix.length);
+    expect(result.declarations[0]?.range.endOffset).toBe(sourceText.length);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('rejects an unexpected root and grammar-recovered syntax errors', () => {
     const wrongRoot = node('compilation_unit', '', 0, 0);
     expect(() => createTreeSitterJavaBackend(parser(wrongRoot)).parse('', 'src/A.java')).toThrow(/Unexpected Java grammar root/);
