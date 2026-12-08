@@ -122,9 +122,10 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       }
 
       const resolution: JavaCallResolution = candidates.length === 1 ? 'resolved' : candidates.length > 1 ? 'ambiguous' : 'unresolved';
+      const target = resolution === 'resolved' ? candidates[0] : undefined;
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,
-        targetId: resolution === 'resolved' ? candidates[0]!.id : null,
+        targetId: target?.id ?? null,
         resolution, reason,
       });
     }
