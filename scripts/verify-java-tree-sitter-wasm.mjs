@@ -27,7 +27,7 @@ try {
   const tree = parser.parse(source);
   try {
     assert.equal(tree.rootNode.type, "program", "Java grammar should produce a program root");
-    assert.equal(tree.rootNode.hasError(), false, "valid Java fixture should parse without errors");
+    assert.equal(tree.rootNode.hasError, false, "valid Java fixture should parse without errors");
 
     const methods = [];
     const invocations = [];
