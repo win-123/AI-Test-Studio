@@ -4,7 +4,8 @@ export type JavaSyntaxKind =
   | 'compilationUnit' | 'packageDeclaration' | 'importDeclaration'
   | 'classDeclaration' | 'interfaceDeclaration' | 'enumDeclaration'
   | 'recordDeclaration' | 'annotationDeclaration' | 'methodDeclaration'
-  | 'constructorDeclaration' | 'fieldDeclaration' | 'annotation' | 'other';
+  | 'constructorDeclaration' | 'fieldDeclaration' | 'methodInvocation'
+  | 'objectCreationExpression' | 'annotation' | 'other';
 
 export interface JavaSourceRange {
   /** UTF-16 offsets, matching JavaScript string indexing. */
@@ -25,6 +26,10 @@ export interface JavaSyntaxNode {
   isAbstract?: boolean;
   isDefault?: boolean;
   isVarargs?: boolean;
+  /** Receiver expression text for method calls, when present. */
+  receiver?: string | null;
+  /** Number of arguments, when the backend can determine it. */
+  argumentCount?: number;
   range: JavaSourceRange;
   children?: JavaSyntaxNode[];
 }
@@ -68,12 +73,23 @@ export interface JavaParseDiagnostic {
   range?: JavaSourceRange;
 }
 
+export interface JavaCallSite {
+  id: string;
+  kind: 'methodInvocation' | 'objectCreationExpression';
+  callerDeclarationId: string | null;
+  name: string;
+  receiver: string | null;
+  argumentCount: number | null;
+  range: JavaSourceRange;
+}
+
 export interface JavaParsedSource {
   path: string;
   parser: { id: string; grammarVersion: string };
   packageName: string | null;
   imports: JavaImport[];
   declarations: JavaDeclaration[];
+  callSites: JavaCallSite[];
   diagnostics: JavaParseDiagnostic[];
 }
 
@@ -90,6 +106,7 @@ const TYPE_KINDS = new Set<JavaSyntaxKind>([
 const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
   ...TYPE_KINDS, 'methodDeclaration', 'constructorDeclaration', 'fieldDeclaration',
 ]);
+const CALL_SITE_KINDS = new Set<JavaSyntaxKind>(['methodInvocation', 'objectCreationExpression']);
 
 function validRange(range: JavaSourceRange | undefined, sourceLength: number): boolean {
   if (!range || typeof range !== 'object') return false;
@@ -122,7 +139,7 @@ export function parseJavaSource(
 
   const result: JavaParsedSource = {
     path: source.path, parser: { id: backend.id, grammarVersion: backend.grammarVersion },
-    packageName: null, imports: [], declarations: [], diagnostics: [],
+    packageName: null, imports: [], declarations: [], callSites: [], diagnostics: [],
   };
   let root: JavaSyntaxNode;
   try {
@@ -144,7 +161,7 @@ export function parseJavaSource(
 
   let visited = 0;
   let stopped = false;
-  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, parentRange: JavaSourceRange | null): void => {
+  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, callerId: string | null, parentRange: JavaSourceRange | null): void => {
     if (stopped) return;
     visited += 1;
     if (visited > maxNodes) {
@@ -163,13 +180,17 @@ export function parseJavaSource(
       value === undefined || value === null || typeof value === 'string';
     const validOptionalBoolean = (value: unknown): boolean =>
       value === undefined || typeof value === 'boolean';
+    const validOptionalCount = (value: unknown): boolean =>
+      value === undefined || (Number.isSafeInteger(value) && (value as number) >= 0);
     if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)
       || (parentRange !== null && (node.range.startOffset < parentRange.startOffset || node.range.endOffset > parentRange.endOffset))
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
         'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
-        'fieldDeclaration', 'annotation', 'other'].includes(node.kind)
+        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'annotation', 'other'].includes(node.kind)
       || !validOptionalString(node.name)
       || !validOptionalString(node.type)
+      || !validOptionalString(node.receiver)
+      || !validOptionalCount(node.argumentCount)
       || !validStringArray(node.parameterTypes)
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
@@ -195,6 +216,7 @@ export function parseJavaSource(
 
     let nextOwnerId = ownerId;
     let nextOwnerName = ownerName;
+    let nextCallerId = callerId;
     if (DECLARATION_KINDS.has(node.kind)) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Declaration node ${node.kind} has no name`, range: node.range });
@@ -216,9 +238,26 @@ export function parseJavaSource(
         nextOwnerId = id;
         nextOwnerName = qualifiedName;
       }
+      if (node.kind === 'methodDeclaration' || node.kind === 'constructorDeclaration') nextCallerId = id;
     }
-    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName, node.range);
+    if (CALL_SITE_KINDS.has(node.kind)) {
+      if (!node.name) {
+        result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Call-site node ${node.kind} has no name`, range: node.range });
+        stopped = true;
+        return;
+      }
+      result.callSites.push({
+        id: `${source.path}#${node.kind}:${node.name}:${node.range.startOffset}`,
+        kind: node.kind,
+        callerDeclarationId: callerId,
+        name: node.name,
+        receiver: node.receiver ?? null,
+        argumentCount: node.argumentCount ?? null,
+        range: node.range,
+      });
+    }
+    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName, nextCallerId, node.range);
   };
-  visit(root, 0, null, '', null);
+  visit(root, 0, null, '', null, null);
   return result;
 }
