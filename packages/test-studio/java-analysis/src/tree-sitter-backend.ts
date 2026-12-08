@@ -89,30 +89,36 @@ function packageName(node: TreeSitterJavaNode): string | undefined {
   return value || undefined;
 }
 
-function superTypesOf(node: TreeSitterJavaNode): string[] {
-  const directClauses = namedChildrenOf(node).filter(child =>
-    child.type === 'superclass' || child.type === 'super_interfaces' || child.type === 'extends_interfaces');
+function typeNamesOf(clause: TreeSitterJavaNode | null): string[] {
+  if (!clause) return [];
+  const typeNodes = new Set(['type_identifier', 'scoped_type_identifier', 'generic_type', 'annotated_type']);
+  const collect = (node: TreeSitterJavaNode): string[] => {
+    if (typeNodes.has(node.type)) return [node.text.trim()].filter(Boolean);
+    return namedChildrenOf(node).flatMap(collect);
+  };
+  return [...new Set(collect(clause))];
+}
+
+function superClassOf(node: TreeSitterJavaNode): string | undefined {
+  const clause = field(node, 'superclass')
+    ?? namedChildrenOf(node).find(child => child.type === 'superclass')
+    ?? null;
+  return typeNamesOf(clause)[0];
+}
+
+function interfacesOf(node: TreeSitterJavaNode): string[] {
   const clauses = [
-    field(node, 'superclass'),
     field(node, 'interfaces'),
-    field(node, 'super_interfaces'),
-    field(node, 'extends_interfaces'),
-    ...directClauses,
+    ...namedChildrenOf(node).filter(child =>
+      child.type === 'super_interfaces' || child.type === 'extends_interfaces'),
   ].filter((item, index, all): item is TreeSitterJavaNode =>
     item !== null && all.indexOf(item) === index);
-  const output: string[] = [];
-  for (const clause of clauses) {
-    const candidates = clause.type === 'type_list'
-      ? namedChildrenOf(clause)
-      : ['type_identifier', 'scoped_type_identifier', 'generic_type', 'annotated_type'].includes(clause.type)
-        ? [clause]
-        : namedChildrenOf(clause).flatMap(child => child.type === 'type_list' ? namedChildrenOf(child) : [child]);
-    for (const candidate of candidates) {
-      const value = candidate.text.trim();
-      if (value && !output.includes(value)) output.push(value);
-    }
-  }
-  return output;
+  return [...new Set(clauses.flatMap(typeNamesOf))];
+}
+
+function superTypesOf(node: TreeSitterJavaNode): string[] {
+  const superClass = superClassOf(node);
+  return [...new Set([...(superClass ? [superClass] : []), ...interfacesOf(node)])];
 }
 
 function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotations: string[] } {
@@ -178,7 +184,9 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     if (!name) return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     const flags = modifiersOf(node);
     return [{
-      ...base, kind: declarationKind, name, ...flags, superTypes: superTypesOf(node),
+      ...base, kind: declarationKind, name, ...flags,
+      ...(superClassOf(node) ? { superClass: superClassOf(node) } : {}),
+      interfaces: interfacesOf(node), superTypes: superTypesOf(node),
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
       children: mapChildren(node, utf8Offsets),
