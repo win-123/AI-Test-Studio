@@ -115,3 +115,23 @@ The parser compatibility spike selected a dependency-free Tree-sitter Java CST a
 The Host owns parser initialization and disposal through its Cordis effect lifecycle. It exposes `POST /api/test-studio/projects/java-analysis`, accepting `{ projectId, paths }` where `paths` contains 1–100 selected workspace-relative Java paths. The route requires the project's previously authorized workspace, verifies its canonical path again, rejects invalid/out-of-root file paths through the workspace loader, limits each file to 256 KiB and the selected set to 2 MiB, caps syntax traversal at 50,000 nodes and 128 levels, and caps the serialized response at 2 MiB. It returns parsed declarations, call sites, diagnostics, and the conservative local call graph. It never executes source code or invokes a build tool. Parser initialization failures return HTTP 503 while leaving unrelated Test Studio endpoints available.
 
 This is Host source integration, not yet a completed Desktop packaging acceptance. The current integration still requires CI typecheck/build and security-test verification, plus an Electron packaged-runtime smoke proving that the grammar WASM can be resolved and loaded from the final application package. Until those checks pass, do not describe the feature as fully integrated or start the next phase.
+
+
+### Host request example
+
+After authorizing the project's workspace through the existing project workspace selection flow, submit only selected paths relative to that workspace:
+
+```http
+POST /api/test-studio/projects/java-analysis
+Content-Type: application/json
+
+{
+  "projectId": "payments",
+  "paths": [
+    "src/main/java/com/example/payment/PaymentController.java",
+    "src/main/java/com/example/payment/PaymentService.java"
+  ]
+}
+```
+
+The response includes each file's parser metadata, package/import information, declarations, call sites and diagnostics, plus a conservative call graph. Unresolved and ambiguous edges remain explicit; this is not javac symbol binding.
