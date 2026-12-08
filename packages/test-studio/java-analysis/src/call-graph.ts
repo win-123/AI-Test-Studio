@@ -17,7 +17,7 @@ export interface JavaCallGraphEdge {
   callSiteId: string;
   targetId: string | null;
   resolution: JavaCallResolution;
-  reason: 'same-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver';
 }
 
 export interface JavaCallGraph {
@@ -58,21 +58,44 @@ function signatureArity(signature: string | null): number | null {
   return count;
 }
 
-function candidateMethods(
-  source: JavaParsedSource,
-  caller: JavaDeclaration,
-  call: JavaCallSite,
-  byId: Map<string, JavaDeclaration>,
-): JavaDeclaration[] {
-  const type = enclosingType(caller, byId);
-  if (!type) return [];
+function resolveReceiverType(source: JavaParsedSource, receiver: string, sources: readonly JavaParsedSource[]): { type: JavaDeclaration | null; ambiguous: boolean } {
+  const normalized = receiver.trim();
+  if (!/^[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*$/.test(normalized)) return { type: null, ambiguous: false };
+  const simpleName = normalized.split('.').at(-1) ?? normalized;
+  const explicitImports = source.imports.filter(item => !item.isStatic && !item.isWildcard && item.name.endsWith('.' + simpleName));
+  const wildcardImports = source.imports.filter(item => !item.isStatic && item.isWildcard);
+  const candidates = sources.flatMap(candidateSource => candidateSource.declarations
+    .filter(declaration => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(declaration.kind))
+    .filter(declaration => {
+      if (normalized.includes('.')) return declaration.qualifiedName === normalized
+        || declaration.qualifiedName === (source.packageName ? source.packageName + '.' : '') + normalized;
+      if (declaration.name !== simpleName) return false;
+      if (candidateSource.packageName === source.packageName) return true;
+      if (explicitImports.some(item => item.name === declaration.qualifiedName)) return true;
+      return wildcardImports.some(item => declaration.qualifiedName.startsWith(item.name.slice(0, -1)));
+    }));
+  const unique = new Map(candidates.map(type => [type.id, type]));
+  if (unique.size === 1) return { type: [...unique.values()][0] ?? null, ambiguous: false };
+  return { type: null, ambiguous: unique.size > 1 };
+}
+
+function candidateMethods(sources: readonly JavaParsedSource[], source: JavaParsedSource, caller: JavaDeclaration, call: JavaCallSite, byId: Map<string, JavaDeclaration>): { candidates: JavaDeclaration[]; reason: JavaCallGraphEdge['reason'] } {
   const receiver = call.receiver?.trim();
-  if (receiver && receiver !== 'this' && receiver !== 'super') return [];
-  return source.declarations.filter((candidate) =>
-    candidate.kind === 'methodDeclaration'
-    && candidate.name === call.name
-    && candidate.ownerId === type.id
-    && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount));
+  let targetType: JavaDeclaration | null = null;
+  let crossFile = false;
+  if (!receiver || receiver === 'this' || receiver === 'super') targetType = enclosingType(caller, byId);
+  else {
+    const resolved = resolveReceiverType(source, receiver, sources);
+    if (resolved.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
+    targetType = resolved.type;
+    crossFile = !!targetType && !source.declarations.some(declaration => declaration.id === targetType?.id);
+    if (!targetType) return { candidates: [], reason: 'external-or-dynamic-receiver' };
+  }
+  if (!targetType) return { candidates: [], reason: 'no-local-target' };
+  const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
+    candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetType!.id
+    && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)));
+  return { candidates, reason: candidates.length > 1 ? 'multiple-overloads' : candidates.length === 1 ? (crossFile ? 'cross-file-type-match' : 'same-type-match') : 'no-local-target' };
 }
 
 /**
@@ -85,10 +108,11 @@ function candidateMethods(
 export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCallGraph {
   const declarations = sources.flatMap((source) => source.declarations);
   const byId = new Map(declarations.map((declaration) => [declaration.id, declaration]));
+  const sourceByDeclarationId = new Map(sources.flatMap(source => source.declarations.map(declaration => [declaration.id, source.path] as const)));
   const nodes: JavaCallGraphNode[] = declarations
     .filter((declaration) => declaration.kind === 'methodDeclaration' || declaration.kind === 'constructorDeclaration')
     .map((declaration) => ({
-      id: declaration.id, path: sources.find((source) => source.declarations.includes(declaration))?.path ?? '',
+      id: declaration.id, path: sourceByDeclarationId.get(declaration.id) ?? '',
       kind: declaration.kind, name: declaration.name, qualifiedName: declaration.qualifiedName,
       signature: declaration.signature,
     }));
@@ -103,11 +127,9 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       let reason: JavaCallGraphEdge['reason'] = 'no-local-target';
 
       if (call.kind === 'methodInvocation') {
-        candidates = candidateMethods(source, caller, call, byId);
-        const receiver = call.receiver?.trim();
-        if (receiver && receiver !== 'this' && receiver !== 'super') reason = 'external-or-dynamic-receiver';
-        else if (candidates.length > 1) reason = 'multiple-overloads';
-        else if (candidates.length === 1) reason = 'same-type-match';
+        const match = candidateMethods(sources, source, caller, call, byId);
+        candidates = match.candidates;
+        reason = match.reason;
       } else {
         const typeName = call.name.split('.').at(-1) ?? call.name;
         const typeDeclarations = source.declarations.filter((declaration) =>
@@ -121,7 +143,7 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         else if (candidates.length === 1) reason = 'same-type-match';
       }
 
-      const resolution: JavaCallResolution = candidates.length === 1 ? 'resolved' : candidates.length > 1 ? 'ambiguous' : 'unresolved';
+      const resolution: JavaCallResolution = reason === 'ambiguous-type-receiver' || candidates.length > 1 ? 'ambiguous' : candidates.length === 1 ? 'resolved' : 'unresolved';
       const target = resolution === 'resolved' ? candidates[0] : undefined;
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,

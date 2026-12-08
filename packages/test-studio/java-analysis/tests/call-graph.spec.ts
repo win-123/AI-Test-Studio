@@ -58,6 +58,37 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'external-or-dynamic-receiver' });
   });
 
+  it('resolves a type-qualified call into another selected source file', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'BillingService';
+    call.name = 'charge';
+    const callerType = callerSource.declarations[0];
+    if (!callerType) throw new Error('Type fixture is incomplete');
+    const targetType = { ...callerType, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.BillingService' };
+    const existingMethod = callerSource.declarations[2];
+    if (!existingMethod) throw new Error('Method fixture is incomplete');
+    const targetMethod = { ...existingMethod, id: 'Billing#method:charge:1', name: 'charge', qualifiedName: 'demo.BillingService.charge', ownerId: targetType.id, signature: 'charge(String)' };
+    const billingSource: JavaParsedSource = { ...source(), path: 'src/BillingService.java', declarations: [targetType, targetMethod], callSites: [], imports: [], packageName: 'demo' };
+    const graph = buildJavaCallGraph([callerSource, billingSource]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'resolved', targetId: targetMethod.id, reason: 'cross-file-type-match' });
+  });
+
+  it('does not guess when a simple receiver name is ambiguous across packages', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'BillingService';
+    const makeBilling = (path: string, packageName: string, id: string): JavaParsedSource => {
+      const base = source().declarations[0];
+      if (!base) throw new Error('Type fixture is incomplete');
+      return { ...source(), path, packageName, declarations: [{ ...base, id, name: 'BillingService', qualifiedName: packageName + '.BillingService' }], callSites: [], imports: [] };
+    };
+    const graph = buildJavaCallGraph([callerSource, makeBilling('one/BillingService.java', 'one', 'one#BillingService'), makeBilling('two/BillingService.java', 'two', 'two#BillingService')]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'ambiguous', targetId: null, reason: 'ambiguous-type-receiver' });
+  });
+
   it('keeps call sites without a caller declaration out of the graph', () => {
     const parsed = source();
     const call = parsed.callSites[0];
