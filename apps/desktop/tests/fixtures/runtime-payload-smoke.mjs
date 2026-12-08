@@ -79,8 +79,13 @@ async function checkPty() {
 
 /** Load the Java grammar and parse a fixture from the actual packaged Desktop runtime. */
 async function checkJavaParserWasm() {
-  const { Parser, Language } = await import(pathToFileURL(requireRuntime.resolve('web-tree-sitter')).href)
-  const { wasmURL } = await import(pathToFileURL(requireRuntime.resolve('@2h2d/tree-sitter-wasms')).href)
+  const hostEntry = requireRuntime.resolve('@deepseek-ai/dsh-client-ui-test-studio')
+  const requireHost = createRequire(hostEntry)
+  const host = await import(pathToFileURL(hostEntry).href)
+  assert.equal(host.name, 'ai-test-studio')
+  assert.equal(typeof host.apply, 'function')
+  const { Parser, Language } = await import(pathToFileURL(requireHost.resolve('web-tree-sitter')).href)
+  const { wasmURL } = await import(pathToFileURL(requireHost.resolve('@2h2d/tree-sitter-wasms')).href)
   await Parser.init()
   const parser = new Parser()
   try {
