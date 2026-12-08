@@ -79,6 +79,14 @@ const PUBLISHED_PAYLOAD_IGNORES = [
   '**/node_modules/@deepseek-ai/dsh/docs/**',
 ]
 
+/** Dependency test suites and package-manager plugin bundles are not runtime assets. */
+const PUBLISHED_TEST_IGNORES = [
+  '**/node_modules/**/test/**',
+  '**/node_modules/**/tests/**',
+  '**/node_modules/**/__tests__/**',
+  '**/node_modules/**/.yarn/plugins/**',
+]
+
 const PLATFORMS = ['linux', 'macos', 'win'] as const
 const ARCHES = ['x64', 'arm64'] as const
 type Platform = (typeof PLATFORMS)[number]
@@ -354,6 +362,7 @@ class SingleExeBuild {
     const patch = { bin: ENTRY_BIN, pkg: { assets: ASSET_GLOBS, ignore: [
       ...OFFICE_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
+      ...PUBLISHED_TEST_IGNORES,
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,
       ...['packages', 'apps', 'vendor', 'native', 'scripts'].map(directory => `${join(root, directory).replaceAll('\\', '/')}/**`),
       `${root.replaceAll('\\', '/')}/tsconfig*.json`,
