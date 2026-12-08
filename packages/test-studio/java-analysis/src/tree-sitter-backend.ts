@@ -15,6 +15,8 @@ export interface TreeSitterJavaNode {
 
 export interface TreeSitterJavaTree {
   readonly rootNode: TreeSitterJavaNode;
+  /** Releases the native/WASM syntax tree after its nodes have been mapped. */
+  delete?(): void;
 }
 
 export interface TreeSitterJavaParser {
@@ -239,15 +241,21 @@ export function createTreeSitterJavaBackend(
     parse(source: string, _sourcePath: string): JavaSyntaxNode {
       const tree = parser.parse(source);
       if (!tree) throw new Error('Tree-sitter Java parser cancelled before producing a syntax tree');
-      const root = tree.rootNode;
-      if (root.type !== 'program') {
-        throw new Error(`Unexpected Java grammar root node: ${root.type}`);
+      try {
+        const root = tree.rootNode;
+        if (root.type !== 'program') {
+          throw new Error(`Unexpected Java grammar root node: ${root.type}`);
+        }
+        if (root.hasError) {
+          throw new SyntaxError('Java source contains Tree-sitter syntax errors');
+        }
+        const utf8Offsets = createUtf8OffsetMap(source);
+        return { kind: 'compilationUnit', range: rangeOf(root, utf8Offsets), children: mapChildren(root, utf8Offsets) };
+      } finally {
+        // The adapter returns its own immutable syntax model, not the WASM tree.
+        // Release the tree on success and failure to avoid retaining parser memory.
+        tree.delete?.();
       }
-      if (root.hasError) {
-        throw new SyntaxError('Java source contains Tree-sitter syntax errors');
-      }
-      const utf8Offsets = createUtf8OffsetMap(source);
-      return { kind: 'compilationUnit', range: rangeOf(root, utf8Offsets), children: mapChildren(root, utf8Offsets) };
     },
   };
 }

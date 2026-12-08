@@ -27,11 +27,14 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: "24.22.3"
-      - name: Install exact parser runtime and grammar package
+      - name: Install exact parser runtime, grammar, and TS loader
         env:
           INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
         run: |
-          npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1
+          npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
           cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
-      - name: Load Java WASM and parse a Java fixture
-        run: node "${{ runner.temp }}/java-parser-smoke/verify-java-tree-sitter-wasm.mjs"
+      - name: Parse Java and verify java-analysis adapter mapping
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+          JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
+        run: "$INSTALL_DIR/node_modules/.bin/tsx $INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
