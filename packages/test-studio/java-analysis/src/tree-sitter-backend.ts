@@ -186,7 +186,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     }
     return declarators.map(declarator => ({
       range: rangeOf(declarator, utf8Offsets),
-      kind: 'fieldDeclaration',
+      kind: 'fieldDeclaration' as const,
       name: textOf(field(declarator, 'name')) ?? textOf(namedChildrenOf(declarator)[0] ?? null) ?? '',
       ...(declaredType === undefined ? {} : { type: declaredType }),
       ...flags,
