@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "packages/test-studio/java-analysis/**"
+      - "packages/client/ui-test-studio/**"
+      - "apps/cli/package.json"
+      - "apps/desktop/tests/fixtures/runtime-payload-smoke.mjs"
       - "scripts/verify-java-tree-sitter-wasm.mjs"
       - ".github/workflows/java-parser-wasm-smoke.yml"
   push:
@@ -13,6 +16,7 @@ on:
     paths:
       - "packages/test-studio/java-analysis/**"
       - "packages/client/ui-test-studio/**"
+      - "apps/cli/package.json"
       - "apps/desktop/**"
       - "apps/desktop-host/**"
       - "scripts/verify-java-tree-sitter-wasm.mjs"
@@ -24,6 +28,28 @@ permissions:
   contents: read
 
 jobs:
+  lockfile-refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Generate the workspace lockfile with the pinned pnpm version
+        run: pnpm install --lockfile-only --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase20-pnpm-lockfile
+          path: pnpm-lock.yaml
+          if-no-files-found: error
+
   java-parser-wasm-smoke:
     strategy:
       fail-fast: false
