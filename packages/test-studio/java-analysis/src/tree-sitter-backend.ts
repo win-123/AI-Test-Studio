@@ -183,9 +183,10 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     const name = textOf(field(node, 'name'));
     if (!name) return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     const flags = modifiersOf(node);
+    const superClass = superClassOf(node);
     return [{
       ...base, kind: declarationKind, name, ...flags,
-      ...(superClassOf(node) ? { superClass: superClassOf(node) } : {}),
+      ...(superClass === undefined ? {} : { superClass }),
       interfaces: interfacesOf(node), superTypes: superTypesOf(node),
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
