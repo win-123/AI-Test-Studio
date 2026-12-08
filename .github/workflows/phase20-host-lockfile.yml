@@ -1,6 +1,12 @@
 name: Phase 20 Host lockfile generation
 
 on:
+  push:
+    branches:
+      - codex/phase20-java-parser-range-guard
+    paths:
+      - "packages/client/ui-test-studio/package.json"
+      - ".github/workflows/phase20-host-lockfile.yml"
   pull_request:
     paths:
       - "packages/client/ui-test-studio/package.json"
