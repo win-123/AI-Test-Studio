@@ -12,7 +12,8 @@
     "src/case-generation.ts",
     "src/ui-automation.ts",
     "src/requirement-import.ts",
-    "src/ui-automation-executor.ts"
+    "src/ui-automation-executor.ts",
+    "src/java-analysis-host.ts"
   ],
   "references": [
     {
