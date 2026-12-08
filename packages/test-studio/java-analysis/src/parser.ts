@@ -144,7 +144,7 @@ export function parseJavaSource(
 
   let visited = 0;
   let stopped = false;
-  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string): void => {
+  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, parentRange: JavaSourceRange | null): void => {
     if (stopped) return;
     visited += 1;
     if (visited > maxNodes) {
@@ -164,6 +164,7 @@ export function parseJavaSource(
     const validOptionalBoolean = (value: unknown): boolean =>
       value === undefined || typeof value === 'boolean';
     if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)
+      || (parentRange !== null && (node.range.startOffset < parentRange.startOffset || node.range.endOffset > parentRange.endOffset))
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
         'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
         'fieldDeclaration', 'annotation', 'other'].includes(node.kind)
@@ -216,8 +217,8 @@ export function parseJavaSource(
         nextOwnerName = qualifiedName;
       }
     }
-    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName);
+    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName, node.range);
   };
-  visit(root, 0, null, '');
+  visit(root, 0, null, '', null);
   return result;
 }
