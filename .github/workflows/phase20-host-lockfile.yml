@@ -1,0 +1,34 @@
+name: Phase 20 Host lockfile generation
+
+on:
+  pull_request:
+    paths:
+      - "packages/client/ui-test-studio/package.json"
+      - ".github/workflows/phase20-host-lockfile.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  generate-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Generate the workspace lockfile without installing packages
+        run: pnpm install --lockfile-only --ignore-scripts
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: phase20-host-pnpm-lock
+          path: pnpm-lock.yaml
+          if-no-files-found: error
+          retention-days: 2
