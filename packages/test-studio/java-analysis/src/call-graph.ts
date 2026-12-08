@@ -17,7 +17,7 @@ export interface JavaCallGraphEdge {
   callSiteId: string;
   targetId: string | null;
   resolution: JavaCallResolution;
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match';
 }
 
 export interface JavaCallGraph {
@@ -136,16 +136,22 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         candidates = match.candidates;
         reason = match.reason;
       } else {
-        const typeName = call.name.split('.').at(-1) ?? call.name;
-        const typeDeclarations = source.declarations.filter((declaration) =>
-          ['classDeclaration', 'recordDeclaration', 'enumDeclaration'].includes(declaration.kind)
-          && declaration.name === typeName);
-        const constructors = typeDeclarations.flatMap((type) => source.declarations.filter((declaration) =>
-          declaration.kind === 'constructorDeclaration' && declaration.ownerId === type.id
-          && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)));
-        candidates = constructors;
-        if (candidates.length > 1) reason = 'multiple-overloads';
-        else if (candidates.length === 1) reason = 'same-type-match';
+        // Resolve object creation through the same package/import-aware type index
+        // as type-qualified method calls. Never infer a constructor from name alone.
+        const resolved = resolveReceiverType(source, call.name, sources);
+        if (resolved.ambiguous) {
+          reason = 'ambiguous-type-receiver';
+        } else if (resolved.type) {
+          const targetType = resolved.type;
+          candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
+            declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
+            && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)));
+          if (candidates.length > 1) reason = 'multiple-overloads';
+          else if (candidates.length === 1) {
+            const crossFile = !source.declarations.some(declaration => declaration.id === targetType.id);
+            reason = crossFile ? 'cross-file-constructor-match' : 'same-type-match';
+          }
+        }
       }
 
       const resolution: JavaCallResolution = reason === 'ambiguous-type-receiver' || candidates.length > 1 ? 'ambiguous' : candidates.length === 1 ? 'resolved' : 'unresolved';
