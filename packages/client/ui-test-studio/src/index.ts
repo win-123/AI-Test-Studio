@@ -19,6 +19,7 @@ import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio
 import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
 import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
+import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
 import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
@@ -175,21 +176,13 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const project = projects.get(value.projectId)
       if (!project) return jsonError('Project was not found.', 404)
-      if (!project.workspacePath) return jsonError('Authorize a project workspace before Java analysis.', 409)
       if (!javaParserBackend) {
         return jsonError(javaParserInitializationFailed
           ? 'Java parser runtime could not be initialized in this Host environment.'
           : 'Java parser runtime is not ready.', 503)
       }
 
-      const workspaceRoot = await realpath(project.workspacePath)
-      if (workspaceRoot !== project.workspacePath) {
-        return jsonError('The authorized workspace path changed after authorization. Select it again.', 409)
-      }
-      const workspaceInfo = await stat(workspaceRoot)
-      if (!workspaceInfo.isDirectory() || resolve(workspaceRoot, '..') === workspaceRoot) {
-        return jsonError('The authorized workspace is no longer a valid non-root directory.', 409)
-      }
+      const workspaceRoot = await resolveAuthorizedJavaWorkspace(project.workspacePath)
 
       const workspace = await loadJavaSourceWorkspace(workspaceRoot, value.paths as string[], {
         maxFiles: 100,
@@ -215,6 +208,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       return new Response(serialized, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
     } catch (error) {
+      if (error instanceof JavaWorkspaceAuthorizationError) return jsonError(error.message, error.status)
       return jsonError(error instanceof Error ? error.message : 'Unable to analyze the selected Java sources.', 422)
     }
   }), 'ai-test-studio: workspace-confined Java source analysis')
