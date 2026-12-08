@@ -9,6 +9,7 @@ Workspace-confined Java source ingestion and parser-neutral static analysis cont
 - Normalize parser output into stable package/import/declaration and call-site records.
 - Preserve overloaded methods as distinct declarations and retain source ranges.
 - Capture method invocations and object creation expressions with their enclosing caller declaration, receiver expression, argument count and source range.
+- Build a conservative source-local call graph: resolve only unique same-type calls with known argument counts; preserve ambiguous, external/dynamic and unresolved calls explicitly rather than guessing.
 - Bound syntax-tree node count and nesting depth.
 - Keep static declarations separate from JaCoCo runtime coverage.
 
