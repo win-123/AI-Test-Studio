@@ -64,3 +64,8 @@ Content-Type: application/json
 ```
 
 Paths are relative to the authorized workspace. The response distinguishes unresolved and ambiguous call edges from resolved candidates; this is conservative source analysis, not javac symbol binding or complete runtime call tracing.
+
+
+## Desktop production dependency closure
+
+The Desktop package-set roots are the `@deepseek-ai/dsh` CLI runtime and the private Desktop Host. The AI Test Studio client Host package must therefore be a production dependency of `@deepseek-ai/dsh`, not merely a workspace package or a Host build dependency. The CLI manifest now includes `@deepseek-ai/dsh-client-ui-test-studio`; the pinned pnpm lockfile is generated and committed by the Phase 20 workflow. The packaged-runtime smoke resolves and imports the actual AI Test Studio Host entry point from the packaged DSH runtime, then resolves `web-tree-sitter` and the Java grammar relative to that Host package and parses a Java fixture. This verifies that the plugin itself and its WASM runtime are present in the Desktop production dependency closure, rather than only proving an isolated grammar can load.
