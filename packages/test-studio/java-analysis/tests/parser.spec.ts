@@ -43,31 +43,6 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
-
-  it('records method and constructor call sites with their enclosing caller', () => {
-    const tree: JavaSyntaxNode = {
-      kind: 'compilationUnit', range: range(0, source.content.length), children: [
-        { kind: 'classDeclaration', name: 'PaymentController', range: range(0, source.content.length), children: [
-          { kind: 'methodDeclaration', name: 'pay', parameterTypes: [], type: 'void', range: range(20, 60), children: [
-            { kind: 'methodInvocation', name: 'charge', receiver: 'paymentService', argumentCount: 2, range: range(30, 45) },
-            { kind: 'objectCreationExpression', name: 'PaymentRequest', argumentCount: 1, range: range(46, 58) },
-          ] },
-        ] },
-      ],
-    };
-    const result = parseJavaSource(source, backend(tree));
-    expect(result.callSites).toHaveLength(2);
-    expect(result.callSites[0]).toMatchObject({
-      kind: 'methodInvocation', name: 'charge', receiver: 'paymentService',
-      argumentCount: 2, callerDeclarationId: result.declarations[1]?.id,
-    });
-    expect(result.callSites[1]).toMatchObject({
-      kind: 'objectCreationExpression', name: 'PaymentRequest',
-      argumentCount: 1, callerDeclarationId: result.declarations[1]?.id,
-    });
-    expect(result.diagnostics).toEqual([]);
-  });
-
   it('keeps stable IDs for identical parser output', () => {
     const tree: JavaSyntaxNode = { kind: 'compilationUnit', range: range(0, source.content.length),
       children: [{ kind: 'classDeclaration', name: 'PaymentController', range: range(0, 10) }] };

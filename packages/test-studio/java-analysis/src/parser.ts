@@ -49,7 +49,7 @@ export interface JavaImport {
 
 export interface JavaDeclaration {
   id: string;
-  kind: Exclude<JavaSyntaxKind, 'compilationUnit' | 'packageDeclaration' | 'importDeclaration' | 'annotation' | 'other'>;
+  kind: Exclude<JavaSyntaxKind, 'compilationUnit' | 'packageDeclaration' | 'importDeclaration' | 'methodInvocation' | 'objectCreationExpression' | 'annotation' | 'other'>;
   name: string;
   ownerId: string | null;
   qualifiedName: string;

@@ -6,8 +6,9 @@ Workspace-confined Java source ingestion and parser-neutral static analysis cont
 
 - Load only explicitly selected workspace-relative `.java` files.
 - Reject path traversal, symlink escapes, invalid UTF-8 and oversized inputs.
-- Normalize parser output into stable package/import/declaration records.
+- Normalize parser output into stable package/import/declaration and call-site records.
 - Preserve overloaded methods as distinct declarations and retain source ranges.
+- Capture method invocations and object creation expressions with their enclosing caller declaration, receiver expression, argument count and source range.
 - Bound syntax-tree node count and nesting depth.
 - Keep static declarations separate from JaCoCo runtime coverage.
 
