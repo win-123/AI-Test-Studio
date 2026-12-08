@@ -19,7 +19,9 @@ Workspace-confined Java source ingestion and parser-neutral static analysis cont
 
 The package exposes `JavaParserBackend` and `parseJavaSource`. A backend must perform real Java grammar parsing and return the documented parser-neutral `JavaSyntaxNode` tree. The adapter deliberately does not use regular expressions or attempt to parse Java source heuristically.
 
-The package now includes a dependency-free Tree-sitter Java CST adapter (`createTreeSitterJavaBackend`). The Host supplies an initialized web-tree-sitter-compatible parser and owns WASM loading/disposal; the adapter maps the Java grammar root, declarations, imports, annotations, method calls, object creation, and multi-variable fields into the parser-neutral contract. The package does not yet bundle the grammar/runtime or initialize WASM itself. CI installs exact candidate versions (`web-tree-sitter@0.26.11` and `@2h2d/tree-sitter-wasms@0.2.1`) outside the workspace and verifies real Java parsing plus adapter mapping on Linux, macOS, and Windows. These are smoke-test dependencies only; they are not yet declared in the Host package or included in Electron artifacts. Host integration remains gated on verifying the runtime and grammar resource paths in packaged Desktop builds. The Host integration is therefore still pending; a parser smoke test alone does not constitute a Host or Desktop integration.
+The package includes a dependency-free Tree-sitter Java CST adapter (`createTreeSitterJavaBackend`). The Host package now owns the pinned `web-tree-sitter@0.26.11` runtime and `@2h2d/tree-sitter-wasms@0.2.1` grammar dependency, initializes and disposes the parser through its Cordis lifecycle, and bundles this private analysis package into the Host output. The Host exposes `POST /api/test-studio/projects/java-analysis`; it requires a previously authorized project workspace and accepts only explicitly selected workspace-relative Java paths. It returns parser-neutral declarations, call sites, diagnostics and a conservative call graph. File count, file size, aggregate source size, syntax node count, nesting depth and response size are bounded. The parser never executes project code or invokes a build tool.
+
+The existing three-platform smoke workflow still validates the parser adapter in an isolated environment. A Host integration job has also been added to that workflow to run a frozen workspace install, Host TypeScript project build, Host bundle, and a Java WASM parse from the Host package dependency context on pushes to the Phase 20 branch. These checks have not yet completed for the latest integration commit. Final Electron packaged-runtime WASM loading remains a separate acceptance gate; until that passes, do not call Desktop packaging integration complete.
 
 ## Usage
 
@@ -42,3 +44,23 @@ const parsed = workspace.sources.map(source => parseJavaSource(source, javaParse
 pnpm --filter @ai-test-studio/java-analysis typecheck
 pnpm --filter @ai-test-studio/java-analysis test
 ```
+
+
+## Host API
+
+The Host endpoint is available only after a project workspace has been explicitly authorized:
+
+```http
+POST /api/test-studio/projects/java-analysis
+Content-Type: application/json
+
+{
+  "projectId": "payments",
+  "paths": [
+    "src/main/java/com/acme/PaymentController.java",
+    "src/main/java/com/acme/PaymentService.java"
+  ]
+}
+```
+
+Paths are relative to the authorized workspace. The response distinguishes unresolved and ambiguous call edges from resolved candidates; this is conservative source analysis, not javac symbol binding or complete runtime call tracing.
