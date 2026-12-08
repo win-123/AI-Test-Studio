@@ -90,17 +90,23 @@ function packageName(node: TreeSitterJavaNode): string | undefined {
 }
 
 function superTypesOf(node: TreeSitterJavaNode): string[] {
+  const directClauses = namedChildrenOf(node).filter(child =>
+    child.type === 'superclass' || child.type === 'super_interfaces' || child.type === 'extends_interfaces');
   const clauses = [
     field(node, 'superclass'),
     field(node, 'interfaces'),
     field(node, 'super_interfaces'),
     field(node, 'extends_interfaces'),
-  ].filter((item): item is TreeSitterJavaNode => item !== null);
+    ...directClauses,
+  ].filter((item, index, all): item is TreeSitterJavaNode =>
+    item !== null && all.indexOf(item) === index);
   const output: string[] = [];
   for (const clause of clauses) {
     const candidates = clause.type === 'type_list'
       ? namedChildrenOf(clause)
-      : namedChildrenOf(clause).flatMap(child => child.type === 'type_list' ? namedChildrenOf(child) : [child]);
+      : ['type_identifier', 'scoped_type_identifier', 'generic_type', 'annotated_type'].includes(clause.type)
+        ? [clause]
+        : namedChildrenOf(clause).flatMap(child => child.type === 'type_list' ? namedChildrenOf(child) : [child]);
     for (const candidate of candidates) {
       const value = candidate.text.trim();
       if (value && !output.includes(value)) output.push(value);
