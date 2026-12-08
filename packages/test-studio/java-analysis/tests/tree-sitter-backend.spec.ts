@@ -134,4 +134,24 @@ describe('Tree-sitter Java backend mapping', () => {
     expect(result.declarations.filter(item => item.kind === 'fieldDeclaration').map(item => item.name))
       .toEqual(['first', 'second']);
   });
+  it('releases the Tree-sitter tree after successful mapping', () => {
+    let deleted = 0;
+    const root = node('program', '', 0, 0);
+    const backend = createTreeSitterJavaBackend({
+      parse: () => ({ rootNode: root, delete: () => { deleted += 1; } }),
+    });
+    expect(backend.parse('', 'src/Empty.java').kind).toBe('compilationUnit');
+    expect(deleted).toBe(1);
+  });
+
+  it('releases the Tree-sitter tree when mapping rejects invalid syntax', () => {
+    let deleted = 0;
+    const root = node('compilation_unit', '', 0, 0);
+    const backend = createTreeSitterJavaBackend({
+      parse: () => ({ rootNode: root, delete: () => { deleted += 1; } }),
+    });
+    expect(() => backend.parse('', 'src/Invalid.java')).toThrow(/Unexpected Java grammar root/);
+    expect(deleted).toBe(1);
+  });
+
 });
