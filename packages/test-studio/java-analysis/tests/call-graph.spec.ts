@@ -109,7 +109,7 @@ describe('Java source-local call graph', () => {
     call.name = 'work';
     const parentType = {
       ...childType, id: 'Base#class:0', name: 'BasePaymentService',
-      qualifiedName: 'demo.BasePaymentService', superClass: undefined, superTypes: [],
+      qualifiedName: 'demo.BasePaymentService', superTypes: [],
     };
     const parentMethod = {
       ...childSource.declarations[2]!, id: 'Base#method:work:1',
