@@ -16,7 +16,7 @@ import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio
 import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
 import { apiTestStudioDomain } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
-import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
+import type { StoredEnvironment, StoredProject, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
 import { analyzePerformanceOutput, evaluatePerformanceQualityGate } from '@ai-test-studio/performance-engine'
 import type { PerformanceMetrics, PerformanceScenario } from '@ai-test-studio/performance-engine'
@@ -123,6 +123,34 @@ function validStep(value: unknown): value is ApiReplayStep {
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
 
 function uiAssetIdentity(asset: { assetId?: string | undefined; id: string }): string { return asset.assetId ?? asset.id }
+
+function toTestScenario(scenario: StoredScenario): TestScenario {
+  const { environmentRef, executorRef, ...required } = scenario
+  return {
+    ...required,
+    ...(environmentRef === undefined ? {} : { environmentRef }),
+    ...(executorRef === undefined ? {} : { executorRef }),
+    steps: scenario.steps.map(({ instruction, target, input, timeoutMs, metadata, ...step }) => ({
+      ...step,
+      ...(instruction === undefined ? {} : { instruction }),
+      ...(target === undefined ? {} : { target }),
+      ...(input === undefined ? {} : { input }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(metadata === undefined ? {} : { metadata }),
+    })),
+    assertions: scenario.assertions.map(({ expected, message, ...assertion }) => ({
+      ...assertion,
+      ...(expected === undefined ? {} : { expected }),
+      ...(message === undefined ? {} : { message }),
+    })),
+    sourceRefs: scenario.sourceRefs.map(({ sourceId, locator, excerpt, ...sourceRef }) => ({
+      ...sourceRef,
+      ...(sourceId === undefined ? {} : { sourceId }),
+      ...(locator === undefined ? {} : { locator }),
+      ...(excerpt === undefined ? {} : { excerpt }),
+    })),
+  }
+}
 
 
 export async function apply(ctx: Context): Promise<void> {
@@ -1108,19 +1136,7 @@ export async function apply(ctx: Context): Promise<void> {
       const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
       if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
       const executionId = `api-${randomUUID()}`
-      const scenario: TestScenario = selectedScenario ? ({
-        ...selectedScenario,
-        steps: selectedScenario.steps.map(step => ({
-          id: step.id,
-          kind: step.kind,
-          title: step.title,
-          ...(step.instruction === undefined ? {} : { instruction: step.instruction }),
-          ...(step.target === undefined ? {} : { target: step.target }),
-          ...(step.input === undefined ? {} : { input: step.input }),
-          ...(step.timeoutMs === undefined ? {} : { timeoutMs: step.timeoutMs }),
-          ...(step.metadata === undefined ? {} : { metadata: step.metadata }),
-        })),
-      } as TestScenario) : ({
+      const scenario: TestScenario = selectedScenario ? toTestScenario(selectedScenario) : ({
         id: executionId, projectId: linkedProjectId ?? 'local', requirementIds: [], title: typeof value.name === 'string' ? value.name.slice(0, 160) : 'API workflow',
         description: '', scenarioType: 'api', tags: [], preconditions: [], steps: [], inputs: variables,
         assertions: [], testDataRefs: [], assetRefs: [], version: 1, reviewStatus: 'approved', sourceRefs: [],
@@ -1191,8 +1207,7 @@ export async function apply(ctx: Context): Promise<void> {
         || !/^[a-zA-Z0-9-]{8,80}$/.test(value.runId) || !isRecord(value.scenario)) {
         return jsonError('A project, engine, absolute runtime path, run id, scenario and explicit approval are required.')
       }
-      const runId = value.runId
-      if (activePerformanceRuns.has(runId) || completedPerformanceRuns.has(runId)) return jsonError('Performance run id already exists.', 409)
+      if (activePerformanceRuns.has(value.runId) || completedPerformanceRuns.has(value.runId)) return jsonError('Performance run id already exists.', 409)
       if (activePerformanceRuns.size >= MAX_CONCURRENT_PERFORMANCE_RUNS) return jsonError('Too many concurrent performance runs. Wait for an active run to finish.', 429)
       const executableName = basename(value.executablePath).toLowerCase()
       const executableMatchesEngine = value.engine === 'k6' ? /^k6(?:\.exe)?$/.test(executableName) : /^jmeter(?:\.exe)?$/.test(executableName)
@@ -1236,7 +1251,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const generated = value.engine === 'k6' ? generateK6Script(scenario) : generateJMeterPlan(scenario)
       const root = await realpath(project.workspacePath)
-      const artifactRoot = resolve(root, '.ai-test-studio', 'artifacts', 'performance', runId)
+      const artifactRoot = resolve(root, '.ai-test-studio', 'artifacts', 'performance', value.runId)
       await mkdir(artifactRoot, { recursive: true })
       const actualArtifactRoot = await realpath(artifactRoot)
       const artifactRelative = relative(root, actualArtifactRoot)
@@ -1247,15 +1262,15 @@ export async function apply(ctx: Context): Promise<void> {
       const abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
-      activePerformanceRuns.set(runId, controller)
-      performanceRunLogs.set(runId, { nextId: 1, events: [] })
+      activePerformanceRuns.set(value.runId, controller)
+      performanceRunLogs.set(value.runId, { nextId: 1, events: [] })
       try {
         const runtimeEnvironment = Object.fromEntries(
           ['PATH', 'JAVA_HOME', 'JRE_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'SystemRoot']
             .flatMap(key => typeof process.env[key] === 'string' ? [[key, process.env[key] as string]] : []),
         )
         const result = await runPerformanceProcess({
-          id: runId,
+          id: value.runId,
           engine: value.engine as 'k6' | 'jmeter',
           executablePath: value.executablePath,
           workspaceRoot: root,
@@ -1264,7 +1279,7 @@ export async function apply(ctx: Context): Promise<void> {
           timeoutMs: Math.min(600_000, Math.max(1_000, Number(value.timeoutMs) || 600_000)),
           environment: runtimeEnvironment,
           onOutput: event => {
-            const log = performanceRunLogs.get(runId)
+            const log = performanceRunLogs.get(typeof value.runId === 'string' ? value.runId : '')
             if (!log) return
             log.events.push({ id: log.nextId++, stream: event.stream, text: redactText(String(event.text)).slice(0, 16_384), at: event.at })
             if (log.events.length > MAX_PERFORMANCE_LOG_EVENTS) log.events.splice(0, log.events.length - MAX_PERFORMANCE_LOG_EVENTS)
