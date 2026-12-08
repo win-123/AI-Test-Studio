@@ -101,6 +101,28 @@ describe('Tree-sitter Java backend mapping', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('maps interface extends clauses to interface relations, not superclass', () => {
+    const sourceText = 'interface Combined extends Readable, Writable {}';
+    const name = node('identifier', 'Combined', 10, 18);
+    const first = node('type_identifier', 'Readable', 27, 35);
+    const second = node('type_identifier', 'Writable', 37, 45);
+    const list = node('type_list', 'Readable, Writable', 27, 45, [first, second]);
+    const extendsClause = node('extends_interfaces', 'extends Readable, Writable', 19, 45, [list]);
+    const body = node('interface_body', '{}', 46, 48);
+    const declaration = node('interface_declaration', sourceText, 0, sourceText.length,
+      [name, extendsClause, body], { name, body });
+    const root = node('program', sourceText, 0, sourceText.length, [declaration]);
+    const result = parseJavaSource({
+      path: 'src/Combined.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(root)));
+    expect(result.declarations[0]).toMatchObject({
+      kind: 'interfaceDeclaration', interfaces: ['Readable', 'Writable'],
+      superTypes: ['Readable', 'Writable'],
+    });
+    expect(result.declarations[0]?.superClass).toBeUndefined();
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('converts Tree-sitter UTF-8 byte offsets into JavaScript UTF-16 offsets', () => {
     const prefix = '// 注释🙂 ';
     const sourceText = `${prefix}class A {}`;
