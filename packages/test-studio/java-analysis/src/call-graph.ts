@@ -92,8 +92,9 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
     if (!targetType) return { candidates: [], reason: 'external-or-dynamic-receiver' };
   }
   if (!targetType) return { candidates: [], reason: 'no-local-target' };
+  const targetTypeId = targetType.id;
   const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
-    candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetType!.id
+    candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetTypeId
     && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)));
   return { candidates, reason: candidates.length > 1 ? 'multiple-overloads' : candidates.length === 1 ? (crossFile ? 'cross-file-type-match' : 'same-type-match') : 'no-local-target' };
 }
