@@ -113,6 +113,36 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]).toMatchObject({ resolution: 'ambiguous', targetId: null, reason: 'ambiguous-type-receiver' });
   });
 
+  it('resolves an explicitly imported constructor across source files', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.kind = 'objectCreationExpression';
+    call.name = 'BillingService';
+    call.receiver = null;
+    callerSource.imports = [{
+      name: 'demo.billing.BillingService', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
+    }];
+    const type = callerSource.declarations[0];
+    if (!type) throw new Error('Type fixture is incomplete');
+    const billingType = { ...type, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.billing.BillingService' };
+    const constructor = {
+      ...callerSource.declarations[1]!,
+      id: 'Billing#constructor:1', kind: 'constructorDeclaration' as const,
+      name: 'BillingService', qualifiedName: 'demo.billing.BillingService.BillingService',
+      ownerId: billingType.id, signature: 'BillingService(String)',
+    };
+    const billingSource: JavaParsedSource = {
+      ...source(), path: 'src/BillingService.java', packageName: 'demo.billing',
+      imports: [], declarations: [billingType, constructor], callSites: [],
+    };
+    const graph = buildJavaCallGraph([callerSource, billingSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: constructor.id, reason: 'cross-file-constructor-match',
+    });
+  });
+
   it('keeps call sites without a caller declaration out of the graph', () => {
     const parsed = source();
     const call = parsed.callSites[0];
