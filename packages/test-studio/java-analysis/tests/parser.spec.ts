@@ -43,6 +43,21 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('preserves superclass and interface relations separately', () => {
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [
+        { kind: 'classDeclaration', name: 'PaymentController', superClass: 'BaseController',
+          interfaces: ['Auditable', 'Closeable'], range: range(0, source.content.length) },
+      ],
+    };
+    const declaration = parseJavaSource(source, backend(tree)).declarations[0];
+    expect(declaration).toMatchObject({
+      superClass: 'BaseController',
+      interfaces: ['Auditable', 'Closeable'],
+      superTypes: ['Auditable', 'Closeable', 'BaseController'],
+    });
+  });
+
   it('records method and constructor call sites with their enclosing caller', () => {
     const tree: JavaSyntaxNode = {
       kind: 'compilationUnit', range: range(0, source.content.length), children: [
