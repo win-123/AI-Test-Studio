@@ -26,7 +26,11 @@ export interface JavaSyntaxNode {
   isAbstract?: boolean;
   isDefault?: boolean;
   isVarargs?: boolean;
-  /** Direct superclass/interface names as represented by the parser CST. */
+  /** Direct superclass name, when this is a class declaration. */
+  superClass?: string;
+  /** Directly implemented/extended interface names. */
+  interfaces?: string[];
+  /** Backward-compatible flattened superclass/interface names. */
   superTypes?: string[];
   /** Receiver expression text for method calls, when present. */
   receiver?: string | null;
@@ -63,6 +67,9 @@ export interface JavaDeclaration {
   isAbstract: boolean;
   isDefault: boolean;
   isVarargs: boolean;
+  superClass?: string;
+  interfaces?: string[];
+  /** @deprecated Prefer superClass and interfaces, which preserve the relation kind. */
   superTypes?: string[];
   range: JavaSourceRange;
 }
@@ -202,6 +209,8 @@ export function parseJavaSource(
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
       || !validStringArray(node.superTypes)
+      || !validOptionalString(node.superClass)
+      || !validStringArray(node.interfaces)
       || !validOptionalBoolean(node.isStatic)
       || !validOptionalBoolean(node.isAbstract)
       || !validOptionalBoolean(node.isDefault)
@@ -241,7 +250,9 @@ export function parseJavaSource(
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
         isStatic: node.isStatic === true, isAbstract: node.isAbstract === true,
         isDefault: node.isDefault === true, isVarargs: node.isVarargs === true,
-        superTypes: [...(node.superTypes ?? [])], range: node.range,
+        ...(node.superClass === undefined ? {} : { superClass: node.superClass }),
+        ...(node.interfaces === undefined ? {} : { interfaces: [...node.interfaces] }),
+        superTypes: [...(node.superTypes ?? node.interfaces ?? []), ...(node.superClass ? [node.superClass] : [])], range: node.range,
       });
       if (TYPE_KINDS.has(node.kind)) {
         nextOwnerId = id;
