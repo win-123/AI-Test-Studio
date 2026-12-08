@@ -108,6 +108,10 @@ const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
 ]);
 const CALL_SITE_KINDS = new Set<JavaSyntaxKind>(['methodInvocation', 'objectCreationExpression']);
 
+function isCallSiteKind(kind: JavaSyntaxKind): kind is JavaCallSite['kind'] {
+  return CALL_SITE_KINDS.has(kind);
+}
+
 function validRange(range: JavaSourceRange | undefined, sourceLength: number): boolean {
   if (!range || typeof range !== 'object') return false;
   return Number.isSafeInteger(range.startOffset)
@@ -240,7 +244,7 @@ export function parseJavaSource(
       }
       if (node.kind === 'methodDeclaration' || node.kind === 'constructorDeclaration') nextCallerId = id;
     }
-    if (CALL_SITE_KINDS.has(node.kind)) {
+    if (isCallSiteKind(node.kind)) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Call-site node ${node.kind} has no name`, range: node.range });
         stopped = true;
