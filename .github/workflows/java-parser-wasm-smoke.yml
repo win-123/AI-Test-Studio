@@ -18,8 +18,12 @@ permissions:
 
 jobs:
   java-parser-wasm-smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -31,10 +35,20 @@ jobs:
         env:
           INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
         run: |
-          npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
-          cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+          if ($IsWindows) {
+            npm install --prefix "$env:INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
+            Copy-Item "scripts/verify-java-tree-sitter-wasm.mjs" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+          } else {
+            npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
+            cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+          }
       - name: Parse Java and verify java-analysis adapter mapping
         env:
           INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
           JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
-        run: "$INSTALL_DIR/node_modules/.bin/tsx $INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+        run: |
+          if ($IsWindows) {
+            & "$env:INSTALL_DIR/node_modules/.bin/tsx.cmd" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+          } else {
+            & "$INSTALL_DIR/node_modules/.bin/tsx" "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+          }
