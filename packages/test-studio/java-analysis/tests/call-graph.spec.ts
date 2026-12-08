@@ -99,6 +99,32 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'unsupported-super-dispatch' });
   });
 
+  it('resolves explicit super calls to a unique direct-superclass declaration', () => {
+    const childSource = source();
+    const childType = childSource.declarations[0];
+    const call = childSource.callSites[0];
+    if (!childType || !call) throw new Error('Child fixture is incomplete');
+    childType.superClass = 'BasePaymentService';
+    call.receiver = 'super';
+    call.name = 'work';
+    const parentType = {
+      ...childType, id: 'Base#class:0', name: 'BasePaymentService',
+      qualifiedName: 'demo.BasePaymentService', superClass: undefined, superTypes: [],
+    };
+    const parentMethod = {
+      ...childSource.declarations[2]!, id: 'Base#method:work:1',
+      ownerId: parentType.id, qualifiedName: 'demo.BasePaymentService.work',
+    };
+    const parentSource: JavaParsedSource = {
+      ...source(), path: 'src/BasePaymentService.java',
+      declarations: [parentType, parentMethod], callSites: [],
+    };
+    const graph = buildJavaCallGraph([childSource, parentSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: parentMethod.id, reason: 'superclass-declaration-match',
+    });
+  });
+
   it('does not guess when a simple receiver name is ambiguous across packages', () => {
     const callerSource = source();
     const call = callerSource.callSites[0];
