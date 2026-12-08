@@ -26,6 +26,8 @@ export interface JavaSyntaxNode {
   isAbstract?: boolean;
   isDefault?: boolean;
   isVarargs?: boolean;
+  /** Direct superclass/interface names as represented by the parser CST. */
+  superTypes?: string[];
   /** Receiver expression text for method calls, when present. */
   receiver?: string | null;
   /** Number of arguments, when the backend can determine it. */
@@ -61,6 +63,7 @@ export interface JavaDeclaration {
   isAbstract: boolean;
   isDefault: boolean;
   isVarargs: boolean;
+  superTypes: string[];
   range: JavaSourceRange;
 }
 
@@ -198,6 +201,7 @@ export function parseJavaSource(
       || !validStringArray(node.parameterTypes)
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
+      || !validStringArray(node.superTypes)
       || !validOptionalBoolean(node.isStatic)
       || !validOptionalBoolean(node.isAbstract)
       || !validOptionalBoolean(node.isDefault)
@@ -236,7 +240,8 @@ export function parseJavaSource(
         qualifiedName, signature, type: node.type ?? null,
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
         isStatic: node.isStatic === true, isAbstract: node.isAbstract === true,
-        isDefault: node.isDefault === true, isVarargs: node.isVarargs === true, range: node.range,
+        isDefault: node.isDefault === true, isVarargs: node.isVarargs === true,
+        superTypes: [...(node.superTypes ?? [])], range: node.range,
       });
       if (TYPE_KINDS.has(node.kind)) {
         nextOwnerId = id;

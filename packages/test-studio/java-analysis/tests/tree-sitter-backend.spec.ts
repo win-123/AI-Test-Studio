@@ -67,12 +67,17 @@ describe('Tree-sitter Java backend mapping', () => {
     const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation]);
     const method = node('method_declaration', sourceText.slice(methodStart, classEnd - 1), methodStart, classEnd - 1,
       [returnType, methodName, parameterList, body], { name: methodName, type: returnType, parameters: parameterList });
+    const baseType = node('type_identifier', 'BasePay', classStart + 6, classStart + 13);
+    const contractType = node('type_identifier', 'Payable', classStart + 24, classStart + 31);
+    const superclass = node('superclass', 'extends BasePay', classStart + 6, classStart + 21, [baseType]);
+    const interfacesList = node('type_list', 'Payable', classStart + 32, classStart + 39, [contractType]);
+    const interfaces = node('super_interfaces', 'implements Payable', classStart + 24, classStart + 39, [interfacesList]);
     const classNameStart = classStart + 'class '.length;
     const className = node('identifier', 'Pay', classNameStart, classNameStart + 3);
     const classBodyStart = at('{', classStart);
     const classBody = node('class_body', sourceText.slice(classBodyStart), classBodyStart, classEnd, [method]);
     const klass = node('class_declaration', sourceText.slice(classStart), classStart, classEnd,
-      [className, classBody], { name: className, body: classBody });
+      [className, superclass, interfaces, classBody], { name: className, body: classBody, superclass, interfaces });
     const root = node('program', sourceText, 0, sourceText.length, [pkg, imported, klass]);
     const result = parseJavaSource({
       path: 'src/Pay.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
@@ -81,6 +86,7 @@ describe('Tree-sitter Java backend mapping', () => {
     expect(result.packageName).toBe('com.acme');
     expect(result.imports).toMatchObject([{ name: 'java.util.Collections.*', isStatic: true, isWildcard: true }]);
     expect(result.declarations.map(item => item.qualifiedName)).toEqual(['com.acme.Pay', 'com.acme.Pay.run']);
+    expect(result.declarations[0]?.superTypes).toEqual(['BasePay', 'Payable']);
     expect(result.callSites).toHaveLength(2);
     expect(result.callSites[0]).toMatchObject({
       kind: 'methodInvocation', name: 'charge', receiver: 'svc', argumentCount: 1,

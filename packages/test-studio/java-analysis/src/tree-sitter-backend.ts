@@ -89,6 +89,26 @@ function packageName(node: TreeSitterJavaNode): string | undefined {
   return value || undefined;
 }
 
+function superTypesOf(node: TreeSitterJavaNode): string[] {
+  const clauses = [
+    field(node, 'superclass'),
+    field(node, 'interfaces'),
+    field(node, 'super_interfaces'),
+    field(node, 'extends_interfaces'),
+  ].filter((item): item is TreeSitterJavaNode => item !== null);
+  const output: string[] = [];
+  for (const clause of clauses) {
+    const candidates = clause.type === 'type_list'
+      ? namedChildrenOf(clause)
+      : namedChildrenOf(clause).flatMap(child => child.type === 'type_list' ? namedChildrenOf(child) : [child]);
+    for (const candidate of candidates) {
+      const value = candidate.text.trim();
+      if (value && !output.includes(value)) output.push(value);
+    }
+  }
+  return output;
+}
+
 function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotations: string[] } {
   const modifierNode = namedChildrenOf(node).find(child => child.type === 'modifiers');
   if (!modifierNode) return { modifiers: [], annotations: [] };
@@ -152,7 +172,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     if (!name) return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     const flags = modifiersOf(node);
     return [{
-      ...base, kind: declarationKind, name, ...flags,
+      ...base, kind: declarationKind, name, ...flags, superTypes: superTypesOf(node),
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
       children: mapChildren(node, utf8Offsets),
