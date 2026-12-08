@@ -162,11 +162,12 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     if (!name) return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
     const flags = modifiersOf(node);
     const parameters = parametersOf(node);
+    const returnType = textOf(field(node, 'type'));
     return [{
       ...base,
       kind: node.type === 'method_declaration' ? 'methodDeclaration' : 'constructorDeclaration',
       name,
-      ...(textOf(field(node, 'type')) === undefined ? {} : { type: textOf(field(node, 'type')) }),
+      ...(returnType === undefined ? {} : { type: returnType }),
       parameterTypes: parameters.parameterTypes,
       isVarargs: parameters.isVarargs,
       ...flags,
