@@ -31,24 +31,33 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: "24.22.3"
-      - name: Install exact parser runtime, grammar, and TS loader
+      - name: Install exact parser runtime, grammar, and TS loader (Unix)
+        if: runner.os != 'Windows'
         env:
           INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+        shell: bash
         run: |
-          if ($IsWindows) {
-            npm install --prefix "$env:INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
-            Copy-Item "scripts/verify-java-tree-sitter-wasm.mjs" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
-          } else {
-            npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
-            cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
-          }
-      - name: Parse Java and verify java-analysis adapter mapping
+          npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
+          cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Install exact parser runtime, grammar, and TS loader (Windows)
+        if: runner.os == 'Windows'
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
+          Copy-Item "scripts/verify-java-tree-sitter-wasm.mjs" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Parse Java and verify java-analysis adapter mapping (Unix)
+        if: runner.os != 'Windows'
         env:
           INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
           JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
-        run: |
-          if ($IsWindows) {
-            & "$env:INSTALL_DIR/node_modules/.bin/tsx.cmd" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
-          } else {
-            & "$INSTALL_DIR/node_modules/.bin/tsx" "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
-          }
+        shell: bash
+        run: "$INSTALL_DIR/node_modules/.bin/tsx $INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Parse Java and verify java-analysis adapter mapping (Windows)
+        if: runner.os == 'Windows'
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+          JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
+        shell: pwsh
+        run: '& "$env:INSTALL_DIR/node_modules/.bin/tsx.cmd" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"'
