@@ -17,7 +17,7 @@ export interface JavaCallGraphEdge {
   callSiteId: string;
   targetId: string | null;
   resolution: JavaCallResolution;
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match';
 }
 
 export interface JavaCallGraph {
@@ -86,7 +86,22 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
   const receiver = call.receiver?.trim();
   let targetType: JavaDeclaration | null = null;
   let crossFile = false;
-  if (receiver === 'super') return { candidates: [], reason: 'unsupported-super-dispatch' };
+  if (receiver === 'super') {
+    const owner = enclosingType(caller, byId);
+    if (!owner?.superClass) return { candidates: [], reason: 'unsupported-super-dispatch' };
+    const resolvedParent = resolveReceiverType(source, owner.superClass, sources);
+    if (resolvedParent.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
+    if (!resolvedParent.type) return { candidates: [], reason: 'unsupported-super-dispatch' };
+    targetType = resolvedParent.type;
+    const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
+      candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetType?.id
+      && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)));
+    return {
+      candidates,
+      reason: candidates.length > 1 ? 'multiple-overloads'
+        : candidates.length === 1 ? 'superclass-declaration-match' : 'no-local-target',
+    };
+  }
   if (!receiver || receiver === 'this') targetType = enclosingType(caller, byId);
   else {
     const resolved = resolveReceiverType(source, receiver, sources);
@@ -108,7 +123,8 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
  * It resolves unique same-type calls and type-qualified receiver calls when the
  * selected declarations and package/import metadata identify one candidate.
  * It does not perform Java compiler symbol binding, infer variable receiver types,
- * or model inheritance/virtual dispatch, reflection, or external dependencies.
+ * or model inherited lookup beyond an explicit direct `super.method()` call, virtual dispatch,
+ * reflection, or external dependencies.
  */
 export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCallGraph {
   const declarations = sources.flatMap((source) => source.declarations);
