@@ -84,6 +84,8 @@ const PUBLISHED_TEST_IGNORES = [
   '**/node_modules/**/test/**',
   '**/node_modules/**/tests/**',
   '**/node_modules/**/__tests__/**',
+  // Yarn plugin bundles are package-manager tooling, not Node application runtime assets.
+  '**/node_modules/**/.yarn/plugins/**',
 ]
 
 const PLATFORMS = ['linux', 'macos', 'win'] as const
