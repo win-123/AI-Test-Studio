@@ -179,6 +179,24 @@ it('resumes a partially completed legacy bootstrap after restart and migrates th
   expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
 })
 
+it('rejects unsafe legacy keys before creating any migrated files', async () => {
+  const root = await freshRoot()
+  const legacyPath = join(root, 'batch.json')
+  const legacy = JSON.stringify({
+    unit: { name: 'batch', version: 0 },
+    global: null,
+    tables: { t: { '../../escape': { v: 1 } } },
+  })
+  await writeFile(legacyPath, legacy)
+  const backend = new JsonStorageBackend(root)
+  onTestFinished(() => backend.close())
+  const unit = await backend.kv.open({ ...DESCRIPTOR, compatibleVersions: [0] })
+
+  await expect(unit.loadAll()).rejects.toMatchObject({ code: 'malformed-medium' })
+  expect(await readdir(root)).toEqual(['batch.json'])
+  expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
+})
+
 it.each(['deleteRecord', 'deleteRecords'] as const)('keeps an emptied tree authoritative after %s, including reopen', async (operation) => {
   const root = await freshRoot()
   const legacyPath = join(root, 'batch.json')
