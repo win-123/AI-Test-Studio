@@ -80,7 +80,7 @@ def test_configure_runtime_environment_passes_absolute_ripgrep_path(
 
 
 def test_configure_runtime_environment_does_not_override_dev_node_mode() -> None:
-    env = {runtime.RUNTIME_MODE_ENV_VAR: "node"}
+    env = {runtime.RUNTIME_MODE_ENV_VAR: "node", runtime.RIPGREP_PATH_ENV_VAR: "/stale/rg"}
     assert runtime.configure_runtime_environment(env) is env
     assert runtime.RIPGREP_PATH_ENV_VAR not in env
 
