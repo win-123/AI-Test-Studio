@@ -373,9 +373,13 @@ def verify_wheel(
             raise RuntimeError(f"SDK wheel unexpectedly contains runtime payloads: {runtime_payload + tools_payload}")
         if package == "runtime" and tools_payload:
             raise RuntimeError(f"Runtime wheel unexpectedly contains tools payloads: {tools_payload}")
+        requirements = metadata.get_all("Requires-Dist") or []
         if package == "sdk":
-            requirements = metadata.get_all("Requires-Dist") or []
             expected_requirement = f"{RUNTIME_DISTRIBUTION}=={version}"
+            if expected_requirement not in requirements:
+                raise RuntimeError(f"{wheel} does not pin {expected_requirement}; found {requirements}")
+        if package == "runtime":
+            expected_requirement = f"{RUNTIME_TOOLS_DISTRIBUTION}=={version}"
             if expected_requirement not in requirements:
                 raise RuntimeError(f"{wheel} does not pin {expected_requirement}; found {requirements}")
 
