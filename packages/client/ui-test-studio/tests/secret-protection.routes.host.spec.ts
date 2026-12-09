@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -160,10 +160,25 @@ describe('Secret-reference mutation HTTP routes', () => {
     const now = new Date().toISOString()
     uiAutomationExecutionMock.mockImplementationOnce(async (_asset, options) => {
       const resolved = await options.resolveSecret('ui-password')
+      const artifactDirectory = join(options.workspaceRoot, '.ai-test-studio', 'artifacts', 'ui', runId)
+      await mkdir(artifactDirectory, { recursive: true })
+      const screenshotPath = join(artifactDirectory, 'step-1.png')
+      const symlinkPath = join(artifactDirectory, 'outside.png')
+      const outsideRoot = await mkdtemp(join(tmpdir(), 'ai-test-studio-outside-evidence-'))
+      roots.push(outsideRoot)
+      const outsidePath = join(outsideRoot, 'outside.png')
+      const screenshotBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])
+      await writeFile(screenshotPath, screenshotBytes)
+      await writeFile(outsidePath, screenshotBytes)
+      await symlink(outsidePath, symlinkPath)
       return {
         id: runId, status: 'passed', startedAt: now, finishedAt: now, durationMs: 3,
         total: 1, passed: 1, failed: 0, message: `Completed with ${resolved}`,
-        evidence: [], events: [{ type: 'step', message: `Filled ${resolved}`, data: { value: resolved } }],
+        evidence: [
+          { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/step-1.png`, createdAt: now },
+          { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/outside.png`, createdAt: now },
+        ],
+        events: [{ type: 'step', message: `Filled ${resolved}`, data: { value: resolved } }],
       }
     })
 
@@ -220,6 +235,18 @@ describe('Secret-reference mutation HTTP routes', () => {
       const detailText = await detail.text()
       expect(detailText).not.toContain(secretValue)
       expect(detailText).toContain('[REDACTED]')
+
+      const evidencePath = `.ai-test-studio/artifacts/ui/${runId}/step-1.png`
+      const evidence = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(evidencePath)}`, undefined, 'GET')
+      expect(evidence.status).toBe(200)
+      expect(evidence.headers.get('content-type')).toBe('image/png')
+      expect([...new Uint8Array(await evidence.arrayBuffer())]).toEqual([137, 80, 78, 71, 13, 10, 26, 10, 0])
+
+      const unregistered = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent('.ai-test-studio/artifacts/ui/' + runId + '/not-registered.png')}`, undefined, 'GET')
+      expect(unregistered.status).toBe(404)
+      const escapedPath = `.ai-test-studio/artifacts/ui/${runId}/outside.png`
+      const escaped = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(escapedPath)}`, undefined, 'GET')
+      expect(escaped.status).toBe(403)
     } finally {
       uiAutomationExecutionMock.mockReset()
       if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
