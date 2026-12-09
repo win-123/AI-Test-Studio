@@ -33,6 +33,7 @@ json.dump({
     "DSH_SESSION_ROOT": os.environ.get("DSH_SESSION_ROOT"),
     "DSH_CORDIS_CONFIG": os.environ.get("DSH_CORDIS_CONFIG"),
     "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
+    "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
 }, open(env_dump, "w"))
 
 for line in sys.stdin:
