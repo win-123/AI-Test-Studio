@@ -1539,7 +1539,7 @@ export async function apply(ctx: Context): Promise<void> {
         } catch { /* Ignore incomplete or unreadable report directories. */ }
       }
       reports.sort((a, b) => String(isRecord(b.run) ? b.run.startedAt : '').localeCompare(String(isRecord(a.run) ? a.run.startedAt : '')))
-      return Response.json({ reports: reports.slice(0, 50) }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({ reports: await redactStoredValue(reports.slice(0, 50)) }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return Response.json({ reports: [] }, { headers: { 'cache-control': 'no-store' } })
       return jsonError(error instanceof Error ? error.message : 'Unable to read performance history.', 422)
