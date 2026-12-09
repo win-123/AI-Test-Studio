@@ -97,6 +97,15 @@ export const secretMetadataSchema = z.object({
 }).strict()
 export interface StoredSecret { id: string; name: string; updatedAt: string }
 
+/** Find an exact secret reference anywhere in a persisted JSON-shaped record. */
+export function containsSecretReference(value: unknown, secretId: string): boolean {
+  if (Array.isArray(value)) return value.some(item => containsSecretReference(item, secretId))
+  if (value === null || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  if (record.$secret === secretId) return true
+  return Object.values(record).some(item => containsSecretReference(item, secretId))
+}
+
 export const executionRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
