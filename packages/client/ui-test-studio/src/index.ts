@@ -1226,6 +1226,7 @@ export async function apply(ctx: Context): Promise<void> {
   }), 'ai-test-studio: execution history detail')
 
   ctx.effect(() => register('/api/test-studio/workflow', ['POST'], async request => {
+    const knownSecrets = new Set<string>()
     const startedAt = new Date().toISOString()
     const started = Date.now()
     try {
