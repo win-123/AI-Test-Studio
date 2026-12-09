@@ -160,7 +160,9 @@ export async function apply(ctx: Context): Promise<void> {
       throw new Error('Unable to verify stored secret values before returning historical execution data.')
     }
     try {
-      return JSON.parse(redactText(JSON.stringify(value), knownSecrets)) as T
+      const serialized = JSON.stringify(value)
+      if (serialized === undefined) throw new Error('Stored execution data is not JSON serializable.')
+      return JSON.parse(redactText(serialized, knownSecrets)) as T
     } catch {
       throw new Error('Unable to safely redact historical execution data.')
     }
