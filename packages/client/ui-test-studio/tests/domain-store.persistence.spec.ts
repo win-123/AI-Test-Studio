@@ -11,13 +11,16 @@ import { Config as SqliteConfig, SqliteStorageBackend } from '@deepseek-ai/dsh-s
 import { apiTestStudioDomain } from '../src/domain-store.js'
 
 const roots: string[] = []
+const openedBackends: StorageBackend[] = []
 afterEach(async () => {
+  for (const backend of openedBackends.splice(0)) await backend.close()
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
 type BackendFactory = (root: string) => StorageBackend
 
 async function openDomain(backendName: string, backend: StorageBackend) {
+  openedBackends.push(backend)
   const ctx = new Context()
   await ctx.plugin(Storage)
   ctx.storage.backend.register(backendName, backend)
