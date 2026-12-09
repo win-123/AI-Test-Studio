@@ -33,6 +33,7 @@ from ._resources import validate_downloads, validate_resources, office_launch_ar
 PACKAGE_METADATA_FILENAME = "deepseek-harness-runtime.json"
 
 RUNTIME_MODE_ENV_VAR = "DSH_RUNTIME_MODE"
+RIPGREP_PATH_ENV_VAR = "DSH_INTERNAL_RIPGREP_PATH"
 
 _PLATFORM_TAGS = {"linux": "linux", "darwin": "macos", "win32": "win"}
 _ARCH_TAGS = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}
@@ -95,6 +96,28 @@ def bundled_runtime_path() -> Path:
     return path
 
 
+
+def bundled_ripgrep_path() -> Path:
+    """Resolve the platform ripgrep executable bundled for the current runtime."""
+    tag = _current_platform_tag()
+    executable = bundled_runtime_path()
+    path = (
+        executable.with_name(f"{executable.stem}-rg.exe")
+        if tag.startswith("win-")
+        else Path(f"{executable}-rg")
+    )
+    if not path.is_file():
+        raise FileNotFoundError(f"the bundled ripgrep executable is missing: {path}")
+    return path
+
+
+def configure_runtime_environment(env: dict[str, str]) -> dict[str, str]:
+    """Pass the separately launchable ripgrep path into the Node runtime process."""
+    if env.get(RUNTIME_MODE_ENV_VAR) not in {"node"}:
+        env[RIPGREP_PATH_ENV_VAR] = str(bundled_ripgrep_path())
+    return env
+
+
 def resolve_bundled_launch_args(mode: str | None = None) -> tuple[str, ...]:
     """The argv tuple that launches the bundled runtime.
 
@@ -155,7 +178,7 @@ def _node_launch_args() -> tuple[str, str]:
 
 def _download(resource: str) -> Path:
     result = subprocess.run(resolve_bundled_launch_args(), capture_output=True, encoding="utf-8",
-                            env={**os.environ, "DSH_RUNTIME_DOWNLOAD": resource})
+                            env=configure_runtime_environment({**os.environ, "DSH_RUNTIME_DOWNLOAD": resource}))
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or f"resource download failed with exit code {result.returncode}")
     path = json.loads(result.stdout)
@@ -202,6 +225,7 @@ def main() -> None:
             file=sys.stderr,
         )
         raise SystemExit(2)
+    configure_runtime_environment(os.environ)
     argv = (*resolve_bundled_launch_args(), *sys.argv[1:])
     if sys.platform == "win32":
         # Windows CRT exec does not replace the process; wait and preserve the runtime status.
@@ -212,6 +236,9 @@ def main() -> None:
 __all__ = [
     "PACKAGE_METADATA_FILENAME",
     "RUNTIME_MODE_ENV_VAR",
+    "RIPGREP_PATH_ENV_VAR",
+    "bundled_ripgrep_path",
+    "configure_runtime_environment",
     "bundled_package_dir",
     "bundled_runtime_path",
     "download_office",
