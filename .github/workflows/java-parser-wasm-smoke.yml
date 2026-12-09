@@ -22,6 +22,8 @@ on:
       - "scripts/verify-java-tree-sitter-wasm.mjs"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - "tsconfig.client.json"
+      - "tsconfig.host.json"
       - ".github/workflows/java-parser-wasm-smoke.yml"
 
 permissions:
