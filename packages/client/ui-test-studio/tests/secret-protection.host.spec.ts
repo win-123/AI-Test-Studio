@@ -82,6 +82,45 @@ describe('createAsyncMutationLock', () => {
     expect(environments.size).toBe(0)
     expect(secrets.has('secret-1')).toBe(false)
   })
+
+  it('prevents deleting a secret saved by a UI automation asset first', async () => {
+    const withLock = createAsyncMutationLock()
+    const secrets = new Map<string, object>([['secret-1', {}]])
+    const assets = new Map<string, unknown>()
+    const asset = { steps: [{ kind: 'fill', secretRef: 'secret-1' }] }
+    const save = withLock(async () => {
+      if (hasUnavailableSecretReference(asset, secrets)) return '422'
+      assets.set('asset-1', asset)
+      return 'saved'
+    })
+    await expect(save).resolves.toBe('saved')
+    const deletion = withLock(async () => {
+      if ([...assets.values()].some(value => containsSecretReference(value, 'secret-1'))) return '409'
+      secrets.delete('secret-1')
+      return 'deleted'
+    })
+    await expect(deletion).resolves.toBe('409')
+    expect(secrets.has('secret-1')).toBe(true)
+  })
+
+  it('rejects a UI automation asset save after deletion wins the lock', async () => {
+    const withLock = createAsyncMutationLock()
+    const secrets = new Map<string, object>([['secret-1', {}]])
+    const assets = new Map<string, unknown>()
+    const deletion = withLock(async () => {
+      secrets.delete('secret-1')
+      return 'deleted'
+    })
+    await expect(deletion).resolves.toBe('deleted')
+    const save = withLock(async () => {
+      const asset = { steps: [{ kind: 'fill', secretRef: 'secret-1' }] }
+      if (hasUnavailableSecretReference(asset, secrets)) return '422'
+      assets.set('asset-1', asset)
+      return 'saved'
+    })
+    await expect(save).resolves.toBe('422')
+    expect(assets.size).toBe(0)
+  })
 })
 
 describe('hasUnavailableSecretReference', () => {
@@ -92,6 +131,14 @@ describe('hasUnavailableSecretReference', () => {
     )).toBe(true)
     expect(hasUnavailableSecretReference(
       { steps: [{ headers: [{ token: { $secret: 'present' } }] }] },
+      new Map([['present', {}]]),
+    )).toBe(false)
+    expect(hasUnavailableSecretReference(
+      { steps: [{ secretRef: 'missing' }] },
+      new Map(),
+    )).toBe(true)
+    expect(hasUnavailableSecretReference(
+      { steps: [{ secretRef: 'present' }] },
       new Map([['present', {}]]),
     )).toBe(false)
   })
