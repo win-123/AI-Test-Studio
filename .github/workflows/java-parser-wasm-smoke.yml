@@ -135,7 +135,7 @@ jobs:
       - name: Typecheck the Host project and referenced Java analysis package
         run: pnpm exec tsc -b packages/client/ui-test-studio/tsconfig.host.json --pretty false
       - name: Test Java workspace authorization boundaries
-        run: pnpm exec vitest run packages/client/ui-test-studio/tests/java-analysis-host.spec.ts
+        run: pnpm exec vitest run packages/client/ui-test-studio/tests/java-analysis.host.spec.ts
       - name: Bundle the Test Studio Host package
         run: pnpm --filter @deepseek-ai/dsh-client-ui-test-studio run bundle
       - name: Load the pinned Java WASM grammar from the Host package dependency context
