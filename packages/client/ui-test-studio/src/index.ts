@@ -1101,7 +1101,8 @@ export async function apply(ctx: Context): Promise<void> {
       if (request.signal.aborted) abort()
       try {
         const result = await replayHttpRequest(replay, policy, controller.signal)
-        return Response.json({ ...result, bodyText: redactText(result.bodyText, knownSecrets) }, { headers: { 'cache-control': 'no-store' } })
+        const safeResult = JSON.parse(redactKnownSecretValues(JSON.stringify(result), knownSecrets)) as typeof result
+        return Response.json({ ...safeResult, bodyText: redactText(result.bodyText, knownSecrets) }, { headers: { 'cache-control': 'no-store' } })
       } finally { request.signal.removeEventListener('abort', abort) }
     } catch (error) { return jsonError(error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Replay failed.', 422) }
   }), 'ai-test-studio: single API replay')
