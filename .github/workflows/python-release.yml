@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build six wheels
+    name: Build eleven wheels
     uses: ./.github/workflows/build-exe-for-python-sdk.yml
     with:
       targets: node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64
