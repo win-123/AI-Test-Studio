@@ -126,9 +126,10 @@ export const apiTestStudioDomain = defineDomain({
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
     requirements: domainTable<string, StoredRequirement>(requirementRecordSchema),
-    requirement_analyses: domainTable<string, z.infer<typeof requirementAnalysisRecordSchema>>(requirementAnalysisRecordSchema),
-    ui_automation_assets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
-    ui_automation_runs: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
+    // Keep the established table identifiers: changing them strands existing per-record data.
+    requirementAnalyses: domainTable<string, z.infer<typeof requirementAnalysisRecordSchema>>(requirementAnalysisRecordSchema),
+    uiAutomationAssets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
+    uiAutomationRuns: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
