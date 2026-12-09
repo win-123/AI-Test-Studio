@@ -79,11 +79,12 @@ function redactText(body: string, knownSecrets: Iterable<string> = []): string {
     }
     return redactKnownSecretValues(JSON.stringify(visit(parsed), null, 2), knownSecrets)
   } catch {
-    return body
+    const redacted = body
       .replace(/((?:proxy-)?authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\r\n,;]+/ig, '$1[REDACTED]')
       .replace(/((?:set-cookie|cookie)\s*[:=]\s*)[^\r\n]+/ig, '$1[REDACTED]')
       .replace(/\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/-]+=*/ig, '[REDACTED]')
       .replace(/((?:access_token|refresh_token|api[_-]?key|client[_-]?secret|password|passwd|secret|token)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;]+)/ig, '$1[REDACTED]')
+    return redactKnownSecretValues(redacted, knownSecrets)
   }
 }
 function redactEvent(event: ExecutionEvent, knownSecrets: Iterable<string> = []): JsonRecord {
@@ -1076,6 +1077,7 @@ export async function apply(ctx: Context): Promise<void> {
   }), 'ai-test-studio: UI automation run detail')
 
   ctx.effect(() => register('/api/test-studio/replay', ['POST'], async request => {
+    const knownSecrets = new Set<string>()
     try {
       const value = await readJson(request)
       if (!validStep(value)) return jsonError('Invalid replay request schema.')
@@ -1087,6 +1089,7 @@ export async function apply(ctx: Context): Promise<void> {
         else {
           const secret = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${item.$secret}`))
           if (!secret || secret.kind !== 'api-key' || typeof secret.key !== 'string') return jsonError(`Secret is not configured: ${item.$secret}`, 422)
+          knownSecrets.add(secret.key)
           headers[key] = secret.key
         }
       }
@@ -1097,9 +1100,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (request.signal.aborted) abort()
       try {
         const result = await replayHttpRequest(replay, policy, controller.signal)
-        return Response.json({ ...result, bodyText: redactText(result.bodyText) }, { headers: { 'cache-control': 'no-store' } })
+        return Response.json({ ...result, bodyText: redactText(result.bodyText, knownSecrets) }, { headers: { 'cache-control': 'no-store' } })
       } finally { request.signal.removeEventListener('abort', abort) }
-    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Replay failed.', 422) }
+    } catch (error) { return jsonError(error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Replay failed.', 422) }
   }), 'ai-test-studio: single API replay')
 
   ctx.effect(() => register('/api/test-studio/state', ['GET'], async () => {
