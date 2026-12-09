@@ -11,6 +11,8 @@ requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "DeepSeek" }]
 
+dependencies = ["deepseek-harness-runtime-tools==0.0.0.dev0"]
+
 [project.urls]
 Homepage = "https://github.com/deepseek-ai/deepseek-harness"
 Documentation = "https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk-runtime/README.md"
@@ -20,11 +22,10 @@ Source = "https://github.com/deepseek-ai/deepseek-harness"
 [project.scripts]
 dsh = "deepseek_harness_runtime:main"
 
-# Include the injected dsh executable and sidecars; exclude the dev-only node closure.
+# Include the injected dsh executable and resources; exclude the dev-only node closure.
 [tool.hatch.build]
 artifacts = [
   "src/deepseek_harness_runtime/runtime/deepseek-harness-sdk-runtime-*",
-  "src/deepseek_harness_runtime/runtime/deepseek-harness-sdk-runtime-*/**",
   "src/deepseek_harness_runtime/runtime/linux-*/**",
   "src/deepseek_harness_runtime/runtime/macos-*/**",
   "src/deepseek_harness_runtime/runtime/win-*/**",
