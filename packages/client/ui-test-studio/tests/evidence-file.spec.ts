@@ -1,6 +1,16 @@
 import type { FileHandle } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { readBoundedEvidence } from '../src/evidence-file.js'
+import { getEvidenceOpenFlags, readBoundedEvidence } from '../src/evidence-file.js'
+
+describe('getEvidenceOpenFlags', () => {
+  it('combines read-only and no-follow flags when the platform supports them', () => {
+    expect(getEvidenceOpenFlags(0x01, 0x02)).toBe(0x03)
+  })
+
+  it('refuses evidence opens when the platform has no no-follow flag', () => {
+    expect(getEvidenceOpenFlags(0x01, undefined)).toBeUndefined()
+  })
+})
 
 describe('readBoundedEvidence', () => {
   it('detects bytes appended after the caller checked the original file size', async () => {
