@@ -1168,7 +1168,13 @@ export async function apply(ctx: Context): Promise<void> {
         try {
           await secrets.put(id, secret)
         } catch (error) {
-          await ctx.credentials.modifyRecord(key, () => Promise.resolve(previousCredential))
+          try {
+            await ctx.credentials.modifyRecord(key, () => Promise.resolve(previousCredential))
+          } catch (rollbackError) {
+            const recoveryError = new Error('Secret metadata write failed and credential rollback also failed; reconcile the credential and metadata records before retrying.')
+            Object.defineProperty(recoveryError, 'cause', { value: { operationError: error, rollbackError } })
+            throw recoveryError
+          }
           throw error
         }
       })
@@ -1193,7 +1199,13 @@ export async function apply(ctx: Context): Promise<void> {
         try {
           await secrets.delete(secretId)
         } catch (error) {
-          await ctx.credentials.modifyRecord(key, () => Promise.resolve(previousCredential))
+          try {
+            await ctx.credentials.modifyRecord(key, () => Promise.resolve(previousCredential))
+          } catch (rollbackError) {
+            const recoveryError = new Error('Secret metadata write failed and credential rollback also failed; reconcile the credential and metadata records before retrying.')
+            Object.defineProperty(recoveryError, 'cause', { value: { operationError: error, rollbackError } })
+            throw recoveryError
+          }
           throw error
         }
         return true
