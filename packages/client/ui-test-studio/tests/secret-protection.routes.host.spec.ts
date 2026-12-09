@@ -151,6 +151,7 @@ describe('Secret-reference mutation HTTP routes', () => {
     const project = await call('/api/test-studio/projects', { id: 'scenario-secret-race-project', name: 'Scenario secret race project' })
     expect(project.status).toBe(200)
 
+    let savedScenarioCount = 0
     for (let index = 0; index < 12; index += 1) {
       const id = `scenario-secret-race-${index}`
       const created = await call('/api/test-studio/secrets', {
@@ -176,10 +177,11 @@ describe('Secret-reference mutation HTTP routes', () => {
         || (saved.status === 422 && deleted.status === 200),
       ).toBe(true)
 
+      if (saved.status === 200) savedScenarioCount += 1
       const state = await call('/api/test-studio/state', undefined, 'GET')
       expect(state.status).toBe(200)
       const snapshot = await state.json() as { scenarioCount: number; secrets: Array<{ id: string }> }
-      expect(snapshot.scenarioCount).toBe(index + 1)
+      expect(snapshot.scenarioCount).toBe(savedScenarioCount)
       const secretExists = snapshot.secrets.some(item => item.id === id)
       expect(saved.status === 200).toBe(secretExists)
     }
