@@ -161,8 +161,7 @@ it('resumes a partially completed legacy bootstrap after restart and migrates th
       failed = true
       throw new Error('simulated interruption during legacy bootstrap')
     }
-    const atomic = await import('../src/atomic.ts')
-    await atomic.writeAtomic(path, data)
+    return false
   }
 
   await expect(firstUnit.loadAll()).rejects.toThrow('simulated interruption')
