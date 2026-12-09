@@ -20,6 +20,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
+import { createAsyncMutationLock, redactKnownSecretValues } from './secret-protection.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
@@ -55,14 +56,7 @@ const MAX_CONCURRENT_PERFORMANCE_RUNS = 2
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 // Serialize persisted secret-reference mutations with secret deletion in this Host process.
-let secretReferenceMutationTail: Promise<void> = Promise.resolve()
-async function withSecretReferenceMutationLock<T>(operation: () => Promise<T>): Promise<T> {
-  const previous = secretReferenceMutationTail
-  let release!: () => void
-  secretReferenceMutationTail = new Promise<void>(resolve => { release = resolve })
-  await previous
-  try { return await operation() } finally { release() }
-}
+const withSecretReferenceMutationLock = createAsyncMutationLock()
 
 type JsonRecord = Record<string, unknown>
 
@@ -73,7 +67,7 @@ function hasUnavailableSecretReference(value: unknown, secrets: { get(id: string
   if (typeof value.$secret === 'string' && !secrets.get(value.$secret)) return true
   return Object.values(value).some(item => hasUnavailableSecretReference(item, secrets))
 }
-function redactText(body: string): string {
+function redactText(body: string, knownSecrets: Iterable<string> = []): string {
   try {
     const parsed: unknown = JSON.parse(body)
     const visit = (value: unknown): unknown => {
@@ -83,7 +77,7 @@ function redactText(body: string): string {
       for (const [key, item] of Object.entries(value)) output[key] = SENSITIVE_FIELD.test(key) ? '[REDACTED]' : visit(item)
       return output
     }
-    return JSON.stringify(visit(parsed), null, 2)
+    return redactKnownSecretValues(JSON.stringify(visit(parsed), null, 2), knownSecrets)
   } catch {
     return body
       .replace(/((?:proxy-)?authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\r\n,;]+/ig, '$1[REDACTED]')
@@ -92,9 +86,9 @@ function redactText(body: string): string {
       .replace(/((?:access_token|refresh_token|api[_-]?key|client[_-]?secret|password|passwd|secret|token)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;]+)/ig, '$1[REDACTED]')
   }
 }
-function redactEvent(event: ExecutionEvent): JsonRecord {
+function redactEvent(event: ExecutionEvent, knownSecrets: Iterable<string> = []): JsonRecord {
   const data = isRecord(event.data) ? { ...event.data } : undefined
-  if (data && typeof data.responseBody === 'string') data.responseBody = redactText(data.responseBody)
+  if (data && typeof data.responseBody === 'string') data.responseBody = redactText(data.responseBody, knownSecrets)
   if (data && isRecord(data.responseHeaders)) {
     const headers: JsonRecord = Object.create(null) as JsonRecord
     for (const [key, value] of Object.entries(data.responseHeaders)) headers[key] = SENSITIVE_FIELD.test(key) ? '[REDACTED]' : value
@@ -107,7 +101,7 @@ function redactEvent(event: ExecutionEvent): JsonRecord {
       return finalPath && SENSITIVE_FIELD.test(finalPath) ? { ...item, actual: '[REDACTED]', ...(item.expected !== undefined ? { expected: '[REDACTED]' } : {}) } : item
     })
   }
-  const message = event.message?.replace(/(https?:\/\/[^\s?]+)\?[^\s]*/g, '$1?[REDACTED_QUERY]')
+  const message = event.message ? redactKnownSecretValues(event.message.replace(/(https?:\/\/[^\s?]+)\?[^\s]*/g, '$1?[REDACTED_QUERY]'), knownSecrets) : undefined
   return { ...event, ...(message ? { message } : {}), ...(data ? { data } : {}) }
 }
 function hostPolicy(): ReplayPolicy {
@@ -984,6 +978,7 @@ export async function apply(ctx: Context): Promise<void> {
       abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
+      const knownSecrets = new Set<string>()
       let result: Awaited<ReturnType<typeof executeUiAutomationAsset>>
       try {
         result = await executeUiAutomationAsset(asset, {
@@ -996,6 +991,7 @@ export async function apply(ctx: Context): Promise<void> {
             if (!/^[a-z0-9-]{1,80}$/.test(reference) || !secrets.get(reference)) throw new Error('UI automation secret reference is invalid or unavailable.')
             const record = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${reference}`))
             if (!record || record.kind !== 'api-key' || typeof record.key !== 'string') throw new Error('UI automation secret is not configured.')
+            knownSecrets.add(record.key)
             return record.key
           },
           signal: controller.signal,
@@ -1003,15 +999,16 @@ export async function apply(ctx: Context): Promise<void> {
       } finally {
         if (abort) request.signal.removeEventListener('abort', abort)
       }
+      const safeResult = JSON.parse(redactKnownSecretValues(JSON.stringify(result), knownSecrets)) as typeof result
       const run = uiAutomationRunSchema.parse({
-        ...result, projectId: asset.projectId, scenarioId: asset.scenarioId,
+        ...safeResult, projectId: asset.projectId, scenarioId: asset.scenarioId,
         assetId: uiAssetIdentity(asset), assetRevisionId: asset.id, assetVersion: asset.version,
         executorId: UI_AUTOMATION_EXECUTOR_ID, executorVersion: UI_AUTOMATION_EXECUTOR_VERSION,
       })
       await ui_automation_runs.put(run.id, run)
       return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'UI automation execution failed.'
+      const message = redactKnownSecretValues(error instanceof Error ? error.message : 'UI automation execution failed.', knownSecrets ?? [])
       return jsonError(message, /too many UI automation runs/i.test(message) ? 429 : 422)
     } finally {
       if (abort) request.signal.removeEventListener('abort', abort)
@@ -1270,12 +1267,14 @@ export async function apply(ctx: Context): Promise<void> {
         createdAt: startedAt, updatedAt: startedAt,
       } as TestScenario)
       const input: ExecutionInput = { executionId, projectId: linkedProjectId ?? 'local', scenario, workspaceRoot: linkedProject?.workspacePath ?? process.cwd(), environment: {}, options: { apiRequests: value.steps } }
+      const knownSecrets = new Set<string>()
       const executor = new ApiReplayExecutor({
         getPolicy: () => Promise.resolve(hostPolicy()),
         resolveSecret: async reference => {
           if (!/^[a-z0-9-]{1,80}$/.test(reference)) throw new Error('Invalid secret reference.')
           const record = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${reference}`))
           if (!record || record.kind !== 'api-key' || typeof record.key !== 'string') throw new Error(`Secret is not configured: ${reference}`)
+          knownSecrets.add(record.key)
           return record.key
         },
       })
@@ -1290,7 +1289,7 @@ export async function apply(ctx: Context): Promise<void> {
       const events: JsonRecord[] = []
       try {
         const prepared = await executor.prepare(input, controller.signal)
-        for await (const event of executor.execute(prepared, controller.signal)) events.push(redactEvent(event))
+        for await (const event of executor.execute(prepared, controller.signal)) events.push(redactEvent(event, knownSecrets))
       } finally { request.signal.removeEventListener('abort', abort) }
       const terminal = [...events].reverse().find(event => event.type === 'finished' || event.type === 'error')
       const summary = isRecord(terminal?.data) ? terminal.data : {}
@@ -1302,7 +1301,7 @@ export async function apply(ctx: Context): Promise<void> {
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
         failed: typeof summary.failed === 'number' ? summary.failed : value.steps.length,
-        message: typeof terminal?.message === 'string' ? terminal.message.slice(0, 2000) : 'Workflow finished',
+        message: typeof terminal?.message === 'string' ? redactKnownSecretValues(terminal.message, knownSecrets).slice(0, 2000) : 'Workflow finished',
         events: JSON.parse(JSON.stringify(events.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 150).map(event => {
           if (isRecord(event.data) && typeof event.data.responseBody === 'string' && event.data.responseBody.length > 4_096) {
             return { ...event, data: { ...event.data, responseBody: `${event.data.responseBody.slice(0, 4_096)}\n[TRUNCATED]` } }
@@ -1318,7 +1317,7 @@ export async function apply(ctx: Context): Promise<void> {
       for (const old of oldRuns) await executions.delete(old.id)
       const { events: storedEvents = [], ...runSummary } = run
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
-    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Workflow execution failed.', 422) }
+    } catch (error) { return jsonError(error instanceof Error ? redactText(error.message) : 'Workflow execution failed.', 422) }
   }), 'ai-test-studio: API workflow execution')
 
   ctx.effect(() => register('/api/test-studio/performance/runtimes', ['GET'], async () => {
