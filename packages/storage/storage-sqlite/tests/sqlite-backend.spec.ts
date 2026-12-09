@@ -85,6 +85,34 @@ describe('sqlite backend specifics', () => {
     }
   })
 
+  it('rolls back a batch when COMMIT fails, then retries on the same unit', async () => {
+    const path = await freshDbPath()
+    const backend = backendAt(path)
+    const unit = await backend.kv.open(DESCRIPTOR)
+    await unit.putRecord('records', 'a', { n: 1 })
+    await unit.putRecord('records', 'b', { n: 2 })
+
+    // Fail before SQLite receives COMMIT; the transaction must still be rolled back.
+    // oxlint-disable-next-line typescript/unbound-method -- Delegate with the intercepted connection as this.
+    const originalExec = DatabaseSync.prototype.exec
+    const commitError = new Error('commit denied')
+    const execSpy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === 'COMMIT') throw commitError
+      Reflect.apply(originalExec, this, [sql])
+    })
+    try {
+      await expect(unit.deleteRecords('records', ['a', 'b'])).rejects.toBe(commitError)
+      expect((await unit.loadAll()).tables['records']).toEqual({ a: { n: 1 }, b: { n: 2 } })
+    } finally {
+      execSpy.mockRestore()
+    }
+
+    await unit.deleteRecords('records', ['a', 'b'])
+    expect((await unit.loadAll()).tables['records']).toEqual({})
+    await unit.close()
+    await backend.close()
+  })
+
   it('reports unknown-state when a failed batch cannot roll back', async () => {
     const path = await freshDbPath()
     const backend = backendAt(path)
