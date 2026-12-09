@@ -24,6 +24,19 @@ wheels = [
 name = "deepseek-harness-runtime-bin"
 version = "0.0.0.dev0"
 source = { editable = "../sdk-runtime" }
+dependencies = [
+    { name = "deepseek-harness-runtime-tools" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "deepseek-harness-runtime-tools", editable = "../sdk-runtime-tools" },
+]
+
+[[package]]
+name = "deepseek-harness-runtime-tools"
+version = "0.0.0.dev0"
+source = { editable = "../sdk-runtime-tools" }
 
 [[package]]
 name = "deepseek-harness-sdk"
