@@ -104,9 +104,7 @@ describe('local Playwright executor integration', () => {
     expect(screenshotEvidence.path).toContain('.ai-test-studio/artifacts/ui/')
     const screenshot = await readFile(join(workspaceRoot, screenshotEvidence.path))
     expect(screenshot.byteLength).toBeGreaterThan(0)
-    const traceEvidence = result.evidence.find(item => item.kind === 'trace')!
-    const trace = await readFile(join(workspaceRoot, traceEvidence.path))
-    expect(trace.subarray(0, 2).toString()).toBe('PK')
+    expect(result.evidence.some(item => item.kind === 'trace')).toBe(false)
   })
 
   it.skipIf(!enabled)('keeps trace capture available when no secret references are used', async () => {
