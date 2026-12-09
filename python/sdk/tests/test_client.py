@@ -32,6 +32,7 @@ json.dump({
     "DSH_CWD": os.environ.get("DSH_CWD"),
     "DSH_SESSION_ROOT": os.environ.get("DSH_SESSION_ROOT"),
     "DSH_CORDIS_CONFIG": os.environ.get("DSH_CORDIS_CONFIG"),
+    "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
 }, open(env_dump, "w"))
 
 for line in sys.stdin:
@@ -1152,6 +1153,10 @@ for line in sys.stdin:
         f"""
 def resolve_bundled_launch_args(mode=None):
     return ({sys.executable!r}, {str(runtime)!r})
+
+def configure_runtime_environment(env):
+    env["DSH_INTERNAL_RIPGREP_PATH"] = "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg"
+    return env
 """.strip()
     )
 
@@ -1184,6 +1189,7 @@ def test_client_default_launch_uses_bundled_dsh_sdk_profile_and_explicit_home(
         "argv": ["--profile", "sdk", "--patch", str(patch)],
         "DSH_HOME": str(home),
         "DSH_CORDIS_CONFIG": None,
+        "DSH_INTERNAL_RIPGREP_PATH": "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg",
     }
 
 
