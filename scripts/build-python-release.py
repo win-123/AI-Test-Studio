@@ -235,8 +235,36 @@ def verify_wheel(
     version: str,
     platform: tuple[str, str] | None,
 ) -> None:
-    if wheel.stat().st_size > 100_000_000:
-        raise RuntimeError(f"{wheel} is {wheel.stat().st_size} bytes and exceeds the PyPI single-file limit of 100000000 bytes")
+    wheel_size = wheel.stat().st_size
+    if wheel_size > 100_000_000:
+        # Keep the PyPI limit strict, but make an oversized release artifact
+        # actionable: identify the largest compressed payloads before failing.
+        print(
+            f"Runtime wheel size breakdown: {wheel_size} bytes "
+            f"(limit: 100000000; over by {wheel_size - 100_000_000} bytes)"
+        )
+        with zipfile.ZipFile(wheel) as archive:
+            members = sorted(
+                archive.infolist(),
+                key=lambda member: (member.compress_size, member.file_size, member.filename),
+                reverse=True,
+            )
+            print("Largest wheel members by compressed size:")
+            for member in members[:30]:
+                ratio = (
+                    member.compress_size / member.file_size
+                    if member.file_size
+                    else 0.0
+                )
+                print(
+                    f"  {member.compress_size:>12} compressed / "
+                    f"{member.file_size:>12} uncompressed / "
+                    f"{ratio:>6.1%} / {member.filename}"
+                )
+        raise RuntimeError(
+            f"{wheel} is {wheel_size} bytes and exceeds the PyPI "
+            "single-file limit of 100000000 bytes"
+        )
     expected_tag = "py3-none-any" if platform is None else f"py3-none-{platform[0]}"
     expected_distribution = SDK_DISTRIBUTION if package == "sdk" else RUNTIME_DISTRIBUTION
     dist_info = f"{expected_distribution.replace('-', '_')}-{version}.dist-info"
