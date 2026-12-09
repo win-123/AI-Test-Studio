@@ -153,6 +153,34 @@ async function verifyV5Compatibility(label: string, createBackend: BackendFactor
     const snapshot = await checkUnit.loadAll()
     expect(snapshot.tables.projects?.['project-legacy']).toMatchObject({ name: 'Legacy workspace' })
     expect(snapshot.tables.executions?.['run-legacy']).not.toHaveProperty('projectId')
+    await checkUnit.close()
+    await checkBackend.close()
+    await reopened.backend.close()
+
+    // The first post-upgrade write stamps the new version without dropping
+    // untouched compatible records; verify the result survives another restart.
+    const upgraded = await openDomain(label, createBackend(root))
+    try {
+      await upgraded.domain.table('projects').put('project-new', {
+        id: 'project-new', name: 'New workspace', createdAt: now, updatedAt: now,
+      })
+    } finally {
+      await upgraded.domain.close()
+      await upgraded.backend.close()
+    }
+
+    const afterWrite = await openDomain(label, createBackend(root))
+    try {
+      expect(afterWrite.domain.table('projects').get('project-legacy')?.name).toBe('Legacy workspace')
+      expect(afterWrite.domain.table('projects').get('project-new')?.name).toBe('New workspace')
+      expect(afterWrite.domain.table('executions').get('run-legacy')).toEqual({
+        id: 'run-legacy', status: 'passed', startedAt: now, finishedAt: now,
+        durationMs: 4, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
+      })
+    } finally {
+      await afterWrite.domain.close()
+      await afterWrite.backend.close()
+    }
   } finally {
     await reopened.domain.close()
     await reopened.backend.close()
