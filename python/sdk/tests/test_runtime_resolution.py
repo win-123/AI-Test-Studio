@@ -59,6 +59,30 @@ def _resource_sidecars(executable: Path, native_targets: tuple[str, ...] = ("dar
     return office
 
 
+
+def test_configure_runtime_environment_passes_absolute_ripgrep_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    executable = tmp_path / "deepseek-harness-sdk-runtime-linux-x64"
+    executable.touch()
+    sidecar = Path(f"{executable}-rg")
+    sidecar.touch()
+    (tmp_path / runtime.PACKAGE_METADATA_FILENAME).write_text("{}", encoding="utf-8")
+    _resource_sidecars(executable)
+    monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
+
+    env: dict[str, str] = {}
+    assert runtime.configure_runtime_environment(env) is env
+    assert env[runtime.RIPGREP_PATH_ENV_VAR] == str(sidecar)
+
+
+def test_configure_runtime_environment_does_not_override_dev_node_mode() -> None:
+    env = {runtime.RUNTIME_MODE_ENV_VAR: "node"}
+    assert runtime.configure_runtime_environment(env) is env
+    assert runtime.RIPGREP_PATH_ENV_VAR not in env
+
+
 def test_unknown_explicit_mode_fails_loud() -> None:
     with pytest.raises(ValueError, match="expected 'exe' or 'node'"):
         resolve_bundled_launch_args("bogus")
