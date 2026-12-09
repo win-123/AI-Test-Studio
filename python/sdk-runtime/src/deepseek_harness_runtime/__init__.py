@@ -5,9 +5,9 @@ Two runtime carriers coexist under ``runtime/``, both injected by the repo's
 
 - **exe (production)**: single-file Node executables named
   ``deepseek-harness-sdk-runtime-<platform>-<arch>`` for Linux/macOS and an
-  ``.exe`` counterpart for Windows. Each has a sibling ripgrep executable;
-  macOS also uses a sibling ``-spawn-helper``. The target machine needs no
-  Node installation.
+  ``.exe`` counterpart for Windows. Ripgrep is supplied by the matching
+  ``deepseek-harness-runtime-tools`` platform wheel; macOS also uses a sibling
+  ``-spawn-helper``. The target machine needs no Node installation.
 - **node (dev-only)**: the full deploy closure under ``runtime/node/``
   (``package.json`` + ``node_modules/``), executed as ``node
   runtime/node/runtime-bootstrap.mjs`` on a
