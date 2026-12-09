@@ -551,7 +551,7 @@ export async function executeUiAutomationAsset(
     })
     const sensitiveLabelMask = sensitiveLabels
     const sensitiveLabelControlsMask = sensitiveLabels.locator('input, textarea, [contenteditable="true"]')
-    const screenshotMasks = [mask, sensitiveLabelMask, ...secretMasks]
+    const screenshotMasks = [mask, sensitiveLabelMask, sensitiveLabelControlsMask, ...secretMasks]
 
     try {
       for (let index = 0; index < asset.steps.length; index += 1) {
