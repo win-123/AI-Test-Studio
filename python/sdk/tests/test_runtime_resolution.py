@@ -63,7 +63,9 @@ def _resource_sidecars(executable: Path, native_targets: tuple[str, ...] = ("dar
 def test_configure_runtime_environment_passes_absolute_ripgrep_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    executable = tmp_path / "deepseek-harness-sdk-runtime-linux-x64"
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir()
+    executable = runtime_dir / "deepseek-harness-sdk-runtime-linux-x64"
     executable.touch()
     sidecar = Path(f"{executable}-rg")
     sidecar.touch()
