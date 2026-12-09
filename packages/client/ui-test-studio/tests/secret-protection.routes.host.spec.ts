@@ -163,12 +163,14 @@ describe('Secret-reference mutation HTTP routes', () => {
       const artifactDirectory = join(options.workspaceRoot, '.ai-test-studio', 'artifacts', 'ui', runId)
       await mkdir(artifactDirectory, { recursive: true })
       const screenshotPath = join(artifactDirectory, 'step-1.png')
+      const invalidScreenshotPath = join(artifactDirectory, 'invalid.png')
       const symlinkPath = join(artifactDirectory, 'outside.png')
       const outsideRoot = await mkdtemp(join(tmpdir(), 'ai-test-studio-outside-evidence-'))
       roots.push(outsideRoot)
       const outsidePath = join(outsideRoot, 'outside.png')
       const screenshotBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])
       await writeFile(screenshotPath, screenshotBytes)
+      await writeFile(invalidScreenshotPath, 'not a PNG image')
       await writeFile(outsidePath, screenshotBytes)
       await symlink(outsidePath, symlinkPath)
       return {
@@ -176,6 +178,7 @@ describe('Secret-reference mutation HTTP routes', () => {
         total: 1, passed: 1, failed: 0, message: `Completed with ${resolved}`,
         evidence: [
           { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/step-1.png`, createdAt: now },
+          { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/invalid.png`, createdAt: now },
           { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/outside.png`, createdAt: now },
         ],
         events: [{ type: 'step', message: `Filled ${resolved}`, data: { value: resolved } }],
@@ -247,6 +250,11 @@ describe('Secret-reference mutation HTTP routes', () => {
       const escapedPath = `.ai-test-studio/artifacts/ui/${runId}/outside.png`
       const escaped = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(escapedPath)}`, undefined, 'GET')
       expect(escaped.status).toBe(403)
+
+      const invalidPath = `.ai-test-studio/artifacts/ui/${runId}/invalid.png`
+      const invalid = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(invalidPath)}`, undefined, 'GET')
+      expect(invalid.status).toBe(415)
+      expect(await invalid.text()).toContain('Evidence file content does not match its declared type.')
     } finally {
       uiAutomationExecutionMock.mockReset()
       if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
