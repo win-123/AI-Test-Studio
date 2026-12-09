@@ -32,8 +32,6 @@ json.dump({
     "DSH_CWD": os.environ.get("DSH_CWD"),
     "DSH_SESSION_ROOT": os.environ.get("DSH_SESSION_ROOT"),
     "DSH_CORDIS_CONFIG": os.environ.get("DSH_CORDIS_CONFIG"),
-    "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
-    "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
 }, open(env_dump, "w"))
 
 for line in sys.stdin:
@@ -1137,6 +1135,7 @@ json.dump({
     "argv": sys.argv[1:],
     "DSH_HOME": os.environ.get("DSH_HOME"),
     "DSH_CORDIS_CONFIG": os.environ.get("DSH_CORDIS_CONFIG"),
+    "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
 }, open(os.environ["ENV_DUMP"], "w"))
 for line in sys.stdin:
     msg = json.loads(line)
@@ -1210,6 +1209,7 @@ def test_client_accepts_explicit_environment_dsh_home(
         "argv": ["--profile", "custom"],
         "DSH_HOME": str(home),
         "DSH_CORDIS_CONFIG": None,
+        "DSH_INTERNAL_RIPGREP_PATH": "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg",
     }
 
 
