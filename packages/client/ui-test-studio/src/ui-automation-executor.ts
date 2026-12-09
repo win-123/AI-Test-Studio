@@ -546,7 +546,11 @@ export async function executeUiAutomationAsset(
     // Some OTP / verification inputs expose sensitivity only through their visible
     // wrapping label, not through input attributes. Mask those labels and any
     // nested editable controls as well as the attribute-based selector above.
-    const sensitiveLabelMask = page.locator('label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i), label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i) input, label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i) textarea, label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i) [contenteditable="true"]')
+    const sensitiveLabels = page.locator('label').filter({
+      hasText: /password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i,
+    })
+    const sensitiveLabelMask = sensitiveLabels
+    const sensitiveLabelControlsMask = sensitiveLabels.locator('input, textarea, [contenteditable="true"]')
     const screenshotMasks = [mask, sensitiveLabelMask, ...secretMasks]
 
     try {
