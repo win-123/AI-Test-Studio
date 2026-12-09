@@ -8,7 +8,7 @@ import { JsonStorageBackend } from '../src/index.ts'
 const gates = vi.hoisted(() => ({
   renameOverride: null as ((from: string, to: string) => Promise<boolean>) | null,
   syncOverride: null as ((path: string) => Promise<boolean>) | null,
-  writeOverride: null as ((path: string, data: string) => Promise<void>) | null,
+  writeOverride: null as ((path: string, data: string) => Promise<boolean>) | null,
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -37,7 +37,7 @@ vi.mock('../src/atomic.ts', async (importOriginal) => {
     },
     writeAtomic: async (path: string, data: string): Promise<void> => {
       const override = gates.writeOverride
-      if (override !== null) return override(path, data)
+      if (override !== null && await override(path, data)) return
       await actual.writeAtomic(path, data)
     },
   }
