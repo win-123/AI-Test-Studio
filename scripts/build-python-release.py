@@ -225,6 +225,14 @@ def stage_sdk(destination: Path, version: str) -> None:
     )
     if count != 1:
         raise RuntimeError("SDK must contain exactly one runtime dependency pin")
+    text, count = re.subn(
+        r'"deepseek-harness-runtime-tools==[^"]+"',
+        f'"deepseek-harness-runtime-tools=={version}"',
+        text,
+        count=1,
+    )
+    if count != 1:
+        raise RuntimeError("SDK must contain exactly one runtime-tools dependency pin")
     pyproject.write_text(text)
 
 
@@ -375,9 +383,10 @@ def verify_wheel(
             raise RuntimeError(f"Runtime wheel unexpectedly contains tools payloads: {tools_payload}")
         requirements = metadata.get_all("Requires-Dist") or []
         if package == "sdk":
-            expected_requirement = f"{RUNTIME_DISTRIBUTION}=={version}"
-            if expected_requirement not in requirements:
-                raise RuntimeError(f"{wheel} does not pin {expected_requirement}; found {requirements}")
+            for distribution in (RUNTIME_DISTRIBUTION, RUNTIME_TOOLS_DISTRIBUTION):
+                expected_requirement = f"{distribution}=={version}"
+                if expected_requirement not in requirements:
+                    raise RuntimeError(f"{wheel} does not pin {expected_requirement}; found {requirements}")
         if package == "runtime":
             expected_requirement = f"{RUNTIME_TOOLS_DISTRIBUTION}=={version}"
             if expected_requirement not in requirements:
