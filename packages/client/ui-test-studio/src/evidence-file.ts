@@ -16,3 +16,12 @@ export async function readBoundedEvidence(handle: Pick<FileHandle, 'read'>, maxB
   }
   return Buffer.concat(chunks, bytesRead)
 }
+
+/**
+ * Return undefined when the runtime cannot guarantee no-follow opens.
+ * In particular, Node.js does not expose O_NOFOLLOW on Windows.
+ */
+export function getEvidenceOpenFlags(readOnlyFlag: number, noFollowFlag: number | undefined): number | undefined {
+  if (noFollowFlag === undefined) return undefined
+  return readOnlyFlag | noFollowFlag
+}
