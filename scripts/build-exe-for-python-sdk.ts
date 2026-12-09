@@ -443,6 +443,18 @@ class SingleExeBuild {
       console.log(`build-exe-for-python-sdk: stripped Linux debug sections (${before} -> ${after} bytes; saved ${before - after}).`)
     }
     const ripgrep = await this.copyRipgrepSidecar(target, product)
+    // ripgrep is shipped as a separate Linux ELF sidecar, so stripping only the
+    // Node carrier leaves its debug sections inside the same PyPI wheel.
+    // Keep its dynamic symbols and executable sections intact as well.
+    if (!this.cli.dryRun && target.platform === 'linux') {
+      const before = statSync(ripgrep).size
+      await this.run('strip ripgrep debug sections', 'strip', ['--strip-debug', ripgrep])
+      const after = statSync(ripgrep).size
+      if (after > before) {
+        throw new Error(`build-exe-for-python-sdk: stripping ripgrep debug sections unexpectedly grew the Linux sidecar (${before} -> ${after} bytes).`)
+      }
+      console.log(`build-exe-for-python-sdk: stripped Linux ripgrep debug sections (${before} -> ${after} bytes; saved ${before - after}).`)
+    }
     const resources = join(this.outDir, `${target.platform}-${target.arch}`)
     if (this.cli.dryRun) {
       console.log(`build-exe-for-python-sdk: [dry-run] lock optional resource downloads in ${resources}`)
