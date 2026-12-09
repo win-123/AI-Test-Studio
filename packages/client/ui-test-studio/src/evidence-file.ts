@@ -20,6 +20,15 @@ export async function readBoundedEvidence(handle: Pick<FileHandle, 'read'>, maxB
 /**
  * Return undefined when the runtime cannot guarantee no-follow opens.
  * In particular, Node.js does not expose O_NOFOLLOW on Windows.
+ *
+ * A future Windows adapter must use one native handle for validation and reading:
+ * open with CreateFileW + FILE_FLAG_OPEN_REPARSE_POINT, reject
+ * FILE_ATTRIBUTE_REPARSE_POINT via GetFileInformationByHandleEx(FileAttributeTagInfo),
+ * and verify GetFinalPathNameByHandleW stays beneath the canonical workspace root.
+ * The same handle must back the size check and bounded reads. A path-only attribute
+ * check followed by fs.open() is not an acceptable substitute because it reintroduces
+ * a path-swap race. Until that adapter is shipped and covered by Windows tests, keep
+ * the evidence route fail-closed rather than dropping the no-follow guarantee.
  */
 export function getEvidenceOpenFlags(readOnlyFlag: number, noFollowFlag: number | undefined): number | undefined {
   if (noFollowFlag === undefined) return undefined
