@@ -51,7 +51,8 @@ jobs:
           name: phase20-pnpm-lockfile
           path: pnpm-lock.yaml
           if-no-files-found: error
-      - name: Commit the generated lockfile to the PR branch
+      - name: Commit the generated lockfile on push events
+        if: github.event_name == 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
