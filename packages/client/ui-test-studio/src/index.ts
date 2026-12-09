@@ -67,6 +67,12 @@ async function withSecretReferenceMutationLock<T>(operation: () => Promise<T>): 
 type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
+function hasUnavailableSecretReference(value: unknown, secrets: { get(id: string): unknown }): boolean {
+  if (Array.isArray(value)) return value.some(item => hasUnavailableSecretReference(item, secrets))
+  if (!isRecord(value)) return false
+  if (typeof value.$secret === 'string' && !secrets.get(value.$secret)) return true
+  return Object.values(value).some(item => hasUnavailableSecretReference(item, secrets))
+}
 function redactText(body: string): string {
   try {
     const parsed: unknown = JSON.parse(body)
@@ -663,7 +669,12 @@ export async function apply(ctx: Context): Promise<void> {
       if (!parsed.success) return jsonError('Scenario record failed validation.')
       const validation = validateScenario(parsed.data as TestScenario)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
-      await withSecretReferenceMutationLock(() => scenarios.put(id, parsed.data))
+      const saved = await withSecretReferenceMutationLock(async () => {
+        if (hasUnavailableSecretReference(parsed.data, secrets)) return false
+        await scenarios.put(id, parsed.data)
+        return true
+      })
+      if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
   }), 'ai-test-studio: scenario management')
@@ -684,7 +695,12 @@ export async function apply(ctx: Context): Promise<void> {
       if (!parsed.success) return jsonError('Scenario review record failed validation.')
       const validation = validateScenario(parsed.data as TestScenario)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
-      await withSecretReferenceMutationLock(() => scenarios.put(parsed.data.id, parsed.data))
+      const saved = await withSecretReferenceMutationLock(async () => {
+        if (hasUnavailableSecretReference(parsed.data, secrets)) return false
+        await scenarios.put(parsed.data.id, parsed.data)
+        return true
+      })
+      if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario review.') }
   }), 'ai-test-studio: scenario review')
@@ -851,10 +867,14 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = uiAutomationAssetSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('UI automation asset failed schema validation.')
-      for (const step of parsed.data.steps) {
-        if (step.secretRef && !secrets.get(step.secretRef)) return jsonError('UI automation references a secret that is not configured.', 422)
-      }
-      await withSecretReferenceMutationLock(() => ui_automation_assets.put(parsed.data.id, parsed.data))
+      const saved = await withSecretReferenceMutationLock(async () => {
+        for (const step of parsed.data.steps) {
+          if (step.secretRef && !secrets.get(step.secretRef)) return false
+        }
+        await ui_automation_assets.put(parsed.data.id, parsed.data)
+        return true
+      })
+      if (!saved) return jsonError('UI automation references a secret that is not configured.', 422)
       return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save UI automation asset.') }
   }), 'ai-test-studio: UI automation asset versioning')
@@ -1116,7 +1136,12 @@ export async function apply(ctx: Context): Promise<void> {
         else return jsonError(`Invalid environment variable: ${key}`)
       }
       const environment: StoredEnvironment = { id: value.id, name: value.name.trim(), baseUrl: value.baseUrl, variables: safeVariables, updatedAt: new Date().toISOString() }
-      await withSecretReferenceMutationLock(() => environments.put(environment.id, environment))
+      const saved = await withSecretReferenceMutationLock(async () => {
+        if (hasUnavailableSecretReference(environment.variables, secrets)) return false
+        await environments.put(environment.id, environment)
+        return true
+      })
+      if (!saved) return jsonError('Environment references a secret that is not configured.', 422)
       return Response.json({ environment }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save environment.') }
   }), 'ai-test-studio: environment management')
