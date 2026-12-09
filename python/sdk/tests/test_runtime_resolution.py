@@ -367,6 +367,7 @@ def test_explicit_download_uses_runtime_without_a_harness_home(
                       + f"sys.stdout.buffer.write(json.dumps({str(destination)!r}, ensure_ascii=False).encode('utf-8'))\n", encoding="utf-8")
     monkeypatch.delenv("DSH_HOME", raising=False)
     monkeypatch.setattr(runtime, "resolve_bundled_launch_args", lambda: (sys.executable, str(script)))
+    monkeypatch.setattr(runtime, "configure_runtime_environment", lambda env: env)
     assert function() == destination
     script.write_text("import sys\nsys.stderr.buffer.write('下载失败'.encode('utf-8'))\nsys.exit(2)\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="下载失败"):
