@@ -39,8 +39,12 @@ async function mountedRoutes() {
   const unregisterDomain = ctx.provide('storageDomain', domains)
 
   const records = new Map<string, CredentialRecord>()
+  let failCredentialReads = false
   const credentials = {
-    readRecord: async (key: string) => records.get(key),
+    readRecord: async (key: string) => {
+      if (failCredentialReads) throw new Error('credential vault unavailable')
+      return records.get(key)
+    },
     modifyRecord: async (key: string, mutate: (current: CredentialRecord | undefined) => Promise<CredentialRecord | undefined>) => {
       const next = await mutate(records.get(key))
       if (next === undefined) records.delete(key)
@@ -81,7 +85,10 @@ async function mountedRoutes() {
       }),
     }), connection.browserPeer)
   }
-  return { call }
+  return {
+    call,
+    failCredentialReads(value: boolean) { failCredentialReads = value },
+  }
 }
 
 
@@ -105,6 +112,32 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('fails closed on report history when the credential vault cannot verify stored secrets', async () => {
+    const { call, failCredentialReads } = await mountedRoutes()
+    const project = await call('/api/test-studio/projects', {
+      id: 'secret-vault-failure-project',
+      name: 'Secret vault failure project',
+    })
+    expect(project.status).toBe(200)
+
+    const secretValue = 'must-never-appear-in-report-response'
+    const created = await call('/api/test-studio/secrets', {
+      id: 'secret-vault-failure-token',
+      name: 'Report credential',
+      value: secretValue,
+    })
+    expect(created.status).toBe(200)
+    expect(JSON.stringify(await created.json())).not.toContain(secretValue)
+
+    failCredentialReads(true)
+    const response = await call('/api/test-studio/reports?projectId=secret-vault-failure-project', undefined, 'GET')
+    expect(response.status).toBe(422)
+    const body = await response.text()
+    expect(body).toContain('Unable to safely redact historical execution data.')
+    expect(body).not.toContain(secretValue)
+    expect(body).not.toContain('credential vault unavailable')
+  })
+
   it('serializes concurrent environment saves and secret deletion through the real Host routes', async () => {
     const { call } = await mountedRoutes()
 
