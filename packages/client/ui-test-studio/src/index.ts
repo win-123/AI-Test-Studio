@@ -238,13 +238,12 @@ export async function apply(ctx: Context): Promise<void> {
   }), 'ai-test-studio: workspace-confined Java source analysis')
 
 
-  ctx.effect(() => register('/api/test-studio/projects', ['GET'], async () => {
-    const items = [...projects.entries()].map(([, project]) => project)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    return Response.json({ projects: items }, { headers: { 'cache-control': 'no-store' } })
-  }), 'ai-test-studio: project listing')
-
-  ctx.effect(() => register('/api/test-studio/projects', ['POST'], async request => {
+  ctx.effect(() => register('/api/test-studio/projects', ['GET', 'POST'], async request => {
+    if (request.method === 'GET') {
+      const items = [...projects.entries()].map(([, project]) => project)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      return Response.json({ projects: items }, { headers: { 'cache-control': 'no-store' } })
+    }
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 160
@@ -263,7 +262,7 @@ export async function apply(ctx: Context): Promise<void> {
       await projects.put(id, parsed.data)
       return Response.json({ project: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save project.') }
-  }), 'ai-test-studio: project management')
+  }), 'ai-test-studio: project listing and management')
 
 
   // The renderer obtains this path from the Desktop native directory picker.
