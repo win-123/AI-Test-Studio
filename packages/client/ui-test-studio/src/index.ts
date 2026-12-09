@@ -22,7 +22,7 @@ import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspac
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
-import { readBoundedEvidence } from './evidence-file.js'
+import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
@@ -1068,9 +1068,15 @@ export async function apply(ctx: Context): Promise<void> {
       const filePath = await realpath(resolve(root, evidence.path))
       const relativePath = relative(root, filePath)
       if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) return jsonError('Evidence path escaped the project workspace.', 403)
+      // Node.js does not expose O_NOFOLLOW on Windows. Do not silently drop
+      // the final-component symlink protection on platforms without this flag.
+      const openFlags = getEvidenceOpenFlags(fsConstants.O_RDONLY, fsConstants.O_NOFOLLOW)
+      if (openFlags === undefined) {
+        return jsonError('Evidence downloads are unavailable because this platform cannot safely open files without following symlinks.', 501)
+      }
       // Open the canonical path without following a final-component symlink.
       // Stat and read through the same handle to avoid a path replacement between checks.
-      const handle = await open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+      const handle = await open(filePath, openFlags)
       let bytes: Buffer
       try {
         const info = await handle.stat()
