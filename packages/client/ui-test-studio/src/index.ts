@@ -726,7 +726,8 @@ export async function apply(ctx: Context): Promise<void> {
 
   // UI automation assets are immutable snapshots. Every edit or review action
   // appends a new record, preserving the exact revision used by a test run.
-  ctx.effect(() => register('/api/test-studio/ui-automation/assets', ['GET'], async request => {
+  ctx.effect(() => register('/api/test-studio/ui-automation/assets', ['GET', 'POST'], async request => {
+    if (request.method === 'GET') {
     try {
       const url = new URL(request.url)
       const projectId = url.searchParams.get('projectId')
@@ -738,7 +739,49 @@ export async function apply(ctx: Context): Promise<void> {
         .sort((a, b) => a.assetId.localeCompare(b.assetId) || b.version - a.version)
       return Response.json({ assets: items }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation assets.', 500) }
-  }), 'ai-test-studio: UI automation asset listing')
+
+    }
+
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.scenarioId !== 'string'
+        || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
+        || !Array.isArray(value.steps)) return jsonError('Project, scenario, name, and steps are required.')
+      const project = projects.get(value.projectId)
+      const scenario = scenarios.get(value.scenarioId)
+      if (!project) return jsonError('Project was not found.', 404)
+      if (!scenario || scenario.projectId !== value.projectId || scenario.scenarioType !== 'ui') return jsonError('A UI scenario belonging to the selected project is required.', 404)
+      if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before saving automation assets.', 409)
+      const assetId = typeof value.assetId === 'string' && /^[a-z0-9-]{1,80}$/.test(value.assetId)
+        ? value.assetId : `uia-${randomUUID()}`
+      const revisions = [...ui_automation_assets.entries()].map(([, item]) => item).filter(item => uiAssetIdentity(item) === assetId)
+      const latest = revisions.sort((a, b) => b.version - a.version)[0]
+      if (latest && (latest.projectId !== value.projectId || latest.scenarioId !== value.scenarioId)) {
+        return jsonError('A UI automation asset cannot be moved between projects or scenarios.', 409)
+      }
+      if (latest && value.expectedVersion !== latest.version) return jsonError('Asset version conflict. Reload the latest revision before saving.', 409)
+      if (!latest && value.expectedVersion !== undefined && value.expectedVersion !== 0) return jsonError('New assets must start at version 1.', 409)
+      const now = new Date().toISOString()
+      const candidate = {
+        assetId, id: `uiav-${randomUUID()}`, projectId: value.projectId, scenarioId: value.scenarioId,
+        scenarioVersion: scenario.version, name: value.name.trim(), version: latest ? latest.version + 1 : 1,
+        reviewStatus: 'draft', source: value.source === 'recording' || value.source === 'ai_generated' || value.source === 'imported' ? value.source : 'manual',
+        steps: value.steps, createdAt: latest?.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = uiAutomationAssetSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('UI automation asset failed schema validation.')
+      const saved = await withSecretReferenceMutationLock(async () => {
+        for (const step of parsed.data.steps) {
+          if (step.secretRef && !secrets.get(step.secretRef)) return false
+        }
+        await ui_automation_assets.put(parsed.data.id, parsed.data)
+        return true
+      })
+      if (!saved) return jsonError('UI automation references a secret that is not configured.', 422)
+      return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save UI automation asset.') }
+
+  }), 'ai-test-studio: UI automation asset listing and versioning')
 
   ctx.effect(() => register('/api/test-studio/ui-automation/assets/item', ['GET'], async request => {
     try {
@@ -845,46 +888,7 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }), 'ai-test-studio: AI-assisted UI step generation')
 
-  ctx.effect(() => register('/api/test-studio/ui-automation/assets', ['POST'], async request => {
-    try {
-      const value = await readJson(request)
-      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.scenarioId !== 'string'
-        || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
-        || !Array.isArray(value.steps)) return jsonError('Project, scenario, name, and steps are required.')
-      const project = projects.get(value.projectId)
-      const scenario = scenarios.get(value.scenarioId)
-      if (!project) return jsonError('Project was not found.', 404)
-      if (!scenario || scenario.projectId !== value.projectId || scenario.scenarioType !== 'ui') return jsonError('A UI scenario belonging to the selected project is required.', 404)
-      if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before saving automation assets.', 409)
-      const assetId = typeof value.assetId === 'string' && /^[a-z0-9-]{1,80}$/.test(value.assetId)
-        ? value.assetId : `uia-${randomUUID()}`
-      const revisions = [...ui_automation_assets.entries()].map(([, item]) => item).filter(item => uiAssetIdentity(item) === assetId)
-      const latest = revisions.sort((a, b) => b.version - a.version)[0]
-      if (latest && (latest.projectId !== value.projectId || latest.scenarioId !== value.scenarioId)) {
-        return jsonError('A UI automation asset cannot be moved between projects or scenarios.', 409)
-      }
-      if (latest && value.expectedVersion !== latest.version) return jsonError('Asset version conflict. Reload the latest revision before saving.', 409)
-      if (!latest && value.expectedVersion !== undefined && value.expectedVersion !== 0) return jsonError('New assets must start at version 1.', 409)
-      const now = new Date().toISOString()
-      const candidate = {
-        assetId, id: `uiav-${randomUUID()}`, projectId: value.projectId, scenarioId: value.scenarioId,
-        scenarioVersion: scenario.version, name: value.name.trim(), version: latest ? latest.version + 1 : 1,
-        reviewStatus: 'draft', source: value.source === 'recording' || value.source === 'ai_generated' || value.source === 'imported' ? value.source : 'manual',
-        steps: value.steps, createdAt: latest?.createdAt ?? now, updatedAt: now,
-      }
-      const parsed = uiAutomationAssetSchema.safeParse(candidate)
-      if (!parsed.success) return jsonError('UI automation asset failed schema validation.')
-      const saved = await withSecretReferenceMutationLock(async () => {
-        for (const step of parsed.data.steps) {
-          if (step.secretRef && !secrets.get(step.secretRef)) return false
-        }
-        await ui_automation_assets.put(parsed.data.id, parsed.data)
-        return true
-      })
-      if (!saved) return jsonError('UI automation references a secret that is not configured.', 422)
-      return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
-    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save UI automation asset.') }
-  }), 'ai-test-studio: UI automation asset versioning')
+
 
   ctx.effect(() => register('/api/test-studio/ui-automation/assets/review', ['POST'], async request => {
     try {
