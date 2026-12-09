@@ -98,7 +98,8 @@ describe('local Playwright executor integration', () => {
     expect(result.passed).toBe(6)
     expect(result.failed).toBe(0)
     expect(result.evidence.filter(item => item.kind === 'screenshot')).toHaveLength(1)
-    expect(result.evidence.some(item => item.kind === 'trace')).toBe(true)
+    expect(result.evidence.some(item => item.kind === 'trace')).toBe(false)
+    expect(result.events).toContainEqual({ type: 'trace_omitted', reason: 'secret_reference_present' })
     const screenshotEvidence = result.evidence.find(item => item.kind === 'screenshot')!
     expect(screenshotEvidence.path).toContain('.ai-test-studio/artifacts/ui/')
     const screenshot = await readFile(join(workspaceRoot, screenshotEvidence.path))
@@ -106,6 +107,24 @@ describe('local Playwright executor integration', () => {
     const traceEvidence = result.evidence.find(item => item.kind === 'trace')!
     const trace = await readFile(join(workspaceRoot, traceEvidence.path))
     expect(trace.subarray(0, 2).toString()).toBe('PK')
+  })
+
+  it.skipIf(!enabled)('keeps trace capture available when no secret references are used', async () => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), 'ai-test-studio-ui-trace-'))
+    workspaces.push(workspaceRoot)
+    const origin = await startServer((_url, response) => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end('<!doctype html><html><body><h1>Trace-safe fixture</h1></body></html>')
+    })
+    const result = await executeUiAutomationAsset(asset([
+      { id: 'navigate', kind: 'navigate', title: 'Open fixture', url: origin + '/trace' },
+    ]), {
+      workspaceRoot, allowedOrigins: [origin], allowHttp: true, allowPrivateNetwork: true,
+      captureTrace: true, signal: new AbortController().signal,
+    })
+    expect(result.status).toBe('passed')
+    expect(result.evidence.some(item => item.kind === 'trace')).toBe(true)
+    expect(result.events.some(event => event.type === 'trace_omitted')).toBe(false)
   })
 
   it.skipIf(!enabled)('blocks a redirect to an origin outside the allowlist', async () => {
