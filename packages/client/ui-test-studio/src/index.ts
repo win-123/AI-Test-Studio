@@ -103,7 +103,8 @@ function redactEvent(event: ExecutionEvent, knownSecrets: Iterable<string> = [])
     })
   }
   const message = event.message ? redactKnownSecretValues(event.message.replace(/(https?:\/\/[^\s?]+)\?[^\s]*/g, '$1?[REDACTED_QUERY]'), knownSecrets) : undefined
-  return { ...event, ...(message ? { message } : {}), ...(data ? { data } : {}) }
+  const sanitized = { ...event, ...(message ? { message } : {}), ...(data ? { data } : {}) }
+  return JSON.parse(redactKnownSecretValues(JSON.stringify(sanitized), knownSecrets)) as JsonRecord
 }
 function hostPolicy(): ReplayPolicy {
   return {
