@@ -80,6 +80,7 @@ describe('local Playwright executor integration', () => {
       response.end(`<!doctype html><html><body>
         <form><label>Email <input type="email" aria-label="Email"></label>
         <label>Password <input type="password" aria-label="Password"></label>
+        <label>验证码 <input type="text" value="654321"></label>
         <button type="button" onclick="document.querySelector('#result').textContent='Welcome'">Sign in</button></form>
         <h1 id="result"></h1></body></html>`)
     })
