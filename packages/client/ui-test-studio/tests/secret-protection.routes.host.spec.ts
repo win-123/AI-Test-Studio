@@ -65,12 +65,12 @@ async function mountedRoutes() {
   })
   await studioFiber.await()
 
-  cleanups.push(async () => { await studioFiber.dispose() })
-  cleanups.push(async () => { await connectionFiber.dispose() })
-  cleanups.push(async () => { await domains.closeAll() })
-  cleanups.push(() => { unmountDomain(); unregisterDomain() })
-  cleanups.push(async () => { unregisterBackend(); unregisterBackendService(); await backend.close() })
   cleanups.push(() => { unregisterCredentials(); unregisterAgents() })
+  cleanups.push(async () => { unregisterBackend(); unregisterBackendService(); await backend.close() })
+  cleanups.push(() => { unmountDomain(); unregisterDomain() })
+  cleanups.push(async () => { await domains.closeAll() })
+  cleanups.push(async () => { await connectionFiber.dispose() })
+  cleanups.push(async () => { await studioFiber.dispose() })
 
   const shared = connection.createSharedFetchHandler('/api')
   async function call(path: string, body?: unknown, method = 'POST'): Promise<Response> {
