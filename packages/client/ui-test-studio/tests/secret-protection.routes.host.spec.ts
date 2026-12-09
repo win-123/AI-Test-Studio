@@ -6,7 +6,6 @@ import Storage, { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { afterEach, describe, expect, it } from 'vitest'
 import { apply as applyTestStudio } from '../src/index.js'
 
