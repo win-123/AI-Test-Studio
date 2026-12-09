@@ -14,7 +14,8 @@
     "src/requirement-import.ts",
     "src/ui-automation-executor.ts",
     "src/java-analysis-host.ts",
-    "src/secret-protection.ts"
+    "src/secret-protection.ts",
+    "src/evidence-file.ts"
   ],
   "references": [
     {
