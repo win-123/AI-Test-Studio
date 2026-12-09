@@ -149,6 +149,22 @@ export async function apply(ctx: Context): Promise<void> {
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
+  const redactStoredValue = async <T>(value: T): Promise<T> => {
+    const knownSecrets = new Set<string>()
+    try {
+      for (const [, secret] of secrets.entries()) {
+        const credential = await ctx.credentials.readRecord(credentialKey(name, `${SECRET_PREFIX}${secret.id}`))
+        if (credential?.kind === 'api-key' && typeof credential.key === 'string') knownSecrets.add(credential.key)
+      }
+    } catch {
+      throw new Error('Unable to verify stored secret values before returning historical execution data.')
+    }
+    try {
+      return JSON.parse(redactText(JSON.stringify(value), knownSecrets)) as T
+    } catch {
+      throw new Error('Unable to safely redact historical execution data.')
+    }
+  }
   const register = (path: string, methods: readonly ConnectionFetchMethod[], fetch: (request: Request) => Promise<Response>) =>
     ctx.connection.fetch.register({ path, methods, requestBody: 'buffered', fetch })
 
@@ -1019,7 +1035,7 @@ export async function apply(ctx: Context): Promise<void> {
         .filter(run => run.projectId === projectId)
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
         .map(({ events: _events, ...summary }) => summary)
-      return Response.json({ runs }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({ runs: await redactStoredValue(runs) }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation run history.', 500) }
   }), 'ai-test-studio: UI automation run history')
 
@@ -1067,7 +1083,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!id) return jsonError('Run id is required.')
       const run = ui_automation_runs.get(id)
       if (!run) return jsonError('UI automation run was not found.', 404)
-      return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({ run: await redactStoredValue(run) }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation run.', 500) }
   }), 'ai-test-studio: UI automation run detail')
 
@@ -1217,7 +1233,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!id) return jsonError('Execution id is required.')
       const run = executions.get(id)
       if (!run) return jsonError('Execution history was not found.', 404)
-      return Response.json({ run: { ...run, events: undefined }, events: run.events ?? [] }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json(await redactStoredValue({ run: { ...run, events: undefined }, events: run.events ?? [] }), { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read execution history.', 500) }
   }), 'ai-test-studio: execution history detail')
 
@@ -1569,14 +1585,14 @@ export async function apply(ctx: Context): Promise<void> {
       }
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
-    return Response.json({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }, { headers: { 'cache-control': 'no-store' } })
+    return Response.json(await redactStoredValue({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }), { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: unified project report center')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {
     const runId = new URL(request.url).searchParams.get('runId')
     if (!runId) return jsonError('Performance run id is required.')
     const run = completedPerformanceRuns.get(runId)
-    return run ? Response.json({ run }, { headers: { 'cache-control': 'no-store' } }) : jsonError('Performance run was not found.', 404)
+    return run ? Response.json(await redactStoredValue({ run }), { headers: { 'cache-control': 'no-store' } }) : jsonError('Performance run was not found.', 404)
   }), 'ai-test-studio: performance run result')
 
 }
