@@ -180,13 +180,25 @@ async function bootstrapLegacyUnit(
     return
   }
 
+  const recordsByTable = tables as Record<string, unknown>
+  // Validate every path segment before creating the marker or writing any
+  // document. Legacy single-layout keys were opaque strings; per-record keys
+  // are filenames and must never escape the unit directory.
+  for (const [table, records] of Object.entries(recordsByTable)) {
+    if (!state.tables.has(table) || typeof records !== 'object' || records === null || Array.isArray(records)) continue
+    for (const key of Object.keys(records)) {
+      if (!SAFE_KEY_RE.test(key)) {
+        throw new StorageError('malformed-medium', `legacy unit '${descriptor.name}' contains an unsafe key in table '${table}'`)
+      }
+    }
+  }
+
   // Publish an in-progress marker before the first record. If the process
   // stops midway, the next open resumes by filling missing documents. The
   // complete marker prevents deleted records from being resurrected later.
   await mkdir(dir, { recursive: true, mode: 0o700 })
   if (!resume) await writeAtomic(join(dir, LEGACY_BOOTSTRAP_MARKER), 'in-progress')
 
-  const recordsByTable = tables as Record<string, unknown>
   for (const [table, records] of Object.entries(recordsByTable)) {
     const target = state.tables.get(table)
     if (target === undefined || typeof records !== 'object' || records === null || Array.isArray(records)) continue
