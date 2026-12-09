@@ -237,8 +237,8 @@ def stage_sdk(destination: Path, version: str) -> None:
 
 
 def stage_tools(destination: Path, version: str, executable: Path, executable_name: str) -> None:
-    if executable.name != executable_name:
-        raise ValueError(f"ripgrep executable must be named {executable_name}, got {executable.name}")
+    if not executable.is_file():
+        raise ValueError(f"ripgrep executable does not exist: {executable}")
     copy_package(ROOT / "python" / "sdk-runtime-tools", destination)
     stage_license_files(destination, include_notices=True)
     rewrite_version(destination / "pyproject.toml", version)
