@@ -111,11 +111,22 @@ def bundled_ripgrep_path() -> Path:
 
 
 def configure_runtime_environment(env: dict[str, str]) -> dict[str, str]:
-    """Pass the separately launchable ripgrep path into the Node runtime process."""
+    """Pass the separately launchable ripgrep path when a packaged carrier exists.
+
+    Tests and explicit custom-runtime launches may provide their own executable
+    without installing the platform wheel. In that case, leave the internal
+    override unset; the normal bundled-launch resolver remains responsible for
+    reporting a missing production runtime.
+    """
     if env.get(RUNTIME_MODE_ENV_VAR) == "node":
         env.pop(RIPGREP_PATH_ENV_VAR, None)
+        return env
+    try:
+        ripgrep = bundled_ripgrep_path()
+    except FileNotFoundError:
+        env.pop(RIPGREP_PATH_ENV_VAR, None)
     else:
-        env[RIPGREP_PATH_ENV_VAR] = str(bundled_ripgrep_path())
+        env[RIPGREP_PATH_ENV_VAR] = str(ripgrep)
     return env
 
 
