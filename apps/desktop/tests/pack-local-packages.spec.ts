@@ -46,7 +46,7 @@ function fixture(profile: 'local' | 'official' = 'local'): string {
       name: pkg.name, version: pkg.version, private: true, type: 'module',
       main: 'lib/types/index.js', files: ['lib'], dependencies: pkg.dependencies,
     }))
-    write(root, `packages/test-studio/${pkg.directory}/lib/types/index.js`, 'export const packageReady = true\\n')
+    write(root, `packages/test-studio/${pkg.directory}/lib/types/index.js`, 'export const packageReady = true\n')
   }
   write(root, 'apps/web/dist/index.html', '<title>DSH Local Build</title>\n')
   writeClientBuildRecord(root, resolveClientBuildEnvironment(metadata, profile))
