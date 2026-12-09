@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling==1.32.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "deepseek-harness-runtime-tools"
+version = "0.0.0.dev0"
+description = "Platform-native helper tools for the DeepSeek Harness Python SDK runtime"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "DeepSeek" }]
+
+[tool.hatch.build]
+artifacts = ["src/deepseek_harness_runtime_tools/bin/rg", "src/deepseek_harness_runtime_tools/bin/rg.exe"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/deepseek_harness_runtime_tools"]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.wheel.hooks.custom]
