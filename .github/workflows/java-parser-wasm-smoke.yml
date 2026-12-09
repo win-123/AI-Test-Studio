@@ -187,6 +187,8 @@ jobs:
           run_install: false
       - name: Install the frozen workspace dependency graph
         run: pnpm install --frozen-lockfile
+      - name: Test private Desktop package staging and dependency closure
+        run: pnpm exec vitest run apps/desktop/tests/pack-local-packages.spec.ts apps/desktop/tests/prepare-package-set.spec.ts
       - name: Build an unsigned local Desktop app and smoke its packaged runtime
         shell: bash
         run: |
