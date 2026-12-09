@@ -1163,8 +1163,14 @@ export async function apply(ctx: Context): Promise<void> {
       const key = credentialKey(name, `${SECRET_PREFIX}${id}`)
       const secret: StoredSecret = { id, name: value.name.trim(), updatedAt: new Date().toISOString() }
       await withSecretReferenceMutationLock(async () => {
+        const previousCredential = await ctx.credentials.readRecord(key)
         await ctx.credentials.modifyRecord(key, () => Promise.resolve({ kind: 'api-key', key: value.value as string }))
-        await secrets.put(id, secret)
+        try {
+          await secrets.put(id, secret)
+        } catch (error) {
+          await ctx.credentials.modifyRecord(key, () => Promise.resolve(previousCredential))
+          throw error
+        }
       })
       return Response.json({ secret }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save secret.') }
@@ -1181,8 +1187,15 @@ export async function apply(ctx: Context): Promise<void> {
         const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) =>
           asset.steps.some(step => step.secretRef === secretId) || containsSecretReference(asset, secretId))
         if (referencedByEnvironment || referencedByScenario || referencedByUiAsset) return false
-        await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${secretId}`), () => Promise.resolve(undefined))
-        await secrets.delete(secretId)
+        const key = credentialKey(name, `${SECRET_PREFIX}${secretId}`)
+        const previousCredential = await ctx.credentials.readRecord(key)
+        await ctx.credentials.modifyRecord(key, () => Promise.resolve(undefined))
+        try {
+          await secrets.delete(secretId)
+        } catch (error) {
+          await ctx.credentials.modifyRecord(key, () => Promise.resolve(previousCredential))
+          throw error
+        }
         return true
       })
       if (!deleted) return jsonError('This secret is still referenced by a saved environment, scenario, or UI automation asset. Remove those references before deleting the secret.', 409)
