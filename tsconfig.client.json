@@ -28,6 +28,7 @@
     "packages/client/*/src/css-modules.d.ts",
     "packages/client/ui-test-studio/src/ui-automation.ts",
     "packages/client/ui-test-studio/src/ui-automation-executor.ts",
+    "packages/client/ui-test-studio/src/evidence-file.ts",
     "packages/experimental/*/src/css-modules.d.ts",
     "packages/client/*/tests/**/*.ts",
     "packages/client/*/tests/**/*.tsx",
