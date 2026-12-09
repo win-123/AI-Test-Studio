@@ -1618,7 +1618,11 @@ export async function apply(ctx: Context): Promise<void> {
       }
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
-    return Response.json(await redactStoredValue({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }), { headers: { 'cache-control': 'no-store' } })
+    try {
+      return Response.json(await redactStoredValue({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }), { headers: { 'cache-control': 'no-store' } })
+    } catch {
+      return jsonError('Unable to safely redact historical execution data.', 422)
+    }
   }), 'ai-test-studio: unified project report center')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {
