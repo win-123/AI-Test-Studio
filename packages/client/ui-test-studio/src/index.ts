@@ -1,6 +1,7 @@
 /** Host face: authenticated API test routes; all network execution and secret access stay in Host. */
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { mkdir, open, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -1066,10 +1067,18 @@ export async function apply(ctx: Context): Promise<void> {
       const filePath = await realpath(resolve(root, evidence.path))
       const relativePath = relative(root, filePath)
       if (!relativePath || relativePath.startsWith('..') || isAbsolute(relativePath)) return jsonError('Evidence path escaped the project workspace.', 403)
-      const info = await stat(filePath)
-      const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
-      if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
-      const bytes = await readFile(filePath)
+      // Open the canonical path without following a final-component symlink.
+      // Stat and read through the same handle to avoid a path replacement between checks.
+      const handle = await open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+      let bytes: Buffer
+      try {
+        const info = await handle.stat()
+        const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
+        if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
+        bytes = await handle.readFile()
+      } finally {
+        await handle.close()
+      }
       const hasPngSignature = bytes.length >= 8
         && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
       const hasZipSignature = bytes.length >= 4
