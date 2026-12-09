@@ -84,6 +84,26 @@ async function mountedRoutes() {
   return { call }
 }
 
+
+async function createProjectAndApprovedUiScenario(call: (path: string, body?: unknown, method?: string) => Promise<Response>) {
+  const project = await call('/api/test-studio/projects', { id: 'secret-race-project', name: 'Secret race project' })
+  expect(project.status).toBe(200)
+  const scenario = await call('/api/test-studio/scenarios', {
+    id: 'secret-race-ui-scenario',
+    projectId: 'secret-race-project',
+    title: 'Secret race UI scenario',
+    scenarioType: 'ui',
+    steps: [{ id: 'open-page', kind: 'navigate', title: 'Open page', target: 'https://example.test' }],
+  })
+  expect(scenario.status).toBe(200)
+  const reviewed = await call('/api/test-studio/scenarios/review', {
+    id: 'secret-race-ui-scenario',
+    expectedVersion: 1,
+    reviewStatus: 'approved',
+  })
+  expect(reviewed.status).toBe(200)
+}
+
 describe('Secret-reference mutation HTTP routes', () => {
   it('serializes concurrent environment saves and secret deletion through the real Host routes', async () => {
     const { call } = await mountedRoutes()
@@ -125,4 +145,91 @@ describe('Secret-reference mutation HTTP routes', () => {
       expect(environmentReferencesSecret).toBe(secretExists)
     }
   })
+
+  it('serializes concurrent scenario saves and secret deletion through the real Host routes', async () => {
+    const { call } = await mountedRoutes()
+    const project = await call('/api/test-studio/projects', { id: 'scenario-secret-race-project', name: 'Scenario secret race project' })
+    expect(project.status).toBe(200)
+
+    for (let index = 0; index < 12; index += 1) {
+      const id = `scenario-secret-race-${index}`
+      const created = await call('/api/test-studio/secrets', {
+        id,
+        name: 'Scenario race credential',
+        value: `scenario-private-value-${index}`,
+      })
+      expect(created.status).toBe(200)
+
+      const [saved, deleted] = await Promise.all([
+        call('/api/test-studio/scenarios', {
+          id: `scenario-race-${index}`,
+          projectId: 'scenario-secret-race-project',
+          title: 'Concurrent scenario',
+          scenarioType: 'api',
+          inputs: { authorization: { $secret: id } },
+        }),
+        call('/api/test-studio/secrets/delete', { id }),
+      ])
+
+      expect(
+        (saved.status === 200 && deleted.status === 409)
+        || (saved.status === 422 && deleted.status === 200),
+      ).toBe(true)
+
+      const state = await call('/api/test-studio/state', undefined, 'GET')
+      expect(state.status).toBe(200)
+      const snapshot = await state.json() as { scenarioCount: number; secrets: Array<{ id: string }> }
+      expect(snapshot.scenarioCount).toBe(index + 1)
+      const secretExists = snapshot.secrets.some(item => item.id === id)
+      expect(saved.status === 200).toBe(secretExists)
+    }
+  })
+
+  it('serializes concurrent UI automation asset saves and secret deletion through the real Host routes', async () => {
+    const { call } = await mountedRoutes()
+    await createProjectAndApprovedUiScenario(call)
+
+    for (let index = 0; index < 12; index += 1) {
+      const id = `ui-asset-secret-race-${index}`
+      const created = await call('/api/test-studio/secrets', {
+        id,
+        name: 'UI asset race credential',
+        value: `ui-private-value-${index}`,
+      })
+      expect(created.status).toBe(200)
+
+      const [saved, deleted] = await Promise.all([
+        call('/api/test-studio/ui-automation/assets', {
+          assetId: `ui-race-asset-${index}`,
+          projectId: 'secret-race-project',
+          scenarioId: 'secret-race-ui-scenario',
+          name: 'Concurrent secret asset',
+          steps: [{
+            id: 'fill-password',
+            kind: 'fill',
+            title: 'Fill password',
+            locator: { strategy: 'label', value: 'Password' },
+            secretRef: id,
+          }],
+        }),
+        call('/api/test-studio/secrets/delete', { id }),
+      ])
+
+      expect(
+        (saved.status === 200 && deleted.status === 409)
+        || (saved.status === 422 && deleted.status === 200),
+      ).toBe(true)
+
+      const assets = await call('/api/test-studio/ui-automation/assets?projectId=secret-race-project&scenarioId=secret-race-ui-scenario', undefined, 'GET')
+      expect(assets.status).toBe(200)
+      const snapshot = await assets.json() as { assets: Array<{ assetId: string; steps: Array<{ secretRef?: string }> }> }
+      const asset = snapshot.assets.find(item => item.assetId === `ui-race-asset-${index}`)
+      const secretExistsResponse = await call('/api/test-studio/state', undefined, 'GET')
+      expect(secretExistsResponse.status).toBe(200)
+      const state = await secretExistsResponse.json() as { secrets: Array<{ id: string }> }
+      const secretExists = state.secrets.some(item => item.id === id)
+      expect(asset?.steps.some(step => step.secretRef === id) ?? false).toBe(secretExists)
+    }
+  })
+
 })
