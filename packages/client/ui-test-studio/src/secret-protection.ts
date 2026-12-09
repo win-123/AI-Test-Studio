@@ -29,9 +29,16 @@ export function hasUnavailableSecretReference(
 /** Replace exact credential values before execution output is persisted or returned. */
 export function redactKnownSecretValues(value: string, secrets: Iterable<string>): string {
   const candidates = [...new Set(secrets)].filter(secret => secret.length > 0).sort((a, b) => b.length - a.length)
-  if (!candidates.length) return value
-  const pattern = new RegExp(candidates.map(secret => secret.replace(/[.*+?^${}()|[\]\\]/g, '\\  let output = value
-  for (const secret of candidates) output = output.replaceAll(secret, '[REDACTED]')
-  return output')).join('|'), 'g')
-  return value.replace(pattern, () => '[REDACTED]')
+  let output = ''
+  for (let index = 0; index < value.length;) {
+    const matched = candidates.find(secret => value.startsWith(secret, index))
+    if (matched) {
+      output += '[REDACTED]'
+      index += matched.length
+    } else {
+      output += value[index]
+      index += 1
+    }
+  }
+  return output
 }
