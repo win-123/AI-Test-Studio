@@ -23,6 +23,7 @@ export function hasUnavailableSecretReference(
   if (!value || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
   if (typeof record.$secret === 'string' && !secrets.get(record.$secret)) return true
+  if (typeof record.secretRef === 'string' && !secrets.get(record.secretRef)) return true
   return Object.values(record).some(item => hasUnavailableSecretReference(item, secrets))
 }
 
