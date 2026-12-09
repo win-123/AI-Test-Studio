@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -156,7 +156,7 @@ it('resumes a partially completed legacy bootstrap after restart and migrates th
   const first = new JsonStorageBackend(root)
   const firstUnit = await first.kv.open(descriptor)
   let failed = false
-  gates.writeOverride = async (path, data) => {
+  gates.writeOverride = async (path, _data) => {
     if (!failed && path.endsWith(join('t', 'b.json'))) {
       failed = true
       throw new Error('simulated interruption during legacy bootstrap')
