@@ -19,7 +19,7 @@ const roots: string[] = []
 const cleanups: Array<() => Promise<void> | void> = []
 
 afterEach(async () => {
-  await Promise.all(cleanups.splice(0).reverse().map(cleanup => cleanup()))
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
