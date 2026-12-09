@@ -560,6 +560,9 @@ export async function executeUiAutomationAsset(
                 throw new Error('Navigation URL is not in the explicit origin allowlist.')
               }
               await page.goto(step.url, { waitUntil: 'domcontentloaded', timeout: stepTimeout })
+              if (!isAllowedUiAutomationUrl(page.url(), options.allowedOrigins, options.allowHttp)) {
+                throw new Error('Navigation ended outside the explicit origin allowlist.')
+              }
               break
             case 'click': await getLocator(page, step).click({ timeout: stepTimeout }); break
             case 'fill': {
