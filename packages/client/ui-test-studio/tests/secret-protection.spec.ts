@@ -109,6 +109,11 @@ describe('redactKnownSecretValues', () => {
     expect(redactKnownSecretValues('ordinary output', ['', ''])).toBe('ordinary output')
   })
 
+  it('does not redact its own placeholder when a secret matches placeholder text', () => {
+    expect(redactKnownSecretValues('D', ['D'])).toBe('[REDACTED]')
+    expect(redactKnownSecretValues('a.b aXb', ['a.b'])).toBe('[REDACTED] aXb')
+  })
+
   it('redacts exact values in nested serialized response fields', () => {
     const body = JSON.stringify({ data: [{ headers: { authorization: 'sentinel-secret' } }] })
     expect(redactKnownSecretValues(body, ['sentinel-secret'])).not.toContain('sentinel-secret')
