@@ -16,6 +16,26 @@ const { replayHttpRequestMock } = vi.hoisted(() => ({
 vi.mock('@ai-test-studio/api-replay', async importOriginal => ({
   ...await importOriginal<typeof import('@ai-test-studio/api-replay')>(),
   replayHttpRequest: replayHttpRequestMock,
+  ApiReplayExecutor: class {
+    constructor(private readonly options: {
+      resolveSecret(reference: string, input: unknown): Promise<string>
+    }) {}
+    validate() { return Promise.resolve({ valid: true, issues: [] }) }
+    prepare(input: unknown) { return Promise.resolve(input) }
+    async *execute(input: { executionId: string }) {
+      const secret = await this.options.resolveSecret('workflow-secret', input)
+      yield {
+        executionId: input.executionId, sequence: 0, timestamp: new Date(0).toISOString(),
+        type: 'assertion', message: 'API response received',
+        data: { responseBody: JSON.stringify({ echoed: secret }), responseHeaders: { 'x-echoed-credential': secret } },
+      }
+      yield {
+        executionId: input.executionId, sequence: 1, timestamp: new Date(0).toISOString(),
+        type: 'finished', status: 'passed', message: `Completed with ${secret}`,
+        data: { total: 1, passed: 1, failed: 0 },
+      }
+    }
+  },
 }))
 
 interface CredentialRecord {
@@ -121,6 +141,49 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('redacts API workflow events in the response and persisted history', async () => {
+    const { call } = await mountedRoutes()
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://api.example.test'
+    const secretValue = 'workflow-history-secret-sentinel'
+
+    try {
+      const created = await call('/api/test-studio/secrets', {
+        id: 'workflow-secret',
+        name: 'Workflow history credential',
+        value: secretValue,
+      })
+      expect(created.status).toBe(200)
+
+      const response = await call('/api/test-studio/workflow', {
+        name: 'Secret workflow',
+        steps: [{
+          id: 'workflow-step',
+          method: 'GET',
+          url: 'https://api.example.test/echo',
+          headers: { authorization: { $secret: 'workflow-secret' } },
+        }],
+      })
+      expect(response.status).toBe(200)
+      const result = await response.json() as {
+        run: { id: string; message: string }
+        events: unknown[]
+      }
+      const immediate = JSON.stringify({ run: result.run, events: result.events })
+      expect(immediate).not.toContain(secretValue)
+      expect(immediate).toContain('[REDACTED]')
+
+      const history = await call(`/api/test-studio/history?id=${encodeURIComponent(result.run.id)}`, undefined, 'GET')
+      expect(history.status).toBe(200)
+      const historical = await history.text()
+      expect(historical).not.toContain(secretValue)
+      expect(historical).toContain('[REDACTED]')
+    } finally {
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
   it('redacts a resolved secret from the real API replay route response headers and body', async () => {
     const { call } = await mountedRoutes()
     const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
