@@ -37,3 +37,4 @@ core-metadata-version = "2.4"
 # of freezing a wheel snapshot.
 [tool.uv.sources]
 deepseek-harness-runtime-bin = { path = "../sdk-runtime", editable = true }
+deepseek-harness-runtime-tools = { path = "../sdk-runtime-tools", editable = true }
