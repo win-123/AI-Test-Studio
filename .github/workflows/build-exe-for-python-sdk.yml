@@ -386,6 +386,41 @@ jobs:
             --scenario all \
             --installed-wheel
 
+      - name: Diagnose installed Runtime Tools ripgrep launch (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SMOKE_PYTHON: ${{ steps.smoke-venv-windows.outputs.python }}
+        run: |
+          @'
+          import os
+          import platform
+          import subprocess
+          import sys
+          from pathlib import Path
+          from deepseek_harness_runtime_tools import bundled_ripgrep_path
+
+          print(f"runtime-tools diagnostic: python={sys.executable}")
+          print(f"runtime-tools diagnostic: platform={platform.platform()}")
+          try:
+              path = bundled_ripgrep_path()
+              info = path.stat()
+              print(f"runtime-tools diagnostic: path={path}")
+              print(f"runtime-tools diagnostic: is_file={path.is_file()} size={info.st_size} mode={oct(info.st_mode)}")
+              print(f"runtime-tools diagnostic: os.access(X_OK)={os.access(path, os.X_OK)}")
+              try:
+                  result = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=20)
+                  print(f"runtime-tools diagnostic: returncode={result.returncode}")
+                  print(f"runtime-tools diagnostic: stdout={result.stdout[-2000:]!r}")
+                  print(f"runtime-tools diagnostic: stderr={result.stderr[-2000:]!r}")
+              except Exception as error:
+                  print(f"runtime-tools diagnostic: spawn_exception={type(error).__name__}: {error!r}")
+                  print(f"runtime-tools diagnostic: winerror={getattr(error, 'winerror', None)!r} errno={getattr(error, 'errno', None)!r} filename={getattr(error, 'filename', None)!r}")
+          except Exception as error:
+              print(f"runtime-tools diagnostic: resolve_exception={type(error).__name__}: {error!r}")
+          '@ | & $env:SMOKE_PYTHON -
+          if ($LASTEXITCODE -ne 0) { Write-Warning "Runtime Tools diagnostic helper exited with $LASTEXITCODE" }
+
       - name: Run installed-wheel keyless black-box tests (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
