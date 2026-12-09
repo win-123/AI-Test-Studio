@@ -187,11 +187,17 @@ async function bootstrapLegacyUnit(
   for (const [table, records] of Object.entries(recordsByTable)) {
     if (!state.tables.has(table)) continue
     if (typeof records !== 'object' || records === null || Array.isArray(records)) {
-      throw new StorageError('malformed-medium', `legacy unit '${descriptor.name}' has an invalid record map for table '${table}'`)
+      if (resume) {
+        throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has an invalid record map for table '${table}'`)
+      }
+      return
     }
     for (const key of Object.keys(records)) {
       if (!SAFE_KEY_RE.test(key)) {
-        throw new StorageError('malformed-medium', `legacy unit '${descriptor.name}' contains an unsafe key in table '${table}'`)
+        if (resume) {
+          throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' contains an unsafe key in table '${table}'`)
+        }
+        return
       }
     }
   }
