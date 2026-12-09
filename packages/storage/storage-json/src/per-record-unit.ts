@@ -185,7 +185,10 @@ async function bootstrapLegacyUnit(
   // document. Legacy single-layout keys were opaque strings; per-record keys
   // are filenames and must never escape the unit directory.
   for (const [table, records] of Object.entries(recordsByTable)) {
-    if (!state.tables.has(table) || typeof records !== 'object' || records === null || Array.isArray(records)) continue
+    if (!state.tables.has(table)) continue
+    if (typeof records !== 'object' || records === null || Array.isArray(records)) {
+      throw new StorageError('malformed-medium', `legacy unit '${descriptor.name}' has an invalid record map for table '${table}'`)
+    }
     for (const key of Object.keys(records)) {
       if (!SAFE_KEY_RE.test(key)) {
         throw new StorageError('malformed-medium', `legacy unit '${descriptor.name}' contains an unsafe key in table '${table}'`)
