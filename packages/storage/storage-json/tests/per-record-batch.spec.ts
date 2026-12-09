@@ -197,6 +197,28 @@ it('ignores unsafe legacy keys before bootstrap without creating migrated files'
   expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
 })
 
+it('fails closed when an interrupted bootstrap source becomes unsafe', async () => {
+  const root = await freshRoot()
+  const unitDir = join(root, 'batch')
+  await mkdir(join(unitDir, 't'), { recursive: true })
+  await writeFile(join(unitDir, '.legacy-bootstrap'), 'in-progress')
+  const legacyPath = join(root, 'batch.json')
+  const legacy = JSON.stringify({
+    unit: { name: 'batch', version: 0 },
+    global: null,
+    tables: { t: { '../../escape': { v: 1 } } },
+  })
+  await writeFile(legacyPath, legacy)
+  const backend = new JsonStorageBackend(root)
+  onTestFinished(() => backend.close())
+  const unit = await backend.kv.open({ ...DESCRIPTOR, compatibleVersions: [0] })
+
+  await expect(unit.loadAll()).rejects.toMatchObject({ code: 'malformed-medium' })
+  expect(await readFile(join(unitDir, '.legacy-bootstrap'), 'utf8')).toBe('in-progress')
+  expect(await readdir(join(unitDir, 't'))).toEqual([])
+  expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
+})
+
 it.each(['deleteRecord', 'deleteRecords'] as const)('keeps an emptied tree authoritative after %s, including reopen', async (operation) => {
   const root = await freshRoot()
   const legacyPath = join(root, 'batch.json')
