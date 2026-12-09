@@ -54,6 +54,16 @@ const MAX_PERFORMANCE_LOG_EVENTS = 500
 const MAX_CONCURRENT_PERFORMANCE_RUNS = 2
 const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
+// Serialize persisted secret-reference mutations with secret deletion in this Host process.
+let secretReferenceMutationTail: Promise<void> = Promise.resolve()
+async function withSecretReferenceMutationLock<T>(operation: () => Promise<T>): Promise<T> {
+  const previous = secretReferenceMutationTail
+  let release!: () => void
+  secretReferenceMutationTail = new Promise<void>(resolve => { release = resolve })
+  await previous
+  try { return await operation() } finally { release() }
+}
+
 type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
@@ -653,7 +663,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!parsed.success) return jsonError('Scenario record failed validation.')
       const validation = validateScenario(parsed.data as TestScenario)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
-      await scenarios.put(id, parsed.data)
+      await withSecretReferenceMutationLock(() => scenarios.put(id, parsed.data))
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
   }), 'ai-test-studio: scenario management')
@@ -674,7 +684,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!parsed.success) return jsonError('Scenario review record failed validation.')
       const validation = validateScenario(parsed.data as TestScenario)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
-      await scenarios.put(parsed.data.id, parsed.data)
+      await withSecretReferenceMutationLock(() => scenarios.put(parsed.data.id, parsed.data))
       return Response.json({ scenario: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario review.') }
   }), 'ai-test-studio: scenario review')
@@ -844,7 +854,7 @@ export async function apply(ctx: Context): Promise<void> {
       for (const step of parsed.data.steps) {
         if (step.secretRef && !secrets.get(step.secretRef)) return jsonError('UI automation references a secret that is not configured.', 422)
       }
-      await ui_automation_assets.put(parsed.data.id, parsed.data)
+      await withSecretReferenceMutationLock(() => ui_automation_assets.put(parsed.data.id, parsed.data))
       return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save UI automation asset.') }
   }), 'ai-test-studio: UI automation asset versioning')
@@ -871,7 +881,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = uiAutomationAssetSchema.safeParse(reviewed)
       if (!parsed.success) return jsonError('UI automation review record failed validation.')
-      await ui_automation_assets.put(parsed.data.id, parsed.data)
+      await withSecretReferenceMutationLock(() => ui_automation_assets.put(parsed.data.id, parsed.data))
       return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to review UI automation asset.') }
   }), 'ai-test-studio: UI automation asset review')
@@ -1106,7 +1116,7 @@ export async function apply(ctx: Context): Promise<void> {
         else return jsonError(`Invalid environment variable: ${key}`)
       }
       const environment: StoredEnvironment = { id: value.id, name: value.name.trim(), baseUrl: value.baseUrl, variables: safeVariables, updatedAt: new Date().toISOString() }
-      await environments.put(environment.id, environment)
+      await withSecretReferenceMutationLock(() => environments.put(environment.id, environment))
       return Response.json({ environment }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save environment.') }
   }), 'ai-test-studio: environment management')
@@ -1126,9 +1136,11 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 120 || typeof value.value !== 'string' || !value.value || value.value.length > 16_384) return jsonError('Secret name and value are required.')
       const id = typeof value.id === 'string' && /^[a-z0-9-]{1,80}$/.test(value.id) ? value.id : `s-${randomUUID()}`
       const key = credentialKey(name, `${SECRET_PREFIX}${id}`)
-      await ctx.credentials.modifyRecord(key, () => Promise.resolve({ kind: 'api-key', key: value.value as string }))
       const secret: StoredSecret = { id, name: value.name.trim(), updatedAt: new Date().toISOString() }
-      await secrets.put(id, secret)
+      await withSecretReferenceMutationLock(async () => {
+        await ctx.credentials.modifyRecord(key, () => Promise.resolve({ kind: 'api-key', key: value.value as string }))
+        await secrets.put(id, secret)
+      })
       return Response.json({ secret }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save secret.') }
   }), 'ai-test-studio: secure secret storage')
@@ -1138,15 +1150,17 @@ export async function apply(ctx: Context): Promise<void> {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.id)) return jsonError('Valid secret id is required.')
       const secretId = value.id
-      const referencedByEnvironment = [...environments.entries()].some(([, environment]) => containsSecretReference(environment.variables, secretId))
-      const referencedByScenario = [...scenarios.entries()].some(([, scenario]) => containsSecretReference(scenario, secretId))
-      const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) =>
-        asset.steps.some(step => step.secretRef === secretId) || containsSecretReference(asset, secretId))
-      if (referencedByEnvironment || referencedByScenario || referencedByUiAsset) {
-        return jsonError('This secret is still referenced by a saved environment, scenario, or UI automation asset. Remove those references before deleting the secret.', 409)
-      }
-      await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${secretId}`), () => Promise.resolve(undefined))
-      await secrets.delete(secretId)
+      const deleted = await withSecretReferenceMutationLock(async () => {
+        const referencedByEnvironment = [...environments.entries()].some(([, environment]) => containsSecretReference(environment.variables, secretId))
+        const referencedByScenario = [...scenarios.entries()].some(([, scenario]) => containsSecretReference(scenario, secretId))
+        const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) =>
+          asset.steps.some(step => step.secretRef === secretId) || containsSecretReference(asset, secretId))
+        if (referencedByEnvironment || referencedByScenario || referencedByUiAsset) return false
+        await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${secretId}`), () => Promise.resolve(undefined))
+        await secrets.delete(secretId)
+        return true
+      })
+      if (!deleted) return jsonError('This secret is still referenced by a saved environment, scenario, or UI automation asset. Remove those references before deleting the secret.', 409)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete secret.') }
   }), 'ai-test-studio: secret deletion')
