@@ -113,6 +113,44 @@ describe('sqlite backend specifics', () => {
     await backend.close()
   })
 
+  it('poisons the backend when COMMIT and its recovery ROLLBACK both fail', async () => {
+    const path = await freshDbPath()
+    const backend = backendAt(path)
+    const unit = await backend.kv.open(DESCRIPTOR)
+    await unit.putRecord('records', 'a', { n: 1 })
+    await unit.putRecord('records', 'b', { n: 2 })
+
+    // oxlint-disable-next-line typescript/unbound-method -- Delegate with the intercepted connection as this.
+    const originalExec = DatabaseSync.prototype.exec
+    const commitError = new Error('commit denied')
+    const rollbackError = new Error('rollback denied')
+    const execSpy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === 'COMMIT') throw commitError
+      if (sql === 'ROLLBACK') throw rollbackError
+      Reflect.apply(originalExec, this, [sql])
+    })
+    try {
+      const failure: unknown = await unit.deleteRecords('records', ['a', 'b']).catch((error: unknown) => error)
+      expect(failure).toMatchObject({
+        name: 'StorageError',
+        code: 'unknown-state',
+        cause: {
+          name: 'AggregateError',
+          errors: [commitError, rollbackError],
+        },
+      })
+      await expect(unit.loadAll()).rejects.toBe(failure)
+      await expect(unit.putRecord('records', 'c', { n: 3 })).rejects.toBe(failure)
+    } finally {
+      execSpy.mockRestore()
+    }
+
+    // A connection whose commit outcome and rollback outcome are both unknown
+    // must only be released by closing the backend.
+    await unit.close()
+    await backend.close()
+  })
+
   it('reports unknown-state when a failed batch cannot roll back', async () => {
     const path = await freshDbPath()
     const backend = backendAt(path)
