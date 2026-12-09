@@ -961,6 +961,7 @@ export async function apply(ctx: Context): Promise<void> {
 
   ctx.effect(() => register('/api/test-studio/ui-automation/execute', ['POST'], async request => {
     let abort: (() => void) | undefined
+    const knownSecrets = new Set<string>()
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.assetRevisionId !== 'string' || value.captureTrace !== undefined && typeof value.captureTrace !== 'boolean') return jsonError('assetRevisionId and an optional captureTrace flag are required.')
@@ -978,7 +979,6 @@ export async function apply(ctx: Context): Promise<void> {
       abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
-      const knownSecrets = new Set<string>()
       let result: Awaited<ReturnType<typeof executeUiAutomationAsset>>
       try {
         result = await executeUiAutomationAsset(asset, {
@@ -1008,7 +1008,7 @@ export async function apply(ctx: Context): Promise<void> {
       await ui_automation_runs.put(run.id, run)
       return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
-      const message = redactKnownSecretValues(error instanceof Error ? error.message : 'UI automation execution failed.', knownSecrets ?? [])
+      const message = redactKnownSecretValues(error instanceof Error ? error.message : 'UI automation execution failed.', knownSecrets)
       return jsonError(message, /too many UI automation runs/i.test(message) ? 429 : 422)
     } finally {
       if (abort) request.signal.removeEventListener('abort', abort)
@@ -1267,7 +1267,6 @@ export async function apply(ctx: Context): Promise<void> {
         createdAt: startedAt, updatedAt: startedAt,
       } as TestScenario)
       const input: ExecutionInput = { executionId, projectId: linkedProjectId ?? 'local', scenario, workspaceRoot: linkedProject?.workspacePath ?? process.cwd(), environment: {}, options: { apiRequests: value.steps } }
-      const knownSecrets = new Set<string>()
       const executor = new ApiReplayExecutor({
         getPolicy: () => Promise.resolve(hostPolicy()),
         resolveSecret: async reference => {
@@ -1317,7 +1316,7 @@ export async function apply(ctx: Context): Promise<void> {
       for (const old of oldRuns) await executions.delete(old.id)
       const { events: storedEvents = [], ...runSummary } = run
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
-    } catch (error) { return jsonError(error instanceof Error ? redactText(error.message) : 'Workflow execution failed.', 422) }
+    } catch (error) { return jsonError(error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.', 422) }
   }), 'ai-test-studio: API workflow execution')
 
   ctx.effect(() => register('/api/test-studio/performance/runtimes', ['GET'], async () => {
