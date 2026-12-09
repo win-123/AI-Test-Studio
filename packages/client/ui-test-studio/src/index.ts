@@ -136,9 +136,9 @@ export async function apply(ctx: Context): Promise<void> {
   const projects = domain.table('projects')
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
-  const uiAutomationAssets = domain.table('uiAutomationAssets')
-  const uiAutomationRuns = domain.table('uiAutomationRuns')
-  const requirementAnalyses = domain.table('requirementAnalyses')
+  const ui_automation_assets = domain.table('ui_automation_assets')
+  const ui_automation_runs = domain.table('ui_automation_runs')
+  const requirement_analyses = domain.table('requirement_analyses')
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
@@ -259,8 +259,8 @@ export async function apply(ctx: Context): Promise<void> {
         return jsonError('Select a non-root directory as the project workspace.', 422)
       }
       if (project.workspacePath && project.workspacePath !== canonicalPath) {
-        const hasAssets = [...uiAutomationAssets.entries()].some(([, asset]) => asset.projectId === project.id)
-        const hasRuns = [...uiAutomationRuns.entries()].some(([, run]) => run.projectId === project.id)
+        const hasAssets = [...ui_automation_assets.entries()].some(([, asset]) => asset.projectId === project.id)
+        const hasRuns = [...ui_automation_runs.entries()].some(([, run]) => run.projectId === project.id)
         if (hasAssets || hasRuns) return jsonError('This project already has UI automation history. Create a new project to change its workspace.', 409)
       }
       const updated = { ...project, workspacePath: canonicalPath, updatedAt: new Date().toISOString() }
@@ -278,7 +278,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!projects.get(value.id)) return jsonError('Project was not found.', 404)
       const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
       const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
-      const hasUiAssets = [...uiAutomationAssets.entries()].some(([, item]) => item.projectId === value.id)
+      const hasUiAssets = [...ui_automation_assets.entries()].some(([, item]) => item.projectId === value.id)
       if (hasRequirements || hasScenarios || hasUiAssets) return jsonError('Delete or reassign this project’s requirements, scenarios, and UI automation assets before deleting the project.', 409)
       await projects.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
@@ -335,8 +335,8 @@ export async function apply(ctx: Context): Promise<void> {
       const requirementId = value.id
       if (!requirements.get(requirementId)) return jsonError('Requirement was not found.', 404)
       if ([...scenarios.entries()].some(([, item]) => item.requirementIds.includes(requirementId))) return jsonError('Requirement is linked to one or more scenarios.', 409)
-      for (const [analysisId, analysis] of requirementAnalyses.entries()) {
-        if (analysis.requirementId === requirementId) await requirementAnalyses.delete(analysisId)
+      for (const [analysisId, analysis] of requirement_analyses.entries()) {
+        if (analysis.requirementId === requirementId) await requirement_analyses.delete(analysisId)
       }
       await requirements.delete(requirementId)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
@@ -358,7 +358,7 @@ export async function apply(ctx: Context): Promise<void> {
     if (!requirementId) return jsonError('requirementId is required.')
     const requirement = requirements.get(requirementId)
     if (!requirement) return jsonError('Requirement was not found.', 404)
-    const records = [...requirementAnalyses.entries()].map(([, item]) => item)
+    const records = [...requirement_analyses.entries()].map(([, item]) => item)
       .filter(item => item.requirementId === requirementId)
       .sort((a, b) => b.version - a.version)
     return Response.json({ analyses: records }, { headers: { 'cache-control': 'no-store' } })
@@ -435,7 +435,7 @@ export async function apply(ctx: Context): Promise<void> {
         const latestRequirement = requirements.get(requirement.id)
       if (!latestRequirement) return jsonError('Requirement was deleted while analysis was running.', 409)
       if (latestRequirement.updatedAt !== requirement.updatedAt) return jsonError('Requirement changed while analysis was running. Refresh it and analyze again.', 409)
-      const version = [...requirementAnalyses.entries()].map(([, item]) => item)
+      const version = [...requirement_analyses.entries()].map(([, item]) => item)
           .filter(item => item.requirementId === requirement.id)
           .reduce((max, item) => Math.max(max, item.version), 0) + 1
         const now = new Date().toISOString()
@@ -446,7 +446,7 @@ export async function apply(ctx: Context): Promise<void> {
           sourceRefs: requirement.sourceRefs.map(reference => ({ ...reference, ...(reference.sourceId ? { sourceId: redactText(reference.sourceId) } : {}), ...(reference.locator ? { locator: redactText(reference.locator) } : {}), ...(reference.excerpt ? { excerpt: redactText(reference.excerpt) } : {}) })),
           result, createdAt: now, updatedAt: now,
         })
-        await requirementAnalyses.put(record.id, record)
+        await requirement_analyses.put(record.id, record)
         if (requirement.status === 'identified') await requirements.put(requirement.id, { ...requirement, status: 'analysed', updatedAt: now })
         return Response.json({ analysis: record }, { headers: { 'cache-control': 'no-store' } })
       } finally {
@@ -468,12 +468,12 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || typeof value.id !== 'string' || (value.status !== 'reviewed' && value.status !== 'rejected')) {
         return jsonError('Analysis id and review status (reviewed/rejected) are required.')
       }
-      const current = requirementAnalyses.get(value.id)
+      const current = requirement_analyses.get(value.id)
       if (!current) return jsonError('Analysis record was not found.', 404)
       if (value.note !== undefined && (typeof value.note !== 'string' || value.note.length > 2000)) return jsonError('Review note is invalid.')
       const status = value.status as 'reviewed' | 'rejected'
       const updated = { ...current, status, ...(typeof value.note === 'string' && value.note.trim() ? { reviewNote: value.note.trim() } : {}), updatedAt: new Date().toISOString() }
-      await requirementAnalyses.put(updated.id, updated)
+      await requirement_analyses.put(updated.id, updated)
       return Response.json({ analysis: updated }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save analysis review.') }
   }), 'ai-test-studio: requirement analysis review')
@@ -491,7 +491,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const requirement = requirements.get(value.requirementId)
       if (!requirement) return jsonError('Requirement was not found.', 404)
-      const latestAnalysis = [...requirementAnalyses.entries()].map(([, item]) => item)
+      const latestAnalysis = [...requirement_analyses.entries()].map(([, item]) => item)
         .filter(item => item.requirementId === requirement.id)
         .sort((a, b) => b.version - a.version)[0]
       if (!latestAnalysis || latestAnalysis.status !== 'reviewed') {
@@ -568,7 +568,7 @@ export async function apply(ctx: Context): Promise<void> {
         const generated = parseGeneratedTestCases(assistantText)
         const issues = validateGeneratedTestCases(generated, latestAnalysis.result.testPoints)
         if (issues.length) return Response.json({ error: 'Generated test cases failed traceability validation.', issues }, { status: 422, headers: { 'cache-control': 'no-store' } })
-        const stillCurrent = [...requirementAnalyses.entries()].map(([, item]) => item)
+        const stillCurrent = [...requirement_analyses.entries()].map(([, item]) => item)
           .filter(item => item.requirementId === requirement.id)
           .sort((a, b) => b.version - a.version)[0]
         if (!stillCurrent || stillCurrent.id !== latestAnalysis.id || stillCurrent.status !== 'reviewed') {
@@ -684,7 +684,7 @@ export async function apply(ctx: Context): Promise<void> {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Scenario id is required.')
       if (!scenarios.get(value.id)) return jsonError('Scenario was not found.', 404)
-      if ([...uiAutomationAssets.entries()].some(([, asset]) => asset.scenarioId === value.id)) return jsonError('Scenario is linked to one or more UI automation asset revisions.', 409)
+      if ([...ui_automation_assets.entries()].some(([, asset]) => asset.scenarioId === value.id)) return jsonError('Scenario is linked to one or more UI automation asset revisions.', 409)
       await scenarios.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete scenario.') }
@@ -699,7 +699,7 @@ export async function apply(ctx: Context): Promise<void> {
       const projectId = url.searchParams.get('projectId')
       const scenarioId = url.searchParams.get('scenarioId')
       if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
-      const items = [...uiAutomationAssets.entries()].map(([, item]) => item)
+      const items = [...ui_automation_assets.entries()].map(([, item]) => item)
         .filter(item => item.projectId === projectId && (!scenarioId || item.scenarioId === scenarioId))
         .map(item => ({ ...item, assetId: uiAssetIdentity(item) }))
         .sort((a, b) => a.assetId.localeCompare(b.assetId) || b.version - a.version)
@@ -711,7 +711,7 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const id = new URL(request.url).searchParams.get('id')
       if (!id) return jsonError('Asset revision id is required.')
-      const asset = uiAutomationAssets.get(id)
+      const asset = ui_automation_assets.get(id)
       if (!asset) return jsonError('UI automation asset revision was not found.', 404)
       return Response.json({ asset: { ...asset, assetId: uiAssetIdentity(asset) } }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation asset.', 500) }
@@ -825,7 +825,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (scenario.reviewStatus !== 'approved') return jsonError('Approve the UI scenario before saving automation assets.', 409)
       const assetId = typeof value.assetId === 'string' && /^[a-z0-9-]{1,80}$/.test(value.assetId)
         ? value.assetId : `uia-${randomUUID()}`
-      const revisions = [...uiAutomationAssets.entries()].map(([, item]) => item).filter(item => uiAssetIdentity(item) === assetId)
+      const revisions = [...ui_automation_assets.entries()].map(([, item]) => item).filter(item => uiAssetIdentity(item) === assetId)
       const latest = revisions.sort((a, b) => b.version - a.version)[0]
       if (latest && (latest.projectId !== value.projectId || latest.scenarioId !== value.scenarioId)) {
         return jsonError('A UI automation asset cannot be moved between projects or scenarios.', 409)
@@ -844,7 +844,7 @@ export async function apply(ctx: Context): Promise<void> {
       for (const step of parsed.data.steps) {
         if (step.secretRef && !secrets.get(step.secretRef)) return jsonError('UI automation references a secret that is not configured.', 422)
       }
-      await uiAutomationAssets.put(parsed.data.id, parsed.data)
+      await ui_automation_assets.put(parsed.data.id, parsed.data)
       return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save UI automation asset.') }
   }), 'ai-test-studio: UI automation asset versioning')
@@ -856,7 +856,7 @@ export async function apply(ctx: Context): Promise<void> {
         || !['in_review', 'approved', 'rejected'].includes(String(value.reviewStatus))) {
         return jsonError('Asset id and reviewStatus (in_review/approved/rejected) are required.')
       }
-      const revisions = [...uiAutomationAssets.entries()].map(([, item]) => item)
+      const revisions = [...ui_automation_assets.entries()].map(([, item]) => item)
         .filter(item => uiAssetIdentity(item) === value.assetId).sort((a, b) => b.version - a.version)
       const latest = revisions[0]
       if (!latest) return jsonError('UI automation asset was not found.', 404)
@@ -871,7 +871,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = uiAutomationAssetSchema.safeParse(reviewed)
       if (!parsed.success) return jsonError('UI automation review record failed validation.')
-      await uiAutomationAssets.put(parsed.data.id, parsed.data)
+      await ui_automation_assets.put(parsed.data.id, parsed.data)
       return Response.json({ asset: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to review UI automation asset.') }
   }), 'ai-test-studio: UI automation asset review')
@@ -940,7 +940,7 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.assetRevisionId !== 'string' || value.captureTrace !== undefined && typeof value.captureTrace !== 'boolean') return jsonError('assetRevisionId and an optional captureTrace flag are required.')
-      const asset = uiAutomationAssets.get(value.assetRevisionId)
+      const asset = ui_automation_assets.get(value.assetRevisionId)
       if (!asset) return jsonError('UI automation asset revision was not found.', 404)
       if (asset.reviewStatus !== 'approved') return jsonError('Only an approved UI automation revision can be executed.', 409)
       const project = projects.get(asset.projectId)
@@ -978,7 +978,7 @@ export async function apply(ctx: Context): Promise<void> {
         assetId: uiAssetIdentity(asset), assetRevisionId: asset.id, assetVersion: asset.version,
         executorId: UI_AUTOMATION_EXECUTOR_ID, executorVersion: UI_AUTOMATION_EXECUTOR_VERSION,
       })
-      await uiAutomationRuns.put(run.id, run)
+      await ui_automation_runs.put(run.id, run)
       return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'UI automation execution failed.'
@@ -992,7 +992,7 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const projectId = new URL(request.url).searchParams.get('projectId')
       if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
-      const runs = [...uiAutomationRuns.entries()].map(([, run]) => run)
+      const runs = [...ui_automation_runs.entries()].map(([, run]) => run)
         .filter(run => run.projectId === projectId)
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
         .map(({ events: _events, ...summary }) => summary)
@@ -1007,7 +1007,7 @@ export async function apply(ctx: Context): Promise<void> {
       const runId = url.searchParams.get('runId')
       const evidencePath = url.searchParams.get('path')
       if (!runId || !evidencePath) return jsonError('runId and evidence path are required.')
-      const run = uiAutomationRuns.get(runId)
+      const run = ui_automation_runs.get(runId)
       if (!run) return jsonError('UI automation run was not found.', 404)
       const evidence = run.evidence.find(item => item.path === evidencePath && (item.kind === 'screenshot' || item.kind === 'trace'))
       if (!evidence || evidence.kind === 'screenshot' && !evidence.path.endsWith('.png')
@@ -1042,7 +1042,7 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const id = new URL(request.url).searchParams.get('id')
       if (!id) return jsonError('Run id is required.')
-      const run = uiAutomationRuns.get(id)
+      const run = ui_automation_runs.get(id)
       if (!run) return jsonError('UI automation run was not found.', 404)
       return Response.json({ run }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation run.', 500) }
@@ -1137,7 +1137,7 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.id)) return jsonError('Valid secret id is required.')
-      const referencedByUiAsset = [...uiAutomationAssets.entries()].some(([, asset]) => asset.steps.some(step => step.secretRef === value.id))
+      const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) => asset.steps.some(step => step.secretRef === value.id))
       if (referencedByUiAsset) return jsonError('This secret is referenced by a UI automation asset. Update those asset revisions before deleting the secret.', 409)
       await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${value.id}`), () => Promise.resolve(undefined))
       await secrets.delete(value.id)
@@ -1466,7 +1466,7 @@ export async function apply(ctx: Context): Promise<void> {
     const project = projects.get(projectId)
     if (!project) return jsonError('Project was not found.', 404)
     const reports: Array<Record<string, unknown>> = []
-    for (const [, run] of uiAutomationRuns.entries()) {
+    for (const [, run] of ui_automation_runs.entries()) {
       if (run.projectId !== projectId) continue
       reports.push({ id: run.id, projectId, category: 'ui', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: 'UI automation', scenarioId: run.scenarioId, assetVersion: run.assetVersion, passed: run.passed, failed: run.failed, message: run.message })
     }
