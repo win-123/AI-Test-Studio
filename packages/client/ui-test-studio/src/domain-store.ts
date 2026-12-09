@@ -102,7 +102,7 @@ export function containsSecretReference(value: unknown, secretId: string): boole
   if (Array.isArray(value)) return value.some(item => containsSecretReference(item, secretId))
   if (value === null || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
-  if (record.$secret === secretId) return true
+  if (record.$secret === secretId || record.secretRef === secretId) return true
   return Object.values(record).some(item => containsSecretReference(item, secretId))
 }
 
