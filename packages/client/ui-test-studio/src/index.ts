@@ -22,6 +22,7 @@ import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspac
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
+import { readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
@@ -1075,19 +1076,9 @@ export async function apply(ctx: Context): Promise<void> {
         const info = await handle.stat()
         const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
         if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
-        // Read in small chunks: the file may grow after stat(), but neither the
-        // allocation nor the total bytes read can exceed the configured limit.
-        const chunks: Buffer[] = []
-        let bytesRead = 0
-        while (bytesRead <= maxBytes) {
-          const chunk = Buffer.alloc(Math.min(64 * 1024, maxBytes + 1 - bytesRead))
-          const result = await handle.read(chunk, 0, chunk.length, bytesRead)
-          if (result.bytesRead === 0) break
-          chunks.push(chunk.subarray(0, result.bytesRead))
-          bytesRead += result.bytesRead
-        }
-        if (bytesRead > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
-        bytes = Buffer.concat(chunks, bytesRead)
+        // The helper reads at most maxBytes + 1 to detect concurrent file growth.
+        bytes = await readBoundedEvidence(handle, maxBytes)
+        if (bytes.length > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
       } finally {
         await handle.close()
       }
