@@ -67,9 +67,10 @@ def test_configure_runtime_environment_passes_absolute_ripgrep_path(
     runtime_dir.mkdir()
     executable = runtime_dir / "deepseek-harness-sdk-runtime-linux-x64"
     executable.touch()
-    sidecar = Path(f"{executable}-rg")
+    sidecar = tmp_path / "tools" / "rg"
+    sidecar.parent.mkdir()
     sidecar.touch()
-    (tmp_path / runtime.PACKAGE_METADATA_FILENAME).write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(runtime, "bundled_ripgrep_path", lambda: sidecar)
     _resource_sidecars(executable)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
@@ -211,17 +212,18 @@ def test_current_platform_supports_macos_x64(monkeypatch: pytest.MonkeyPatch) ->
     assert runtime._current_platform_tag() == "macos-x64"
 
 
-def test_runtime_requires_ripgrep_sidecar(
+def test_runtime_does_not_require_ripgrep_sibling_sidecar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime_dir = tmp_path / "runtime"
     runtime_dir.mkdir()
-    (runtime_dir / "deepseek-harness-sdk-runtime-linux-x64").touch()
+    executable = runtime_dir / "deepseek-harness-sdk-runtime-linux-x64"
+    executable.touch()
+    _resource_sidecars(executable)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
 
-    with pytest.raises(FileNotFoundError, match="ripgrep sidecar"):
-        runtime.bundled_runtime_path()
+    assert runtime.bundled_runtime_path() == executable
 
 
 def test_runtime_requires_complete_resource_sidecars(
