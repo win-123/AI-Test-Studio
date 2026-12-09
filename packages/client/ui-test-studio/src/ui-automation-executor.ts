@@ -543,7 +543,11 @@ export async function executeUiAutomationAsset(
     signal.addEventListener('abort', closeOnAbort, { once: true })
     const mask = page.locator('input[type="password"], input[autocomplete="current-password"], input[autocomplete="new-password"], input[autocomplete="one-time-code"], input[autocomplete="cc-number"], input[autocomplete="cc-csc"], input[name*="password" i], input[name*="token" i], input[name*="secret" i], input[name*="otp" i], input[name*="verification" i], input[name*="authcode" i], input[name*="cvv" i], [aria-label*="password" i], [aria-label*="token" i], [aria-label*="secret" i], [aria-label*="otp" i], [aria-label*="verification" i], [aria-label*="cvv" i], [placeholder*="password" i], [placeholder*="token" i], [placeholder*="secret" i], [placeholder*="otp" i], [placeholder*="verification" i], [placeholder*="cvv" i], [aria-label*="密码" i], [aria-label*="验证码" i], [aria-label*="动态码" i], [aria-label*="口令" i], [aria-label*="令牌" i], [aria-label*="密钥" i], [aria-label*="安全码" i], [placeholder*="密码" i], [placeholder*="验证码" i], [placeholder*="动态码" i], [placeholder*="口令" i], [placeholder*="令牌" i], [placeholder*="密钥" i], [placeholder*="安全码" i], [data-sensitive], [data-private], [data-secret]')
     const secretMasks = asset.steps.flatMap(step => step.secretRef && step.locator ? [getLocator(page, step)] : [])
-    const screenshotMasks = [mask, ...secretMasks]
+    // Some OTP / verification inputs expose sensitivity only through their visible
+    // wrapping label, not through input attributes. Mask those labels and any
+    // nested editable controls as well as the attribute-based selector above.
+    const sensitiveLabelMask = page.locator('label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i), label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i) input, label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i) textarea, label:has-text(/password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i) [contenteditable="true"]')
+    const screenshotMasks = [mask, sensitiveLabelMask, ...secretMasks]
 
     try {
       for (let index = 0; index < asset.steps.length; index += 1) {
