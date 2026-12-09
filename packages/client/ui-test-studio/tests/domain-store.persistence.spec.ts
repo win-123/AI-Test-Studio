@@ -28,10 +28,9 @@ async function openDomain(backendName: string, backend: StorageBackend) {
   return { backend, domain: await facility.open(apiTestStudioDomain) }
 }
 
-async function verifySecretAtRest(label: string, createBackend: BackendFactory, storagePath: string) {
+async function verifySecretReferencePersistence(label: string, createBackend: BackendFactory, jsonRoot?: string) {
   const root = await mkdtemp(join(tmpdir(), `ai-test-studio-secret-${label}-`))
   roots.push(root)
-  const plaintext = 'do-not-persist-this-secret-value-7f31'
   const now = new Date('2026-01-02T03:04:05.000Z').toISOString()
   const opened = await openDomain(label, createBackend(root))
   await opened.domain.table('environments').put('secure-env', {
@@ -41,13 +40,17 @@ async function verifySecretAtRest(label: string, createBackend: BackendFactory, 
   await opened.domain.table('secrets').put('secret-ref-1', {
     id: 'secret-ref-1', name: 'API token', updatedAt: now,
   })
-  // The secret value is deliberately not part of the domain record. The
-  // storage scan guards against accidentally serializing it in any file/db page.
+  // The domain accepts only a reference and metadata; no secret value is supplied.
   await opened.domain.close()
   await opened.backend.close()
 
-  const bytes = await readFile(join(root, storagePath))
-  expect(bytes.includes(Buffer.from(plaintext))).toBe(false)
+  if (jsonRoot) {
+    const persistedEnvironment = JSON.parse(await readFile(join(root, jsonRoot, 'ai_test_studio', 'environments', 'secure-env.json'), 'utf8'))
+    expect(persistedEnvironment.record.variables.apiToken).toEqual({ $secret: 'secret-ref-1' })
+    expect(persistedEnvironment.record.variables.apiToken).not.toHaveProperty('value')
+    const persistedSecret = JSON.parse(await readFile(join(root, jsonRoot, 'ai_test_studio', 'secrets', 'secret-ref-1.json'), 'utf8'))
+    expect(persistedSecret.record).toEqual({ id: 'secret-ref-1', name: 'API token', updatedAt: now })
+  }
   const env = await openDomain(`${label}-reopen`, createBackend(root))
   try {
     expect(env.domain.table('environments').get('secure-env')?.variables.apiToken)
@@ -228,11 +231,11 @@ describe('AI Test Studio domain persistence across backend restart', () => {
   })
 
   it('persists secret references and metadata only in the JSON backend', async () => {
-    await verifySecretAtRest('secret-json', root => new JsonStorageBackend(join(root, 'json')), 'json/ai_test_studio/environments/secure-env.json')
+    await verifySecretReferencePersistence('secret-json', root => new JsonStorageBackend(join(root, 'json')), 'json')
   })
 
   it('persists secret references and metadata only in the SQLite backend', async () => {
-    await verifySecretAtRest('secret-sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })), 'studio.db')
+    await verifySecretReferencePersistence('secret-sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
   })
 
   it('opens v5 workspace records without rewriting them in the JSON backend', async () => {
