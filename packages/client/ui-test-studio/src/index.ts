@@ -20,7 +20,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
-import { apiTestStudioDomain } from './domain-store.js'
+import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -1137,8 +1137,13 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.id)) return jsonError('Valid secret id is required.')
-      const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) => asset.steps.some(step => step.secretRef === value.id))
-      if (referencedByUiAsset) return jsonError('This secret is referenced by a UI automation asset. Update those asset revisions before deleting the secret.', 409)
+      const referencedByEnvironment = [...environments.entries()].some(([, environment]) => containsSecretReference(environment.variables, value.id))
+      const referencedByScenario = [...scenarios.entries()].some(([, scenario]) => containsSecretReference(scenario, value.id))
+      const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) =>
+        asset.steps.some(step => step.secretRef === value.id) || containsSecretReference(asset, value.id))
+      if (referencedByEnvironment || referencedByScenario || referencedByUiAsset) {
+        return jsonError('This secret is still referenced by a saved environment, scenario, or UI automation asset. Remove those references before deleting the secret.', 409)
+      }
       await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${value.id}`), () => Promise.resolve(undefined))
       await secrets.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
