@@ -4,25 +4,27 @@ import { readBoundedEvidence } from '../src/evidence-file.js'
 
 describe('readBoundedEvidence', () => {
   it('detects bytes appended after the caller checked the original file size', async () => {
-    const maxBytes = 8
-    // Simulate a file that was 4 bytes at stat() time and grows before/during
-    // the read. The helper must stop after observing only maxBytes + 1 bytes.
-    const grown = Buffer.from('abcdefghijklmnop')
+    const maxBytes = 64 * 1024 + 8
+    // The file starts at exactly one chunk (the size observed by stat()).
+    // Append more bytes after the first read to simulate concurrent growth.
+    let contents = Buffer.alloc(64 * 1024, 0x61)
     const requestedLengths: number[] = []
     const read = vi.fn(async (buffer: Buffer, offset: number, length: number, position: number) => {
       requestedLengths.push(length)
-      const bytesRead = Math.min(length, grown.length - position)
-      if (bytesRead > 0) grown.copy(buffer, offset, position, position + bytesRead)
+      const bytesRead = Math.min(length, contents.length - position)
+      if (bytesRead > 0) contents.copy(buffer, offset, position, position + bytesRead)
+      if (requestedLengths.length === 1) contents = Buffer.concat([contents, Buffer.alloc(16, 0x62)])
       return { bytesRead, buffer }
     })
     const handle = { read } as unknown as Pick<FileHandle, 'read'>
 
     const bytes = await readBoundedEvidence(handle, maxBytes)
 
-    expect(bytes).toEqual(Buffer.from('abcdefghi'))
     expect(bytes.length).toBe(maxBytes + 1)
-    expect(read).toHaveBeenCalledTimes(1)
-    expect(requestedLengths[0]).toBe(maxBytes + 1)
+    expect(bytes.subarray(0, 64 * 1024)).toEqual(Buffer.alloc(64 * 1024, 0x61))
+    expect(bytes.subarray(64 * 1024)).toEqual(Buffer.alloc(9, 0x62))
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(requestedLengths).toEqual([64 * 1024, 9])
   })
 
   it('returns a short file without padding it to the configured limit', async () => {
