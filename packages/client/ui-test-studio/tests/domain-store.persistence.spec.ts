@@ -112,6 +112,53 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
   }
 }
 
+
+async function verifyV5Compatibility(label: string, createBackend: BackendFactory) {
+  const root = await mkdtemp(join(tmpdir(), `ai-test-studio-v5-${label}-`))
+  roots.push(root)
+  const legacyDescriptor = {
+    name: 'ai_test_studio',
+    version: 5,
+    tables: ['projects', 'requirements', 'requirement_analyses', 'ui_automation_assets', 'ui_automation_runs', 'scenarios', 'environments', 'secrets', 'executions'],
+    hasGlobal: false,
+    layout: 'per-record' as const,
+  }
+  const now = new Date('2025-11-30T12:00:00.000Z').toISOString()
+  const legacyBackend = createBackend(root)
+  openedBackends.push(legacyBackend)
+  const legacyUnit = await legacyBackend.kv!.open(legacyDescriptor)
+  await legacyUnit.putRecord('projects', 'project-legacy', {
+    id: 'project-legacy', name: 'Legacy workspace', description: 'Created by v5',
+    createdAt: now, updatedAt: now,
+  })
+  // v5 API execution history predates the optional project/scenario references.
+  await legacyUnit.putRecord('executions', 'run-legacy', {
+    id: 'run-legacy', status: 'passed', startedAt: now, finishedAt: now,
+    durationMs: 4, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
+  })
+  await legacyBackend.close()
+
+  const reopened = await openDomain(label, createBackend(root))
+  try {
+    expect(reopened.domain.table('projects').get('project-legacy')?.name).toBe('Legacy workspace')
+    expect(reopened.domain.table('executions').get('run-legacy')).toEqual({
+      id: 'run-legacy', status: 'passed', startedAt: now, finishedAt: now,
+      durationMs: 4, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
+    })
+    // Opening a compatible old version is read-compatible, not an eager rewrite.
+    await reopened.domain.close()
+    const checkBackend = createBackend(root)
+    openedBackends.push(checkBackend)
+    const checkUnit = await checkBackend.kv!.open(legacyDescriptor)
+    const snapshot = await checkUnit.loadAll()
+    expect(snapshot.tables.projects?.['project-legacy']).toMatchObject({ name: 'Legacy workspace' })
+    expect(snapshot.tables.executions?.['run-legacy']).not.toHaveProperty('projectId')
+  } finally {
+    await reopened.domain.close()
+    await reopened.backend.close()
+  }
+}
+
 describe('AI Test Studio domain persistence across backend restart', () => {
   it('restores all business records with the JSON file backend', async () => {
     await verifyRestart('json', root => new JsonStorageBackend(join(root, 'json')))
@@ -119,5 +166,13 @@ describe('AI Test Studio domain persistence across backend restart', () => {
 
   it('restores all business records with the SQLite database backend', async () => {
     await verifyRestart('sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
+  })
+
+  it('opens v5 workspace records without rewriting them in the JSON backend', async () => {
+    await verifyV5Compatibility('json', root => new JsonStorageBackend(join(root, 'json')))
+  })
+
+  it('opens v5 workspace records without rewriting them in the SQLite backend', async () => {
+    await verifyV5Compatibility('sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
   })
 })
