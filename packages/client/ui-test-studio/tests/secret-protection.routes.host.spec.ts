@@ -198,7 +198,7 @@ describe('Secret-reference mutation HTTP routes', () => {
       expect(workspace.status).toBe(200)
       const scenario = await call('/api/test-studio/scenarios', {
         id: 'ui-secret-scenario', projectId: 'ui-secret-project', title: 'Sign in',
-        scenarioType: 'ui', steps: [{ id: 'open', kind: 'navigate', title: 'Open', url: 'https://ui.example.test/' }],
+        scenarioType: 'ui', steps: [{ id: 'open', kind: 'navigate', title: 'Open', target: 'https://ui.example.test/' }],
       })
       expect(scenario.status).toBe(200)
       const reviewedScenario = await call('/api/test-studio/scenarios/review', {
