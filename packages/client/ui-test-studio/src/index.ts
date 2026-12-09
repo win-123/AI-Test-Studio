@@ -1137,15 +1137,16 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.id)) return jsonError('Valid secret id is required.')
-      const referencedByEnvironment = [...environments.entries()].some(([, environment]) => containsSecretReference(environment.variables, value.id))
-      const referencedByScenario = [...scenarios.entries()].some(([, scenario]) => containsSecretReference(scenario, value.id))
+      const secretId = value.id
+      const referencedByEnvironment = [...environments.entries()].some(([, environment]) => containsSecretReference(environment.variables, secretId))
+      const referencedByScenario = [...scenarios.entries()].some(([, scenario]) => containsSecretReference(scenario, secretId))
       const referencedByUiAsset = [...ui_automation_assets.entries()].some(([, asset]) =>
-        asset.steps.some(step => step.secretRef === value.id) || containsSecretReference(asset, value.id))
+        asset.steps.some(step => step.secretRef === secretId) || containsSecretReference(asset, secretId))
       if (referencedByEnvironment || referencedByScenario || referencedByUiAsset) {
         return jsonError('This secret is still referenced by a saved environment, scenario, or UI automation asset. Remove those references before deleting the secret.', 409)
       }
-      await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${value.id}`), () => Promise.resolve(undefined))
-      await secrets.delete(value.id)
+      await ctx.credentials.modifyRecord(credentialKey(name, `${SECRET_PREFIX}${secretId}`), () => Promise.resolve(undefined))
+      await secrets.delete(secretId)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete secret.') }
   }), 'ai-test-studio: secret deletion')
