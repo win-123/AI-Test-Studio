@@ -6,8 +6,17 @@ import Storage, { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as applyTestStudio } from '../src/index.js'
+
+const { replayHttpRequestMock } = vi.hoisted(() => ({
+  replayHttpRequestMock: vi.fn(),
+}))
+
+vi.mock('@ai-test-studio/api-replay', async importOriginal => ({
+  ...await importOriginal<typeof import('@ai-test-studio/api-replay')>(),
+  replayHttpRequest: replayHttpRequestMock,
+}))
 
 interface CredentialRecord {
   readonly kind: 'api-key'
@@ -112,6 +121,84 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('redacts a resolved secret from the real API replay route response headers and body', async () => {
+    const { call } = await mountedRoutes()
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://api.example.test'
+    const secretValue = 'replay-response-secret-sentinel'
+    replayHttpRequestMock.mockResolvedValueOnce({
+      requestId: 'secret-replay-run',
+      url: 'https://api.example.test/echo',
+      status: 200,
+      statusText: 'OK',
+      headers: { 'x-echoed-credential': secretValue },
+      bodyText: JSON.stringify({ echoed: secretValue }),
+      durationMs: 1,
+      passed: true,
+    })
+
+    try {
+      const created = await call('/api/test-studio/secrets', {
+        id: 'replay-response-secret',
+        name: 'Replay response credential',
+        value: secretValue,
+      })
+      expect(created.status).toBe(200)
+
+      const response = await call('/api/test-studio/replay', {
+        id: 'secret-replay-run',
+        method: 'GET',
+        url: 'https://api.example.test/echo',
+        headers: { authorization: { $secret: 'replay-response-secret' } },
+      })
+      expect(response.status).toBe(200)
+      const body = await response.text()
+      expect(body).not.toContain(secretValue)
+      expect(body).toContain('[REDACTED]')
+      expect(replayHttpRequestMock).toHaveBeenCalledWith(
+        expect.objectContaining({ headers: { authorization: secretValue } }),
+        expect.objectContaining({ allowedOrigins: ['https://api.example.test'] }),
+        expect.any(AbortSignal),
+      )
+    } finally {
+      replayHttpRequestMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
+  it('redacts a resolved secret from API replay error responses', async () => {
+    const { call } = await mountedRoutes()
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://api.example.test'
+    const secretValue = 'replay-error-secret-sentinel'
+    replayHttpRequestMock.mockRejectedValueOnce(new Error(`remote service echoed ${secretValue}`))
+
+    try {
+      const created = await call('/api/test-studio/secrets', {
+        id: 'replay-error-secret',
+        name: 'Replay error credential',
+        value: secretValue,
+      })
+      expect(created.status).toBe(200)
+
+      const response = await call('/api/test-studio/replay', {
+        id: 'secret-replay-error',
+        method: 'GET',
+        url: 'https://api.example.test/echo',
+        headers: { authorization: { $secret: 'replay-error-secret' } },
+      })
+      expect(response.status).toBe(422)
+      const body = await response.text()
+      expect(body).not.toContain(secretValue)
+      expect(body).toContain('[REDACTED]')
+    } finally {
+      replayHttpRequestMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
   it('fails closed on report history when the credential vault cannot verify stored secrets', async () => {
     const { call, failCredentialReads } = await mountedRoutes()
     const project = await call('/api/test-studio/projects', {
