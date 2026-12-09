@@ -136,6 +136,8 @@ jobs:
         run: pnpm exec tsc -b packages/client/ui-test-studio/tsconfig.host.json --pretty false
       - name: Test Java workspace authorization boundaries
         run: pnpm exec vitest run packages/client/ui-test-studio/tests/java-analysis.host.spec.ts
+      - name: Test secret-reference mutation races through real Host routes
+        run: pnpm exec vitest run packages/client/ui-test-studio/tests/secret-protection.routes.host.spec.ts
       - name: Install Chromium for UI automation evidence integration tests
         run: pnpm --filter @deepseek-ai/dsh-client-ui-test-studio exec playwright install --with-deps chromium
       - name: Test secret-safe Playwright UI automation evidence
