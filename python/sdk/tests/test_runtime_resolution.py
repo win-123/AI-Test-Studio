@@ -85,6 +85,19 @@ def test_configure_runtime_environment_does_not_override_dev_node_mode() -> None
     assert runtime.RIPGREP_PATH_ENV_VAR not in env
 
 
+def test_configure_runtime_environment_allows_custom_runtime_without_platform_wheel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        runtime,
+        "bundled_ripgrep_path",
+        lambda: (_ for _ in ()).throw(FileNotFoundError("no packaged runtime")),
+    )
+    env = {runtime.RIPGREP_PATH_ENV_VAR: "/stale/rg"}
+    assert runtime.configure_runtime_environment(env) is env
+    assert runtime.RIPGREP_PATH_ENV_VAR not in env
+
+
 def test_unknown_explicit_mode_fails_loud() -> None:
     with pytest.raises(ValueError, match="expected 'exe' or 'node'"):
         resolve_bundled_launch_args("bogus")
