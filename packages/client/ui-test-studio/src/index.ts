@@ -1070,6 +1070,16 @@ export async function apply(ctx: Context): Promise<void> {
       const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
       if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
       const bytes = await readFile(filePath)
+      const hasPngSignature = bytes.length >= 8
+        && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      const hasZipSignature = bytes.length >= 4
+        && bytes[0] === 0x50 && bytes[1] === 0x4b
+        && ([0x03, 0x05, 0x07].includes(bytes[2] ?? -1))
+        && ([0x04, 0x06, 0x08].includes(bytes[3] ?? -1))
+      if (evidence.kind === 'screenshot' && !hasPngSignature
+        || evidence.kind === 'trace' && !hasZipSignature) {
+        return jsonError('Evidence file content does not match its declared type.', 415)
+      }
       return new Response(new Uint8Array(bytes), {
         headers: {
           'content-type': evidence.kind === 'trace' ? 'application/zip' : 'image/png',
