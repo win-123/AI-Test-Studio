@@ -13,6 +13,15 @@ const { replayHttpRequestMock } = vi.hoisted(() => ({
   replayHttpRequestMock: vi.fn(),
 }))
 
+const { uiAutomationExecutionMock } = vi.hoisted(() => ({
+  uiAutomationExecutionMock: vi.fn(),
+}))
+
+vi.mock('../src/ui-automation-executor.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/ui-automation-executor.js')>(),
+  executeUiAutomationAsset: uiAutomationExecutionMock,
+}))
+
 vi.mock('@ai-test-studio/api-replay', async importOriginal => ({
   ...await importOriginal<typeof import('@ai-test-studio/api-replay')>(),
   replayHttpRequest: replayHttpRequestMock,
@@ -116,6 +125,7 @@ async function mountedRoutes() {
   }
   return {
     call,
+    workspaceRoot: root,
     failCredentialReads(value: boolean) { failCredentialReads = value },
   }
 }
@@ -141,6 +151,100 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('redacts UI automation execution results and run history when a secret is resolved', async () => {
+    const { call, workspaceRoot } = await mountedRoutes()
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://ui.example.test'
+    const secretValue = 'ui-automation-history-secret-sentinel'
+    const runId = 'ui-secret-run-1'
+    const now = new Date().toISOString()
+    uiAutomationExecutionMock.mockImplementationOnce(async (_asset, options) => {
+      const resolved = await options.resolveSecret('ui-password')
+      return {
+        id: runId, status: 'passed', startedAt: now, finishedAt: now, durationMs: 3,
+        total: 1, passed: 1, failed: 0, message: `Completed with ${resolved}`,
+        evidence: [], events: [{ type: 'step', message: `Filled ${resolved}`, data: { value: resolved } }],
+      }
+    })
+
+    try {
+      const project = await call('/api/test-studio/projects', { id: 'ui-secret-project', name: 'UI Secret project' })
+      expect(project.status).toBe(200)
+      const workspace = await call('/api/test-studio/projects/workspace', {
+        projectId: 'ui-secret-project', workspacePath: workspaceRoot,
+      })
+      expect(workspace.status).toBe(200)
+      const scenario = await call('/api/test-studio/scenarios', {
+        id: 'ui-secret-scenario', projectId: 'ui-secret-project', title: 'Sign in',
+        scenarioType: 'ui', steps: [{ id: 'open', kind: 'navigate', title: 'Open', url: 'https://ui.example.test/' }],
+      })
+      expect(scenario.status).toBe(200)
+      const reviewedScenario = await call('/api/test-studio/scenarios/review', {
+        id: 'ui-secret-scenario', expectedVersion: 1, reviewStatus: 'approved',
+      })
+      expect(reviewedScenario.status).toBe(200)
+      const createdSecret = await call('/api/test-studio/secrets', {
+        id: 'ui-password', name: 'UI password', value: secretValue,
+      })
+      expect(createdSecret.status).toBe(200)
+      const assetResponse = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-secret-asset', projectId: 'ui-secret-project', scenarioId: 'ui-secret-scenario',
+        name: 'Secret sign in', steps: [{
+          id: 'fill-password', kind: 'fill', title: 'Fill password',
+          locator: { strategy: 'label', value: 'Password' }, secretRef: 'ui-password',
+        }],
+      })
+      expect(assetResponse.status).toBe(200)
+      const reviewAsset = await call('/api/test-studio/ui-automation/assets/review', {
+        assetId: 'ui-secret-asset', expectedVersion: 1, reviewStatus: 'approved',
+      })
+      expect(reviewAsset.status).toBe(200)
+      const reviewed = await reviewAsset.json() as { asset: { id: string } }
+
+      const executed = await call('/api/test-studio/ui-automation/execute', {
+        assetRevisionId: reviewed.asset.id,
+      })
+      expect(executed.status).toBe(200)
+      const immediate = await executed.text()
+      expect(immediate).not.toContain(secretValue)
+      expect(immediate).toContain('[REDACTED]')
+
+      const history = await call('/api/test-studio/ui-automation/runs?projectId=ui-secret-project', undefined, 'GET')
+      expect(history.status).toBe(200)
+      const historyText = await history.text()
+      expect(historyText).not.toContain(secretValue)
+      expect(historyText).toContain('[REDACTED]')
+
+      const detail = await call(`/api/test-studio/ui-automation/runs/item?id=${runId}`, undefined, 'GET')
+      expect(detail.status).toBe(200)
+      const detailText = await detail.text()
+      expect(detailText).not.toContain(secretValue)
+      expect(detailText).toContain('[REDACTED]')
+    } finally {
+      uiAutomationExecutionMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
+  it('fails closed on UI automation run history when the credential vault is unavailable', async () => {
+    const { call, failCredentialReads } = await mountedRoutes()
+    const project = await call('/api/test-studio/projects', { id: 'ui-vault-failure-project', name: 'UI Vault failure project' })
+    expect(project.status).toBe(200)
+    const secretValue = 'ui-history-vault-failure-sentinel'
+    const created = await call('/api/test-studio/secrets', {
+      id: 'ui-vault-failure-secret', name: 'UI history credential', value: secretValue,
+    })
+    expect(created.status).toBe(200)
+    failCredentialReads(true)
+    const response = await call('/api/test-studio/ui-automation/runs?projectId=ui-vault-failure-project', undefined, 'GET')
+    expect(response.status).toBe(500)
+    const body = await response.text()
+    expect(body).not.toContain(secretValue)
+    expect(body).not.toContain('credential vault unavailable')
+    expect(body).toContain('Unable to read UI automation run history.')
+  })
+
   it('redacts API workflow events in the response and persisted history', async () => {
     const { call } = await mountedRoutes()
     const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
