@@ -21357,6 +21357,11 @@ importers:
         specifier: 3.5.42
         version: 3.5.42(typescript@6.0.3)
 
+    peerDependencies:
+      '@ai-test-studio/performance-engine':
+        specifier: workspace:~
+        version: link:../../test-studio/performance-engine
+
 packages:
 
   '@2h2d/tree-sitter-wasms@0.2.1':
