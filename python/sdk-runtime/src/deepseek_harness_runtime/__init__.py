@@ -96,7 +96,6 @@ def bundled_runtime_path() -> Path:
     return path
 
 
-
 def bundled_ripgrep_path() -> Path:
     """Resolve the platform ripgrep executable bundled for the current runtime."""
     tag = _current_platform_tag()
@@ -113,7 +112,9 @@ def bundled_ripgrep_path() -> Path:
 
 def configure_runtime_environment(env: dict[str, str]) -> dict[str, str]:
     """Pass the separately launchable ripgrep path into the Node runtime process."""
-    if env.get(RUNTIME_MODE_ENV_VAR) not in {"node"}:
+    if env.get(RUNTIME_MODE_ENV_VAR) == "node":
+        env.pop(RIPGREP_PATH_ENV_VAR, None)
+    else:
         env[RIPGREP_PATH_ENV_VAR] = str(bundled_ripgrep_path())
     return env
 
