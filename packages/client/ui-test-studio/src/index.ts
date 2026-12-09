@@ -20,7 +20,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
-import { createAsyncMutationLock, redactKnownSecretValues } from './secret-protection.js'
+import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
@@ -61,12 +61,6 @@ const withSecretReferenceMutationLock = createAsyncMutationLock()
 type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
-function hasUnavailableSecretReference(value: unknown, secrets: { get(id: string): unknown }): boolean {
-  if (Array.isArray(value)) return value.some(item => hasUnavailableSecretReference(item, secrets))
-  if (!isRecord(value)) return false
-  if (typeof value.$secret === 'string' && !secrets.get(value.$secret)) return true
-  return Object.values(value).some(item => hasUnavailableSecretReference(item, secrets))
-}
 function redactText(body: string, knownSecrets: Iterable<string> = []): string {
   try {
     const parsed: unknown = JSON.parse(body)
