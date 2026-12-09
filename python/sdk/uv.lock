@@ -44,6 +44,7 @@ version = "0.0.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "deepseek-harness-runtime-bin" },
+    { name = "deepseek-harness-runtime-tools" },
     { name = "pydantic" },
 ]
 
@@ -56,6 +57,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "deepseek-harness-runtime-bin", editable = "../sdk-runtime" },
+    { name = "deepseek-harness-runtime-tools", editable = "../sdk-runtime-tools" },
     { name = "pydantic", specifier = ">=2.12,<3" },
 ]
 
