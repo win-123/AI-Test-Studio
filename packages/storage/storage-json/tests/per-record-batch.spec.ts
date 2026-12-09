@@ -157,7 +157,7 @@ it('resumes a partially completed legacy bootstrap after restart and migrates th
   const firstUnit = await first.kv.open(descriptor)
   let failed = false
   gates.writeOverride = async (path, data) => {
-    if (!failed && path.endsWith('/t/b.json')) {
+    if (!failed && path.endsWith(join('t', 'b.json'))) {
       failed = true
       throw new Error('simulated interruption during legacy bootstrap')
     }
