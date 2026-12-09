@@ -164,6 +164,7 @@ describe('Secret-reference mutation HTTP routes', () => {
       await mkdir(artifactDirectory, { recursive: true })
       const screenshotPath = join(artifactDirectory, 'step-1.png')
       const invalidScreenshotPath = join(artifactDirectory, 'invalid.png')
+      const oversizedScreenshotPath = join(artifactDirectory, 'oversized.png')
       const symlinkPath = join(artifactDirectory, 'outside.png')
       const outsideRoot = await mkdtemp(join(tmpdir(), 'ai-test-studio-outside-evidence-'))
       roots.push(outsideRoot)
@@ -171,6 +172,7 @@ describe('Secret-reference mutation HTTP routes', () => {
       const screenshotBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])
       await writeFile(screenshotPath, screenshotBytes)
       await writeFile(invalidScreenshotPath, 'not a PNG image')
+      await writeFile(oversizedScreenshotPath, Buffer.alloc(5 * 1024 * 1024 + 1, 0))
       await writeFile(outsidePath, screenshotBytes)
       await symlink(outsidePath, symlinkPath)
       return {
@@ -179,6 +181,7 @@ describe('Secret-reference mutation HTTP routes', () => {
         evidence: [
           { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/step-1.png`, createdAt: now },
           { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/invalid.png`, createdAt: now },
+          { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/oversized.png`, createdAt: now },
           { kind: 'screenshot', path: `.ai-test-studio/artifacts/ui/${runId}/outside.png`, createdAt: now },
         ],
         events: [{ type: 'step', message: `Filled ${resolved}`, data: { value: resolved } }],
@@ -255,6 +258,10 @@ describe('Secret-reference mutation HTTP routes', () => {
       const invalid = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(invalidPath)}`, undefined, 'GET')
       expect(invalid.status).toBe(415)
       expect(await invalid.text()).toContain('Evidence file content does not match its declared type.')
+
+      const oversizedPath = `.ai-test-studio/artifacts/ui/${runId}/oversized.png`
+      const oversized = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(oversizedPath)}`, undefined, 'GET')
+      expect(oversized.status).toBe(413)
     } finally {
       uiAutomationExecutionMock.mockReset()
       if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
