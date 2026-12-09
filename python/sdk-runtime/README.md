@@ -43,7 +43,7 @@ Both carriers execute the same `dsh` grammar and shipped profiles, including the
 ## Python module API
 
 - `bundled_package_dir() -> Path` returns the installed module-data root and verifies its release metadata.
-- `bundled_runtime_path() -> Path` returns the current platform executable and verifies required sidecars.
+- `bundled_runtime_path() -> Path` returns the current platform executable and verifies its required resource payload. `bundled_ripgrep_path() -> Path` resolves ripgrep from the automatically installed runtime-tools wheel.
 - `resolve_bundled_launch_args(mode=None) -> tuple[str, ...]` returns the executable argv by default. Explicit `mode="node"` or `DSH_RUNTIME_MODE=node` selects the repo-only Node carrier.
 - `download_office() -> Path` explicitly downloads or reuses the Office sidecar and its standalone Node.
 - `download_primary_runtime() -> Path` explicitly downloads or reuses the authoring environment.
