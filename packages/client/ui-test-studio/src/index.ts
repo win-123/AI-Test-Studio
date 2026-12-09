@@ -1075,17 +1075,19 @@ export async function apply(ctx: Context): Promise<void> {
         const info = await handle.stat()
         const maxBytes = evidence.kind === 'trace' ? 50 * 1024 * 1024 : 5 * 1024 * 1024
         if (!info.isFile() || info.size > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
-        // The file may grow after stat(). Read at most maxBytes + 1 so a concurrent
-        // writer cannot turn the size check into an unbounded allocation.
-        const bounded = Buffer.alloc(maxBytes + 1)
+        // Read in small chunks: the file may grow after stat(), but neither the
+        // allocation nor the total bytes read can exceed the configured limit.
+        const chunks: Buffer[] = []
         let bytesRead = 0
-        while (bytesRead < bounded.length) {
-          const result = await handle.read(bounded, bytesRead, bounded.length - bytesRead, bytesRead)
+        while (bytesRead <= maxBytes) {
+          const chunk = Buffer.alloc(Math.min(64 * 1024, maxBytes + 1 - bytesRead))
+          const result = await handle.read(chunk, 0, chunk.length, bytesRead)
           if (result.bytesRead === 0) break
+          chunks.push(chunk.subarray(0, result.bytesRead))
           bytesRead += result.bytesRead
         }
         if (bytesRead > maxBytes) return jsonError('Evidence is unavailable or exceeds its size limit.', 413)
-        bytes = bounded.subarray(0, bytesRead)
+        bytes = Buffer.concat(chunks, bytesRead)
       } finally {
         await handle.close()
       }
