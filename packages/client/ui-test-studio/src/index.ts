@@ -400,7 +400,7 @@ export async function apply(ctx: Context): Promise<void> {
       const safeRequirement = {
         key: redactText(requirement.key), title: redactText(requirement.title),
         description: redactText(requirement.description),
-        acceptanceCriteria: requirement.acceptanceCriteria.map(redactText),
+        acceptanceCriteria: requirement.acceptanceCriteria.map(value => redactText(value)),
       }
       const safeSourceText = [safeRequirement.key + ' — ' + safeRequirement.title, safeRequirement.description, ...safeRequirement.acceptanceCriteria].filter(Boolean).join('\n')
       const controller = new AbortController()
@@ -506,7 +506,7 @@ export async function apply(ctx: Context): Promise<void> {
       const currentSourceText = [
         redactText(requirement.key) + ' — ' + redactText(requirement.title),
         redactText(requirement.description),
-        ...requirement.acceptanceCriteria.map(redactText),
+        ...requirement.acceptanceCriteria.map(value => redactText(value)),
       ].filter(Boolean).join('\n')
       const currentInputHash = createHash('sha256').update(currentSourceText).digest('hex')
       if (latestAnalysis && latestAnalysis.inputHash !== currentInputHash) {
@@ -559,7 +559,7 @@ export async function apply(ctx: Context): Promise<void> {
               verificationMethod: redactText(point.verificationMethod),
               evidence: redactText(point.evidence),
             })),
-            preconditions: latestAnalysis.result.preconditions.map(redactText),
+            preconditions: latestAnalysis.result.preconditions.map(value => redactText(value)),
             acceptanceCriteria: latestAnalysis.result.acceptanceCriteria.map(item => ({
               criterion: redactText(item.criterion), certainty: item.certainty,
               ...(typeof item.evidence === 'string' ? { evidence: redactText(item.evidence) } : {}),
@@ -588,7 +588,7 @@ export async function apply(ctx: Context): Promise<void> {
         const latestSourceText = [
           redactText(latestRequirement.key) + ' — ' + redactText(latestRequirement.title),
           redactText(latestRequirement.description),
-          ...latestRequirement.acceptanceCriteria.map(redactText),
+          ...latestRequirement.acceptanceCriteria.map(value => redactText(value)),
         ].filter(Boolean).join('\n')
         const latestInputHash = createHash('sha256').update(latestSourceText).digest('hex')
         if (latestInputHash !== currentInputHash) {
