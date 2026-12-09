@@ -19,11 +19,12 @@
  *
  * Legacy bootstrap: when the new tree has no declared table directory or
  * global document, a whole-unit file `<root>/<name>.json` seeds
- * per-record documents, provided its stored unit version is in the accepted
- * set — a legacy file stamped with any other version is left alone and reads
- * as the empty unit. An existing declared table directory, even when empty,
- * or a declared global document suppresses the bootstrap for the whole unit.
- * The legacy file is never changed or deleted.
+ * per-record documents and the global slot, provided its stored unit version
+ * is in the accepted set. A durable in-progress marker lets a later open
+ * resume an interrupted copy; a complete marker prevents deleted records
+ * from being resurrected. An existing declared table directory, even when
+ * empty, or a declared global document suppresses a fresh bootstrap. The
+ * legacy file is never changed or deleted.
  * @module @deepseek-ai/dsh-storage-json/src/per-record-unit
  */
 
@@ -127,15 +128,12 @@ function acceptedStamps(descriptor: KvUnitDescriptor): readonly number[] {
 }
 
 /**
- * Bootstrap an unmaterialized per-record tree from a legacy whole-unit file
- * (`<root>/<name>.json`, the pre-per-record layout). Every declared-table
- * record is copied into a current-version document, while the legacy file is
- * retained unchanged. A missing, foreign (another unit's name), malformed,
- * or non-unit legacy file is left alone, and so is one whose stored unit
- * version is outside the accepted set — migrating records the owner never
- * vouched for would stamp them with the current version and turn a
- * discardable stale cache into schema failures at the domain layer. Other
- * read failures propagate.
+ * Bootstrap or resume a per-record tree from a legacy whole-unit file
+ * (`<root>/<name>.json`, the pre-per-record layout). Records and the optional
+ * global singleton are copied into current-version documents; the source is
+ * retained unchanged. A fresh bootstrap ignores missing, foreign, malformed,
+ * or unaccepted legacy files. Once marked in progress, a missing or invalid
+ * source fails loud rather than exposing a partial migration as complete.
  * @param descriptor - Static identity and shape of the unit.
  * @param dir - The per-record unit directory (`<root>/<name>`).
  * @param state - The empty tree state; bootstrapped records are added.
