@@ -243,24 +243,29 @@ def verify_wheel(
             f"Runtime wheel size breakdown: {wheel_size} bytes "
             f"(limit: 100000000; over by {wheel_size - 100_000_000} bytes)"
         )
-        with zipfile.ZipFile(wheel) as archive:
-            members = sorted(
-                archive.infolist(),
-                key=lambda member: (member.compress_size, member.file_size, member.filename),
-                reverse=True,
-            )
-            print("Largest wheel members by compressed size:")
-            for member in members[:30]:
-                ratio = (
-                    member.compress_size / member.file_size
-                    if member.file_size
-                    else 0.0
+        try:
+            with zipfile.ZipFile(wheel) as archive:
+                members = sorted(
+                    archive.infolist(),
+                    key=lambda member: (member.compress_size, member.file_size, member.filename),
+                    reverse=True,
                 )
-                print(
-                    f"  {member.compress_size:>12} compressed / "
-                    f"{member.file_size:>12} uncompressed / "
-                    f"{ratio:>6.1%} / {member.filename}"
-                )
+                print("Largest wheel members by compressed size:")
+                for member in members[:30]:
+                    ratio = (
+                        member.compress_size / member.file_size
+                        if member.file_size
+                        else 0.0
+                    )
+                    print(
+                        f"  {member.compress_size:>12} compressed / "
+                        f"{member.file_size:>12} uncompressed / "
+                        f"{ratio:>6.1%} / {member.filename}"
+                    )
+        except zipfile.BadZipFile:
+            # Unit tests and interrupted builds may leave a size-only sentinel;
+            # preserve the size-limit failure instead of masking it as ZIP damage.
+            print("Wheel member breakdown unavailable: artifact is not a valid ZIP archive")
         raise RuntimeError(
             f"{wheel} is {wheel_size} bytes and exceeds the PyPI "
             "single-file limit of 100000000 bytes"
