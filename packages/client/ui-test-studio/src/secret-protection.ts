@@ -14,6 +14,18 @@ export function createAsyncMutationLock() {
   }
 }
 
+/** Detect unresolved $secret references anywhere in a JSON-shaped value. */
+export function hasUnavailableSecretReference(
+  value: unknown,
+  secrets: { get(id: string): unknown },
+): boolean {
+  if (Array.isArray(value)) return value.some(item => hasUnavailableSecretReference(item, secrets))
+  if (!value || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  if (typeof record.$secret === 'string' && !secrets.get(record.$secret)) return true
+  return Object.values(record).some(item => hasUnavailableSecretReference(item, secrets))
+}
+
 /** Replace exact credential values before execution output is persisted or returned. */
 export function redactKnownSecretValues(value: string, secrets: Iterable<string>): string {
   const candidates = [...new Set(secrets)].filter(secret => secret.length > 0).sort((a, b) => b.length - a.length)
