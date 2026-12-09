@@ -51,8 +51,9 @@ describe('AI Test Studio durable records', () => {
   it('opens v1-v5 workspaces while adding project-linked API execution history', () => {
     expect(apiTestStudioDomain.version).toBe(6)
     expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5])
-    expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
-    expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_assets')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_runs')
+    expect(Object.keys(apiTestStudioDomain.tables).every(name => /^[a-z][a-z0-9_]*$/.test(name))).toBe(true)
   })
 
   it('accepts optional project and scenario links on API execution records while keeping legacy records valid', () => {
