@@ -431,16 +431,23 @@ class SingleExeBuild {
       throw new Error(`build-exe-for-python-sdk: product ${product} is missing after the pkg run; inspect ${this.outDir}.`)
     }
     // Linux runtime wheels must stay below PyPI's 100 MB single-file limit.
-    // Remove only ELF debug sections: keep dynamic symbols, relocations, and
-    // every executable/runtime section intact for Node and native addon loading.
+    // First remove DWARF/debug sections, then discard non-required static symbols.
+    // GNU strip preserves the dynamic symbol table used by Node's native addons.
     if (!this.cli.dryRun && target.platform === 'linux') {
       const before = statSync(product).size
       await this.run('strip non-runtime debug sections', 'strip', ['--strip-debug', product])
-      const after = statSync(product).size
-      if (after > before) {
-        throw new Error(`build-exe-for-python-sdk: stripping debug sections unexpectedly grew the Linux executable (${before} -> ${after} bytes).`)
+      const afterDebug = statSync(product).size
+      if (afterDebug > before) {
+        throw new Error(`build-exe-for-python-sdk: stripping debug sections unexpectedly grew the Linux executable (${before} -> ${afterDebug} bytes).`)
       }
-      console.log(`build-exe-for-python-sdk: stripped Linux debug sections (${before} -> ${after} bytes; saved ${before - after}).`)
+      console.log(`build-exe-for-python-sdk: stripped Linux debug sections (${before} -> ${afterDebug} bytes; saved ${before - afterDebug}).`)
+      const beforeSymbols = afterDebug
+      await this.run('strip non-required static symbols', 'strip', ['--strip-unneeded', product])
+      const afterSymbols = statSync(product).size
+      if (afterSymbols > beforeSymbols) {
+        throw new Error(`build-exe-for-python-sdk: stripping non-required symbols unexpectedly grew the Linux executable (${beforeSymbols} -> ${afterSymbols} bytes).`)
+      }
+      console.log(`build-exe-for-python-sdk: stripped Linux non-required symbols (${beforeSymbols} -> ${afterSymbols} bytes; saved ${beforeSymbols - afterSymbols}).`)
     }
     const ripgrep = await this.copyRipgrepSidecar(target, product)
     // ripgrep is shipped as a separate Linux ELF sidecar, so stripping only the
