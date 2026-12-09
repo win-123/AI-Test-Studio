@@ -430,6 +430,18 @@ class SingleExeBuild {
     if (!this.cli.dryRun && !existsSync(product)) {
       throw new Error(`build-exe-for-python-sdk: product ${product} is missing after the pkg run; inspect ${this.outDir}.`)
     }
+    // Linux runtime wheels must stay below PyPI's 100 MB single-file limit.
+    // Remove only ELF debug sections: keep dynamic symbols, relocations, and
+    // every executable/runtime section intact for Node and native addon loading.
+    if (!this.cli.dryRun && target.platform === 'linux') {
+      const before = statSync(product).size
+      await this.run('strip non-runtime debug sections', 'strip', ['--strip-debug', product])
+      const after = statSync(product).size
+      if (after > before) {
+        throw new Error(`build-exe-for-python-sdk: stripping debug sections unexpectedly grew the Linux executable (${before} -> ${after} bytes).`)
+      }
+      console.log(`build-exe-for-python-sdk: stripped Linux debug sections (${before} -> ${after} bytes; saved ${before - after}).`)
+    }
     const ripgrep = await this.copyRipgrepSidecar(target, product)
     const resources = join(this.outDir, `${target.platform}-${target.arch}`)
     if (this.cli.dryRun) {
