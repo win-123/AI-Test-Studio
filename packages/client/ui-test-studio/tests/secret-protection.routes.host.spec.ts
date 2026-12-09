@@ -1,3 +1,4 @@
+import { constants as fsConstants } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -244,9 +245,14 @@ describe('Secret-reference mutation HTTP routes', () => {
 
       const evidencePath = `.ai-test-studio/artifacts/ui/${runId}/step-1.png`
       const evidence = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(evidencePath)}`, undefined, 'GET')
-      expect(evidence.status).toBe(200)
-      expect(evidence.headers.get('content-type')).toBe('image/png')
-      expect([...new Uint8Array(await evidence.arrayBuffer())]).toEqual([137, 80, 78, 71, 13, 10, 26, 10, 0])
+      if (fsConstants.O_NOFOLLOW === undefined) {
+        expect(evidence.status).toBe(501)
+        expect(await evidence.text()).toContain('cannot safely open files without following symlinks')
+      } else {
+        expect(evidence.status).toBe(200)
+        expect(evidence.headers.get('content-type')).toBe('image/png')
+        expect([...new Uint8Array(await evidence.arrayBuffer())]).toEqual([137, 80, 78, 71, 13, 10, 26, 10, 0])
+      }
 
       const unregistered = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent('.ai-test-studio/artifacts/ui/' + runId + '/not-registered.png')}`, undefined, 'GET')
       expect(unregistered.status).toBe(404)
@@ -256,12 +262,17 @@ describe('Secret-reference mutation HTTP routes', () => {
 
       const invalidPath = `.ai-test-studio/artifacts/ui/${runId}/invalid.png`
       const invalid = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(invalidPath)}`, undefined, 'GET')
-      expect(invalid.status).toBe(415)
-      expect(await invalid.text()).toContain('Evidence file content does not match its declared type.')
+      if (fsConstants.O_NOFOLLOW === undefined) {
+        expect(invalid.status).toBe(501)
+        expect(await invalid.text()).toContain('cannot safely open files without following symlinks')
+      } else {
+        expect(invalid.status).toBe(415)
+        expect(await invalid.text()).toContain('Evidence file content does not match its declared type.')
+      }
 
       const oversizedPath = `.ai-test-studio/artifacts/ui/${runId}/oversized.png`
       const oversized = await call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(oversizedPath)}`, undefined, 'GET')
-      expect(oversized.status).toBe(413)
+      expect(oversized.status).toBe(fsConstants.O_NOFOLLOW === undefined ? 501 : 413)
     } finally {
       uiAutomationExecutionMock.mockReset()
       if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
