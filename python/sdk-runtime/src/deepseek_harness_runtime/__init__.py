@@ -60,8 +60,8 @@ def bundled_runtime_path() -> Path:
     """Absolute path of the bundled single-file runtime executable for the current platform.
 
     Raises FileNotFoundError when the platform is unsupported, the executable
-    has not been placed into this package, the ripgrep sidecar or download
-    manifest is missing, or the required macOS spawn helper is missing.
+    has not been placed into this package, the download manifest is missing,
+    or the required macOS spawn helper is missing.
     Invalid download metadata raises ValueError. Missing executable messages name
     the acquisition routes (acquisition strategy is deliberately separate from
     this lookup interface, so an on-demand download can replace it without
@@ -73,16 +73,6 @@ def bundled_runtime_path() -> Path:
     if not path.is_file():
         raise FileNotFoundError(
             f"deepseek-harness-runtime-bin is missing the runtime executable at {path}. "
-            + _EXE_ACQUISITION_HINT
-        )
-    ripgrep = (
-        path.with_name(f"{path.stem}-rg.exe")
-        if tag.startswith("win-")
-        else Path(f"{path}-rg")
-    )
-    if not ripgrep.is_file():
-        raise FileNotFoundError(
-            f"deepseek-harness-runtime-bin is missing the ripgrep sidecar at {ripgrep}. "
             + _EXE_ACQUISITION_HINT
         )
     if tag.startswith("macos-"):
@@ -97,17 +87,15 @@ def bundled_runtime_path() -> Path:
 
 
 def bundled_ripgrep_path() -> Path:
-    """Resolve the platform ripgrep executable bundled for the current runtime."""
-    tag = _current_platform_tag()
-    executable = bundled_runtime_path()
-    path = (
-        executable.with_name(f"{executable.stem}-rg.exe")
-        if tag.startswith("win-")
-        else Path(f"{executable}-rg")
-    )
-    if not path.is_file():
-        raise FileNotFoundError(f"the bundled ripgrep executable is missing: {path}")
-    return path
+    """Resolve ripgrep from the matching platform runtime-tools wheel."""
+    try:
+        from deepseek_harness_runtime_tools import bundled_ripgrep_path as resolve_tools_ripgrep
+    except ImportError as error:
+        raise FileNotFoundError(
+            "deepseek-harness-runtime-tools is not installed; reinstall the matching "
+            "deepseek-harness-runtime-bin wheel so pip can resolve its platform dependency"
+        ) from error
+    return resolve_tools_ripgrep()
 
 
 def configure_runtime_environment(env: dict[str, str]) -> dict[str, str]:
