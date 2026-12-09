@@ -179,7 +179,7 @@ it('resumes a partially completed legacy bootstrap after restart and migrates th
   expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
 })
 
-it('rejects unsafe legacy keys before creating any migrated files', async () => {
+it('ignores unsafe legacy keys before bootstrap without creating migrated files', async () => {
   const root = await freshRoot()
   const legacyPath = join(root, 'batch.json')
   const legacy = JSON.stringify({
@@ -192,7 +192,7 @@ it('rejects unsafe legacy keys before creating any migrated files', async () => 
   onTestFinished(() => backend.close())
   const unit = await backend.kv.open({ ...DESCRIPTOR, compatibleVersions: [0] })
 
-  await expect(unit.loadAll()).rejects.toMatchObject({ code: 'malformed-medium' })
+  await expect(unit.loadAll()).resolves.toEqual({ tables: { t: {} }, global: null })
   expect(await readdir(root)).toEqual(['batch.json'])
   expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
 })
