@@ -23,11 +23,21 @@ const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
 const MAX_XML_NODES = 500_000;
 const MAX_XML_DEPTH = 128;
 
+function isValidXmlCharacter(codePoint: number): boolean {
+  return codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
+    || (codePoint >= 0x20 && codePoint <= 0xd7ff)
+    || (codePoint >= 0xe000 && codePoint <= 0xfffd)
+    || (codePoint >= 0x10000 && codePoint <= 0x10ffff);
+}
+
 function decodeXml(value: string): string {
-  if (/&(?!(?:#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);)/.test(value)) {
+  if (value.includes('<') || [...value].some((character) => !isValidXmlCharacter(character.codePointAt(0)!))) {
+    throw new Error('Invalid character in XML attribute value');
+  }
+  if (/&(?!(?:#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);)/.test(value)) {
     throw new Error('Unknown or malformed XML entity reference');
   }
-  const decoded = value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/g, (_entity, token: string) => {
+  const decoded = value.replace(/&(#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);/g, (_entity, token: string) => {
     if (token === 'amp') return '&';
     if (token === 'lt') return '<';
     if (token === 'gt') return '>';
@@ -36,18 +46,13 @@ function decodeXml(value: string): string {
     const codePoint = token.startsWith('#x')
       ? Number.parseInt(token.slice(2), 16)
       : Number.parseInt(token.slice(1), 10);
-    const validXmlCharacter = codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
-      || (codePoint >= 0x20 && codePoint <= 0xd7ff)
-      || (codePoint >= 0xe000 && codePoint <= 0xfffd)
-      || (codePoint >= 0x10000 && codePoint <= 0x10ffff);
-    if (!Number.isInteger(codePoint) || !validXmlCharacter) {
+    if (!Number.isInteger(codePoint) || !isValidXmlCharacter(codePoint)) {
       throw new Error(`Invalid XML character reference: &${token};`);
     }
     return String.fromCodePoint(codePoint);
   });
   return decoded;
 }
-
 function parseAttributes(source: string): Record<string, string> {
   const attributes: Record<string, string> = {};
   const pattern = /([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
