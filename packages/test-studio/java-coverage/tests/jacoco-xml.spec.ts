@@ -112,7 +112,7 @@ describe('importJaCoCoXml', () => {
 
   it('rejects raw less-than signs and forbidden XML control characters in attributes', () => {
     expect(() => importJaCoCoXml('<report name="a<b"/>')).toThrow(/Invalid character/);
-    expect(() => importJaCoCoXml('<report name="bad\\u0001value"/>')).toThrow(/Invalid character/);
+    expect(() => importJaCoCoXml('<report name="bad\u0001value"/>')).toThrow(/Invalid character/);
   });
 
 });
