@@ -49,7 +49,7 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens v1-v5 workspaces while adding project-linked API execution history', () => {
+  it('opens v1-v6 workspaces while adding Java evidence snapshots', () => {
     expect(apiTestStudioDomain.version).toBe(7)
     expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6])
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
