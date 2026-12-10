@@ -71,7 +71,7 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 
 原始源码、class 字节和归档内容仍只在页面会话内解析；可将有界的覆盖率与关联摘要保存到项目，并在统一报告中心查看。WAR/JAR 仅做有界 ZIP 清单检查，不会自动解压或执行归档内容。详见 [Phase 23 设计与边界](../../../docs/ai-test-studio/phase23-java-whitebox-workbench.md) 和 [Phase 24 持久化设计](../../../docs/ai-test-studio/phase24-java-whitebox-evidence-persistence.md)。
 
-## 进一步探索
+## JaCoCo 快照对比（Phase 26）\n\n在 Java 白盒工作台中，可选择当前项目下两份已保存快照，对比行、分支、方法等 JaCoCo 计数器的覆盖项变化、总项变化和覆盖率百分点变化。缺失计数器或空覆盖率保持不可比较；未覆盖方法数量仅展示摘要差异，不推断被截断的完整方法集合。报告之间的差异不构成某次 API 执行导致覆盖率变化的因果证明。详见 [Phase 26 设计与边界](../../../docs/ai-test-studio/phase26-java-coverage-delta.md)。\n\n## 进一步探索
 
 - [API Import](../../test-studio/api-import/README.zh.md) — 将 HAR 和 OpenAPI 3 JSON 文档转换为请求资产。
 - [API Replay](../../test-studio/api-replay/README.md) — 在 Host 管理的网络策略下执行顺序 API 工作流。
