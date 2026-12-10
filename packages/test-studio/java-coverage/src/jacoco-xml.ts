@@ -84,13 +84,29 @@ function parseXml(xml: string): XmlNode {
     if (xml.slice(cursor, token.index).trim()) throw new Error('Unexpected text in JaCoCo XML');
     cursor = tokens.lastIndex;
     const raw = token[0];
-    if (raw.startsWith('<!--') || raw.startsWith('<?')) continue;
+    if (raw.startsWith('<!--')) {
+      const comment = raw.slice(4, -3);
+      if (comment.includes('--') || comment.endsWith('-')) {
+        throw new Error('Malformed XML comment');
+      }
+      continue;
+    }
+    if (raw.startsWith('<?')) {
+      const isXmlDeclaration = /^<\?xml\s+version=(["'])1\.[01]\1(?:\s+encoding=(["'])[A-Za-z][A-Za-z0-9._-]*\2)?(?:\s+standalone=(["'])(?:yes|no)\3)?\s*\?>$/.test(raw);
+      if (!isXmlDeclaration || token.index !== 0 || root.children.length > 0 || stack.length !== 1) {
+        throw new Error('Unsupported or misplaced XML processing instruction');
+      }
+      continue;
+    }
     if (raw.startsWith('<![CDATA[')) {
+      if (stack.length === 1) throw new Error('CDATA is not allowed outside the JaCoCo report root');
       if (raw.slice(9, -3).trim()) throw new Error('Unexpected CDATA content in JaCoCo XML');
       continue;
     }
     if (raw.startsWith('</')) {
-      const closing = raw.slice(2, -1).trim();
+      const closingMatch = /^<\/([^\s/>]+)\s*>$/.exec(raw);
+      if (!closingMatch) throw new Error('Malformed XML closing tag');
+      const closing = closingMatch[1]!;
       const current = stack.pop();
       if (!current || current === root || current.name !== closing) {
         throw new Error(`Mismatched XML closing tag: ${closing}`);
