@@ -35,6 +35,8 @@ function createUtf8OffsetMap(source: string): Int32Array {
   const byteLength = new TextEncoder().encode(source).byteLength;
   const offsets = new Int32Array(byteLength + 1);
   offsets.fill(-1);
+  // Empty source still has a valid byte boundary at offset zero.
+  offsets[0] = 0;
   let byteOffset = 0;
   let utf16Offset = 0;
   for (const character of source) {
