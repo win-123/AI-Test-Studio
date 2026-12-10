@@ -131,7 +131,7 @@ export const javaCoverageSnapshotSchema = z.object({
     className: z.string().min(1).max(512),
     methodName: z.string().min(1).max(256),
     descriptor: z.string().max(2048),
-  }).strict()).max(1000),
+  }).strict()).max(200),
   sourceFileCount: z.number().int().nonnegative().max(500),
   classFileCount: z.number().int().nonnegative().max(500),
   archiveEntryCount: z.number().int().nonnegative().max(10000),
