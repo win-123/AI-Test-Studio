@@ -1,4 +1,4 @@
-import { validateImportedJaCoCoReport } from '../src/client/java-coverage-validation.js'
+import { validateImportedJaCoCoReport } from '@ai-test-studio/java-coverage'
 import { validateScenario } from '@ai-test-studio/domain'
 import type { TestScenario } from '@ai-test-studio/domain'
 import { describe, expect, it } from 'vitest'
