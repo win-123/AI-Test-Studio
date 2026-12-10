@@ -141,7 +141,10 @@ function definitelyIncompatibleArgument(actualValue: string, expectedValue: stri
 }
 
 function hasCompleteArgumentTypeEvidence(call: JavaCallSite): boolean {
-  return call.argumentTypes !== undefined && call.argumentTypes.every(type => type !== null);
+  return call.argumentCount !== null
+    && call.argumentTypes !== undefined
+    && call.argumentTypes.length === call.argumentCount
+    && call.argumentTypes.every(type => type !== null);
 }
 
 function argumentTypesAreCompatible(call: JavaCallSite, signature: string | null): boolean {
