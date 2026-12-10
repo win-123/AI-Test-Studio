@@ -27,7 +27,7 @@ function parser(rootNode: TreeSitterJavaNode): TreeSitterJavaParser {
 
 describe('Tree-sitter Java backend mapping', () => {
   it('maps package, imports, declarations and call sites', () => {
-    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { void run() { svc.charge(id); new Request(id); } }';
+    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { void run() { svc.charge(/* note */ id); new Request(id); } }';
     const at = (fragment: string, from = 0): number => {
       const value = sourceText.indexOf(fragment, from);
       if (value < 0) throw new Error(`Fixture text not found: ${fragment}`);
@@ -50,9 +50,12 @@ describe('Tree-sitter Java backend mapping', () => {
     const receiver = node('identifier', 'svc', callStart, callStart + 3);
     const callName = node('identifier', 'charge', callStart + 4, callStart + 10);
     const argsStart = callStart + 'svc.charge'.length;
-    const args = node('argument_list', '(/* note */ id)', argsStart, argsStart + 14, [
-      node('block_comment', '/* note */', argsStart + 1, argsStart + 11),
-      node('identifier', 'id', argsStart + 12, argsStart + 14),
+    const commentStart = at('/* note */', argsStart);
+    const argumentStart = at('id', commentStart);
+    const argsEnd = argumentStart + 2;
+    const args = node('argument_list', sourceText.slice(argsStart, argsEnd + 1), argsStart, argsEnd + 1, [
+      node('block_comment', '/* note */', commentStart, commentStart + '/* note */'.length),
+      node('identifier', 'id', argumentStart, argsEnd),
     ]);
     const call = node('method_invocation', 'svc.charge(id)', callStart, callStart + 'svc.charge(id)'.length,
       [receiver, callName, args], { object: receiver, name: callName, arguments: args });
