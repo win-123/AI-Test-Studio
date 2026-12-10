@@ -213,6 +213,39 @@ function parseClass(node: XmlNode): JavaCoverageClass {
   };
 }
 
+function assertCountersMatchChildren(
+  parent: XmlNode,
+  childNodes: XmlNode[],
+  scope: string,
+  excludedTypes: ReadonlySet<JaCoCoCounterType> = new Set(),
+): void {
+  const expected = new Map<JaCoCoCounterType, { missed: number; covered: number }>();
+  for (const child of childNodes) {
+    for (const counter of counters(child)) {
+      if (excludedTypes.has(counter.type)) continue;
+      const current = expected.get(counter.type) ?? { missed: 0, covered: 0 };
+      current.missed += counter.missed;
+      current.covered += counter.covered;
+      if (!Number.isSafeInteger(current.missed) || !Number.isSafeInteger(current.covered)) {
+        throw new Error(`JaCoCo ${scope} child aggregate exceeds the safe integer range`);
+      }
+      expected.set(counter.type, current);
+    }
+  }
+
+  const actual = new Map(counters(parent)
+    .filter((counter) => !excludedTypes.has(counter.type))
+    .map((counter) => [counter.type, { missed: counter.missed, covered: counter.covered }]));
+  const types = new Set([...actual.keys(), ...expected.keys()]);
+  for (const type of types) {
+    const parentValue = actual.get(type) ?? { missed: 0, covered: 0 };
+    const childValue = expected.get(type) ?? { missed: 0, covered: 0 };
+    if (parentValue.missed !== childValue.missed || parentValue.covered !== childValue.covered) {
+      throw new Error(`JaCoCo ${scope} ${type} counter does not match its direct children`);
+    }
+  }
+}
+
 function sumCounters(packages: JavaCoveragePackage[]): CoverageCounter[] {
   const totals = new Map<JaCoCoCounterType, { missed: number; covered: number }>();
   for (const pkg of packages) {
@@ -239,17 +272,25 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('maxBytes must be a positive safe integer');
   if (new TextEncoder().encode(xml).byteLength > maxBytes) throw new Error('JaCoCo XML exceeds the configured size limit');
   const report = parseXml(xml);
-  const packages: JavaCoveragePackage[] = children(report, 'package').map((pkg) => {
-    const classes = children(pkg, 'class').map(parseClass);
+  const packageNodes = children(report, 'package');
+  const packages: JavaCoveragePackage[] = packageNodes.map((pkg) => {
+    const classNodes = children(pkg, 'class');
+    const classes = classNodes.map(parseClass);
     const sourceFiles: JavaCoverageSourceFile[] = children(pkg, 'sourcefile').map((source) => ({
       name: source.attributes.name ?? '',
       lines: parseLines([source]),
       counters: counters(source),
     }));
+    // JaCoCo package LINE counters are based on source files, not the sum of
+    // class LINE counters: multiple classes can map to the same source line.
+    assertCountersMatchChildren(pkg, classNodes, 'package', new Set(['LINE']));
     return { name: pkg.attributes.name ?? '', classes, sourceFiles, counters: counters(pkg) };
   });
 
   const reportCounters = counters(report);
+  if (packageNodes.length > 0 && children(report, 'group').length === 0) {
+    assertCountersMatchChildren(report, packageNodes, 'report');
+  }
   const aggregate = reportCounters.length ? reportCounters : sumCounters(packages);
   const totals = {
     classes: counterFor(aggregate, 'CLASS'),
