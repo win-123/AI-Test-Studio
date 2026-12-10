@@ -60,7 +60,7 @@ function signatureArity(signature: string | null): number | null {
 
 function resolveReceiverType(source: JavaParsedSource, receiver: string, sources: readonly JavaParsedSource[]): { type: JavaDeclaration | null; ambiguous: boolean } {
   const normalized = receiver.trim();
-  if (!/^[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*$/.test(normalized)) return { type: null, ambiguous: false };
+  if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(normalized)) return { type: null, ambiguous: false };
   const simpleName = normalized.split('.').at(-1) ?? normalized;
   const explicitImports = source.imports.filter(item => !item.isStatic && !item.isWildcard && item.name.endsWith('.' + simpleName));
   const wildcardImports = source.imports.filter(item => !item.isStatic && item.isWildcard);
