@@ -1127,6 +1127,11 @@ export async function apply(ctx: Context): Promise<void> {
       if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
       const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
+      if (value.coverageSnapshotId !== undefined && (typeof value.coverageSnapshotId !== 'string' || !/^java-[a-z0-9-]{1,80}$/.test(value.coverageSnapshotId))) return jsonError('Selected Java coverage snapshot reference is invalid.')
+      const requestedCoverageSnapshotId = typeof value.coverageSnapshotId === 'string' ? value.coverageSnapshotId : undefined
+      const linkedCoverageSnapshot = requestedCoverageSnapshotId ? javaCoverageSnapshots.get(requestedCoverageSnapshotId) : undefined
+      if (requestedCoverageSnapshotId && !linkedCoverageSnapshot) return jsonError('Selected Java coverage snapshot was not found.', 404)
+      if (linkedCoverageSnapshot && (!linkedProjectId || linkedCoverageSnapshot.projectId !== linkedProjectId)) return jsonError('Java coverage snapshot must belong to the selected project.', 409)
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
       const suppliedVariables = isRecord(value.variables) ? value.variables : {}
@@ -1172,6 +1177,7 @@ export async function apply(ctx: Context): Promise<void> {
       const run: StoredRun = {
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
+        ...(linkedCoverageSnapshot ? { coverageSnapshotId: linkedCoverageSnapshot.id } : {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,

@@ -101,6 +101,7 @@ export const executionRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioVersion: z.number().int().positive().optional(),
+  coverageSnapshotId: z.string().regex(/^java-[a-z0-9-]{1,80}$/).optional(),
   id: z.string().min(1).max(128),
   status: z.string().min(1).max(32),
   startedAt: z.string(),
@@ -145,7 +146,7 @@ export const javaCoverageSnapshotSchema = z.object({
 export type StoredJavaCoverageSnapshot = z.infer<typeof javaCoverageSnapshotSchema>
 
 /**
- * Version 7 adds durable, bounded Java white-box evidence summaries.
+ * Version 7 adds durable Java white-box summaries; version 8 links API executions to same-project snapshots.
  * Raw source, class bytes, archives, API URLs and credentials are never persisted here.
  */
 
@@ -153,8 +154,8 @@ export type StoredJavaCoverageSnapshot = z.infer<typeof javaCoverageSnapshotSche
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 7,
-  compatibleVersions: [1, 2, 3, 4, 5, 6],
+  version: 8,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7],
   layout: 'per-record',
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),

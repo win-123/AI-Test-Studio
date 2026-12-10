@@ -49,9 +49,9 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens v1-v6 workspaces while adding Java evidence snapshots', () => {
-    expect(apiTestStudioDomain.version).toBe(7)
-    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6])
+  it('opens v1-v7 workspaces while adding Java evidence snapshots and execution links', () => {
+    expect(apiTestStudioDomain.version).toBe(8)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6, 7])
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('javaCoverageSnapshots')
@@ -75,6 +75,8 @@ describe('AI Test Studio durable records', () => {
     const base = { id: 'api-run-1', status: 'passed', startedAt: new Date(0).toISOString(), finishedAt: new Date(1).toISOString(), durationMs: 1, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [] }
     expect(executionRecordSchema.safeParse(base).success).toBe(true)
     expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', scenarioId: 'case-1', scenarioVersion: 2 }).success).toBe(true)
+    expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', coverageSnapshotId: 'java-snapshot-1' }).success).toBe(true)
+    expect(executionRecordSchema.safeParse({ ...base, coverageSnapshotId: '../outside' }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, projectId: '../outside' }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, scenarioVersion: 0 }).success).toBe(false)
   })
