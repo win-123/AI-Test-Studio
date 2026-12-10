@@ -115,4 +115,16 @@ describe('importJaCoCoXml', () => {
     expect(() => importJaCoCoXml('<report name="bad\u0001value"/>')).toThrow(/Invalid character/);
   });
 
+  it('rejects malformed comments and processing instructions outside the XML declaration', () => {
+    expect(() => importJaCoCoXml('<report/><!-- invalid -- comment -->')).toThrow(/Malformed XML comment/);
+    expect(() => importJaCoCoXml('<?target data?><report/>')).toThrow(/processing instruction/);
+    expect(() => importJaCoCoXml('<report/><?target data?>')).toThrow(/processing instruction/);
+    expect(() => importJaCoCoXml(' <?xml version="1.0"?><report/>')).toThrow(/processing instruction/);
+  });
+
+  it('rejects malformed closing-tag syntax and CDATA outside the report root', () => {
+    expect(() => importJaCoCoXml('<report></ report>')).toThrow(/Malformed XML closing tag/);
+    expect(() => importJaCoCoXml('<![CDATA[]]><report/>')).toThrow(/outside the JaCoCo report root/);
+  });
+
 });
