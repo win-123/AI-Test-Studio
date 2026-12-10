@@ -1,3 +1,4 @@
+import { validateImportedJaCoCoReport } from '../src/client/java-coverage-validation.js'
 import { validateScenario } from '@ai-test-studio/domain'
 import type { TestScenario } from '@ai-test-studio/domain'
 import { describe, expect, it } from 'vitest'
@@ -102,5 +103,33 @@ describe('AI Test Studio durable records', () => {
     const base = { id: 'run-1', status: 'passed', startedAt: new Date(0).toISOString(), finishedAt: new Date(1).toISOString(), durationMs: 1, total: 1, passed: 1, failed: 0, message: '1/1 passed' }
     expect(executionRecordSchema.safeParse({ ...base, events: [{ type: 'finished' }] }).success).toBe(true)
     expect(executionRecordSchema.safeParse({ ...base, events: Array.from({ length: 151 }, () => ({ type: 'log' })) }).success).toBe(false)
+  })
+})
+
+describe('normalized JaCoCo report validation', () => {
+  const validReport = {
+    counters: [
+      { type: 'LINE', missed: 2, covered: 8, total: 10, percentage: 80 },
+      { type: 'BRANCH', missed: 0, covered: 0, total: 0, percentage: null },
+    ],
+  }
+
+  it('accepts consistent counters and unavailable zero-total percentages', () => {
+    expect(validateImportedJaCoCoReport(validReport)).toEqual([])
+  })
+
+  it('rejects duplicate counter types and inconsistent totals', () => {
+    expect(validateImportedJaCoCoReport({ counters: [validReport.counters[0], validReport.counters[0]] })[0]).toContain('duplicate')
+    expect(validateImportedJaCoCoReport({ counters: [{ ...validReport.counters[0], total: 9 }] })[0]).toContain('covered plus missed')
+  })
+
+  it('rejects out-of-range and mathematically inconsistent percentages', () => {
+    expect(validateImportedJaCoCoReport({ counters: [{ ...validReport.counters[0], percentage: 120 }] })[0]).toContain('0–100')
+    expect(validateImportedJaCoCoReport({ counters: [{ ...validReport.counters[0], percentage: 70 }] })[0]).toContain('does not match')
+  })
+
+  it('rejects unsafe integer values and oversized counter collections', () => {
+    expect(validateImportedJaCoCoReport({ counters: [{ ...validReport.counters[0], covered: Number.MAX_SAFE_INTEGER + 1 }] })[0]).toContain('covered')
+    expect(validateImportedJaCoCoReport({ counters: Array.from({ length: 7 }, () => validReport.counters[0]) })[0]).toContain('six')
   })
 })
