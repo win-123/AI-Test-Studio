@@ -24,6 +24,15 @@ type SavedSnapshot = {
   counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }>
   uncoveredMethodCount: number
 }
+type SavedComparison = {
+  id: string
+  beforeReportName: string
+  afterReportName: string
+  createdAt: string
+  beforeUncoveredMethodCount: number
+  afterUncoveredMethodCount: number
+  counters: Array<{ type: string; percentagePointDelta: number | null }>
+}
 
 function percent(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : value.toFixed(1) + '%'
@@ -44,6 +53,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   const [message, setMessage] = useState('请选择项目并导入 JaCoCo XML、Java 源码或 class 文件。')
   const [busy, setBusy] = useState(false)
   const [savedSnapshots, setSavedSnapshots] = useState<SavedSnapshot[]>([])
+  const [savedComparisons, setSavedComparisons] = useState<SavedComparison[]>([])
   const [beforeSnapshotId, setBeforeSnapshotId] = useState('')
   const [afterSnapshotId, setAfterSnapshotId] = useState('')
 
@@ -58,7 +68,9 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   }, [])
 
   useEffect(() => {
-    if (!projectId) { setSavedSnapshots([]); return }
+    setBeforeSnapshotId('')
+    setAfterSnapshotId('')
+    if (!projectId) { setSavedSnapshots([]); setSavedComparisons([]); return }
     let alive = true
     void fetch('/api/test-studio/java-coverage/snapshots?projectId=' + encodeURIComponent(projectId))
       .then(async response => {
@@ -67,6 +79,13 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       })
       .then(payload => { if (alive) setSavedSnapshots(payload.snapshots ?? []) })
       .catch(() => { if (alive) setSavedSnapshots([]) })
+    void fetch('/api/test-studio/java-coverage/comparisons?projectId=' + encodeURIComponent(projectId))
+      .then(async response => {
+        if (!response.ok) throw new Error('无法读取已保存的覆盖率对比报告')
+        return response.json() as Promise<{ comparisons?: SavedComparison[] }>
+      })
+      .then(payload => { if (alive) setSavedComparisons(payload.comparisons ?? []) })
+      .catch(() => { if (alive) setSavedComparisons([]) })
     return () => { alive = false }
   }, [projectId])
 
@@ -189,6 +208,24 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     } finally { setBusy(false) }
   }
 
+  const saveComparison = async () => {
+    if (!projectId || !beforeSnapshot || !afterSnapshot || beforeSnapshot.id === afterSnapshot.id) return
+    setBusy(true)
+    try {
+      const response = await fetch('/api/test-studio/java-coverage/comparisons', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, beforeSnapshotId: beforeSnapshot.id, afterSnapshotId: afterSnapshot.id }),
+      })
+      if (!response.ok) throw new Error('保存对比报告失败：' + response.status)
+      const payload = await response.json() as { comparison?: SavedComparison }
+      if (payload.comparison) setSavedComparisons(previous => [payload.comparison!, ...previous].slice(0, 50))
+      setMessage('JaCoCo 覆盖率对比报告已保存，并已纳入统一报告中心。')
+    } catch (error) {
+      setMessage('保存覆盖率对比报告失败：' + readError(error))
+    } finally { setBusy(false) }
+  }
+
   const clearEvidence = () => {
     setReport(null); setArchive(null); setBytecode([]); setSources([])
     setMessage('当前会话的白盒分析数据已清空。')
@@ -240,7 +277,15 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       {!beforeSnapshot || !afterSnapshot ? <p className={css.apiStatus}>请选择两份快照以计算覆盖率变化。</p> : beforeSnapshot.id === afterSnapshot.id ? <p className={css.apiStatus}>基线和对比结果不能是同一份快照。</p> : snapshotDelta.length === 0 ? <p className={css.apiStatus}>两份报告没有可比较的共同 JaCoCo 计数器。</p> : <>
         <div className={css.performanceHistoryList}>{snapshotDelta.map(delta => <article className={css.historyItem} key={delta.type}><span className={css.capabilityDot}/><span><strong>{delta.type}</strong><small>覆盖项变化：{delta.coveredDelta === null ? '不可比较' : (delta.coveredDelta > 0 ? '+' : '') + delta.coveredDelta} · 总项变化：{delta.totalDelta === null ? '不可比较' : (delta.totalDelta > 0 ? '+' : '') + delta.totalDelta}</small><small>覆盖率变化：{delta.percentagePointDelta === null ? '—（报告缺失或覆盖率为空）' : (delta.percentagePointDelta > 0 ? '+' : '') + delta.percentagePointDelta.toFixed(1) + ' 个百分点'}</small></span></article>)}</div>
         <p className={css.apiStatus}>未覆盖方法数量：{beforeSnapshot.uncoveredMethodCount} → {afterSnapshot.uncoveredMethodCount}（数量差 {(afterSnapshot.uncoveredMethodCount - beforeSnapshot.uncoveredMethodCount) > 0 ? '+' : ''}{afterSnapshot.uncoveredMethodCount - beforeSnapshot.uncoveredMethodCount}）。该数量来自报告摘要；由于快照只保留最多 200 个未覆盖方法标识，本阶段不推断完整方法级变化。</p>
+        <button type="button" className={css.secondaryButton} onClick={() => void saveComparison()} disabled={busy || !projectId || !beforeSnapshot || !afterSnapshot || beforeSnapshot.id === afterSnapshot.id}>保存对比报告</button>
       </>}
+      <div className={css.panelTitle}><h3>已保存的对比报告</h3><span>{savedComparisons.length} REPORTS</span></div>
+      {savedComparisons.length === 0 ? <p className={css.apiStatus}>当前项目还没有保存的覆盖率对比报告。</p> : <div className={css.performanceHistoryList}>{savedComparisons.map(comparison => {
+        const line = comparison.counters.find(counter => counter.type === 'LINE')
+        const branch = comparison.counters.find(counter => counter.type === 'BRANCH')
+        const method = comparison.counters.find(counter => counter.type === 'METHOD')
+        return <article className={css.historyItem} key={comparison.id}><span className={css.capabilityDot}/><span><strong>{comparison.beforeReportName} → {comparison.afterReportName}</strong><small>{new Date(comparison.createdAt).toLocaleString()}</small><small>行 {line?.percentagePointDelta == null ? '—' : (line.percentagePointDelta > 0 ? '+' : '') + line.percentagePointDelta.toFixed(1) + ' pp'} · 分支 {branch?.percentagePointDelta == null ? '—' : (branch.percentagePointDelta > 0 ? '+' : '') + branch.percentagePointDelta.toFixed(1) + ' pp'} · 方法 {method?.percentagePointDelta == null ? '—' : (method.percentagePointDelta > 0 ? '+' : '') + method.percentagePointDelta.toFixed(1) + ' pp'}</small></span></article>
+      })}</div>}
     </section>
 
     <section className={css.performanceMetricGrid}>

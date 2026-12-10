@@ -145,15 +145,41 @@ export const javaCoverageSnapshotSchema = z.object({
 }).strict()
 export type StoredJavaCoverageSnapshot = z.infer<typeof javaCoverageSnapshotSchema>
 
+export const javaCoverageComparisonSchema = z.object({
+  id: z.string().regex(/^java-delta-[a-z0-9-]{1,80}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  beforeSnapshotId: z.string().regex(/^java-[a-z0-9-]{1,80}$/),
+  afterSnapshotId: z.string().regex(/^java-[a-z0-9-]{1,80}$/),
+  beforeReportName: z.string().min(1).max(240),
+  afterReportName: z.string().min(1).max(240),
+  createdAt: z.string(),
+  beforeUncoveredMethodCount: z.number().int().nonnegative().max(1000000),
+  afterUncoveredMethodCount: z.number().int().nonnegative().max(1000000),
+  counters: z.array(z.object({
+    type: z.enum(['INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS']),
+    beforeCovered: z.number().int().nonnegative().nullable(),
+    afterCovered: z.number().int().nonnegative().nullable(),
+    coveredDelta: z.number().int().nullable(),
+    beforeTotal: z.number().int().nonnegative().nullable(),
+    afterTotal: z.number().int().nonnegative().nullable(),
+    totalDelta: z.number().int().nullable(),
+    beforePercentage: z.number().min(0).max(100).nullable(),
+    afterPercentage: z.number().min(0).max(100).nullable(),
+    percentagePointDelta: z.number().min(-100).max(100).nullable(),
+  }).strict()).max(6),
+}).strict()
+export type StoredJavaCoverageComparison = z.infer<typeof javaCoverageComparisonSchema>
+
+
 /**
- * Version 7 adds durable Java white-box summaries; version 8 links API executions to same-project snapshots.
+ * Version 7 adds Java white-box summaries; version 8 links API runs to snapshots; version 9 stores bounded snapshot comparisons.
  * Raw source, class bytes, archives, API URLs and credentials are never persisted here.
  * Older v1-v5 workspace records remain readable.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 8,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7],
+  version: 9,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8],
   layout: 'per-record',
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
@@ -166,5 +192,6 @@ export const apiTestStudioDomain = defineDomain({
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
     executions: domainTable<string, StoredRun>(executionRecordSchema),
     javaCoverageSnapshots: domainTable<string, StoredJavaCoverageSnapshot>(javaCoverageSnapshotSchema),
+    javaCoverageComparisons: domainTable<string, StoredJavaCoverageComparison>(javaCoverageComparisonSchema),
   },
 })

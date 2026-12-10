@@ -98,3 +98,8 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 无。
 
 </details>
+
+
+## 覆盖率对比报告持久化（Phase 27）
+
+在 Java 白盒工作台选择同一项目下两份不同的 JaCoCo 快照后，可显式保存对比报告。Host 会重新读取快照、校验项目归属并在服务端计算差异；报告会出现在工作台历史列表和统一报告中心（类别 `java-coverage-delta`）。仅保存有界计数器摘要和快照引用，不保存原始 XML、源码、class 字节或 API 凭据。跨项目快照引用会被拒绝。详见 [Phase 27 设计与边界](../../../docs/ai-test-studio/phase27-persisted-coverage-comparisons.md)。
