@@ -100,4 +100,9 @@ describe('importJaCoCoXml', () => {
     expect(result.reportName).toBe('R&D');
   });
 
+  it('treats predefined XML entity names as case-sensitive', () => {
+    expect(() => importJaCoCoXml('<report name="R&AMP;D"/>')).toThrow(/entity reference/);
+    expect(() => importJaCoCoXml('<report name="R&amP;D"/>')).toThrow(/entity reference/);
+  });
+
 });
