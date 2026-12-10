@@ -9,6 +9,8 @@ Harden the existing local JaCoCo XML importer before imported counters become du
 - Keep the existing 20 MiB default input limit and add hard limits of 500,000 XML elements and 128 nested elements.
 - Require exactly one document element and require it to be the JaCoCo `report` root.
 - Reject duplicate XML attributes, unknown/malformed entity references, invalid XML character references, and non-whitespace CDATA content.
+- Validate XML comment delimiters; accept only a well-formed XML 1.0/1.1 declaration at byte zero and reject other or misplaced processing instructions.
+- Reject CDATA outside the report root and malformed closing-tag syntax.
 - Reject duplicate aggregate counter types within one report element.
 - Require both `missed` and `covered` on every counter; reject unsafe counter and aggregate arithmetic.
 - Continue reading only direct child counters for each report/package/class/method/source-file scope. Nested counters are not silently promoted into parent totals.
