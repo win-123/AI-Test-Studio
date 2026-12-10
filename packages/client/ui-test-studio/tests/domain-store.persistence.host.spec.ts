@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import type { StorageBackend } from '@deepseek-ai/dsh-storage'
-import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
+import { descriptorOf, DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { Config as SqliteConfig, SqliteStorageBackend } from '@deepseek-ai/dsh-storage-sqlite'
 import { apiTestStudioDomain } from '../src/domain-store.js'
@@ -175,17 +175,6 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
     },
     createdAt: now, updatedAt: now,
   })
-  // A current-name record with the same key wins; migration must never overwrite it.
-  await legacyUnit.putRecord('requirement_analyses', 'analysis-legacy', {
-    id: 'analysis-legacy', projectId: 'project-legacy', requirementId: 'req-current', version: 2,
-    status: 'completed', model: { provider: 'fixture', name: 'current-model' },
-    inputHash: 'c'.repeat(64), sourceRefs: [],
-    result: {
-      summary: 'Current analysis', businessFlows: [], businessRules: [],
-      preconditions: [], acceptanceCriteria: [], testPoints: [], ambiguities: [],
-    },
-    createdAt: now, updatedAt: now,
-  })
   await legacyUnit.putRecord('uiAutomationAssets', 'asset-legacy', {
     assetId: 'asset-legacy', id: 'asset-legacy', projectId: 'project-legacy', scenarioId: 'case-legacy',
     scenarioVersion: 1, name: 'Legacy browser flow', version: 1, reviewStatus: 'approved',
@@ -200,6 +189,24 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
     durationMs: 7, total: 1, passed: 1, failed: 0, message: '1/1 passed', evidence: [], events: [],
   })
   await legacyBackend.close()
+
+  // Seed a partially migrated current-name record using the v7 descriptor.
+  // This is a separate unit open: v5/v6 never declared the snake_case table.
+  const currentBackend = createBackend(root)
+  openedBackends.push(currentBackend)
+  const currentUnit = await currentBackend.kv!.open(descriptorOf(apiTestStudioDomain))
+  await currentUnit.putRecord('requirement_analyses', 'analysis-legacy', {
+    id: 'analysis-legacy', projectId: 'project-legacy', requirementId: 'req-current', version: 2,
+    status: 'completed', model: { provider: 'fixture', name: 'current-model' },
+    inputHash: 'c'.repeat(64), sourceRefs: [],
+    result: {
+      summary: 'Current analysis', businessFlows: [], businessRules: [],
+      preconditions: [], acceptanceCriteria: [], testPoints: [], ambiguities: [],
+    },
+    createdAt: now, updatedAt: now,
+  })
+  await currentUnit.close()
+  await currentBackend.close()
 
   const reopened = await openDomain(label, createBackend(root))
   try {
