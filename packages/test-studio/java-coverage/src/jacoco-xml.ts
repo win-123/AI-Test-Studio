@@ -77,7 +77,7 @@ function parseXml(xml: string): XmlNode {
   const root: XmlNode = { name: '#document', attributes: {}, children: [] };
   const stack = [root];
   let nodeCount = 0;
-  const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<[^>]*>/g;
+  const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
   let cursor = 0;
   let token: RegExpExecArray | null;
   while ((token = tokens.exec(xml)) !== null) {
