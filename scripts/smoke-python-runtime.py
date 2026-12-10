@@ -1125,6 +1125,27 @@ def smoke_sdk_office(executable: Path) -> None:
             else:
                 shutil.copy2(source, destination)
         cache_environment = {**os.environ, "DSH_RESOURCE_CACHE": str(root / "cache")}
+        probe_environment = {**cache_environment, "DSH_RUNTIME_DIAGNOSTICS": "1"}
+        probe_environment.pop("DSH_RUNTIME_DOWNLOAD", None)
+        probe = subprocess.run(
+            [str(relocated), "--help"],
+            capture_output=True,
+            encoding="utf-8",
+            env=probe_environment,
+            check=False,
+            timeout=30,
+        )
+        print(
+            "relocated runtime startup probe: "
+            f"exit={probe.returncode} stdout={probe.stdout[-2000:]!r} "
+            f"stderr={probe.stderr[-2000:]!r}",
+            flush=True,
+        )
+        if probe.returncode < 0:
+            raise RuntimeError(
+                f"relocated runtime startup probe terminated by signal {-probe.returncode} "
+                f"(stdout={probe.stdout!r}, stderr={probe.stderr!r})"
+            )
         download = subprocess.run(
             [str(relocated)],
             capture_output=True,
