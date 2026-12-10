@@ -49,16 +49,17 @@ export async function loadJavaSourceWorkspace(
   const seen = new Set<string>();
   let totalBytes = 0;
 
-  const orderedPaths = [...selectedPaths].sort((a, b) => a.localeCompare(b));
-  if (orderedPaths.length > limits.maxFiles) {
+  if (selectedPaths.length > limits.maxFiles) {
     diagnostics.push({
       code: 'FILE_COUNT_LIMIT',
       path: null,
-      message: `Selected ${orderedPaths.length} files; limit is ${limits.maxFiles}`,
+      message: `Selected ${selectedPaths.length} files; limit is ${limits.maxFiles}`,
     });
   }
 
-  for (const selectedPath of orderedPaths.slice(0, limits.maxFiles)) {
+  // Validate in caller-supplied order so diagnostics are stable and duplicate
+  // selections are reported against the later occurrence, not reordered paths.
+  for (const selectedPath of selectedPaths.slice(0, limits.maxFiles)) {
     const relativePath = normalizeRelativePath(selectedPath);
     if (!relativePath) {
       diagnostics.push({
@@ -175,5 +176,6 @@ export async function loadJavaSourceWorkspace(
     }
   }
 
+  sources.sort((a, b) => a.path.localeCompare(b.path));
   return { workspaceRoot: root, sources, diagnostics, totalBytes };
 }
