@@ -34,10 +34,10 @@ function decodeXml(value: string): string {
   if (value.includes('<') || [...value].some((character) => !isValidXmlCharacter(character.codePointAt(0)!))) {
     throw new Error('Invalid character in XML attribute value');
   }
-  if (/&(?!(?:#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);)/.test(value)) {
+  if (/&(?!(?:#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);)/.test(value)) {
     throw new Error('Unknown or malformed XML entity reference');
   }
-  const decoded = value.replace(/&(#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);/g, (_entity, token: string) => {
+  const decoded = value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/g, (_entity, token: string) => {
     if (token === 'amp') return '&';
     if (token === 'lt') return '<';
     if (token === 'gt') return '>';
