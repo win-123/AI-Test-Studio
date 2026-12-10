@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { detectPerformanceRuntimes } from '../src/runtime.js';
+import { detectPerformanceRuntimes } from '../src/performance-runtime.js';
 
 const temporaryDirectories: string[] = [];
 
