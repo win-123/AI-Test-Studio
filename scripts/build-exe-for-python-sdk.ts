@@ -430,22 +430,11 @@ class SingleExeBuild {
     if (!this.cli.dryRun && !existsSync(product)) {
       throw new Error(`build-exe-for-python-sdk: product ${product} is missing after the pkg run; inspect ${this.outDir}.`)
     }
-    // Probe the freshly injected SEA before any ELF post-processing. The installed-wheel
-    // smoke runs the copied, stripped product; comparing the two boundaries tells us
-    // whether a Linux startup fault is introduced by strip or by the packaged carrier.
-    if (!this.cli.dryRun) await this.run('pre-strip executable startup smoke', product, ['--help'])
-    // Linux runtime wheels must stay below PyPI's 100 MB single-file limit.
-    // Keep ELF loadable by removing only DWARF/debug sections. More aggressive
-    // symbol stripping corrupts the SEA carrier on supported Linux runtimes.
-    if (!this.cli.dryRun && target.platform === 'linux') {
-      const before = statSync(product).size
-      await this.run('strip non-runtime debug sections', 'strip', ['--strip-debug', product])
-      const afterDebug = statSync(product).size
-      if (afterDebug > before) {
-        throw new Error(`build-exe-for-python-sdk: stripping debug sections unexpectedly grew the Linux executable (${before} -> ${afterDebug} bytes).`)
-      }
-      console.log(`build-exe-for-python-sdk: stripped Linux debug sections (${before} -> ${afterDebug} bytes; saved ${before - afterDebug}).`)
-    }
+    // Keep the pkg SEA carrier byte-for-byte intact after injection. Linux CI
+    // confirms that the fresh executable starts successfully, but stripping even
+    // debug-only ELF sections makes the relocated, installed-wheel executable
+    // terminate with SIGILL. The ripgrep sidecar is stripped independently below.
+    if (!this.cli.dryRun) await this.run('pre-packaging executable startup smoke', product, ['--help'])
     const ripgrep = await this.copyRipgrepSidecar(target, product)
     // ripgrep is shipped as a separate Linux ELF sidecar, so stripping only the
     // Node carrier leaves its debug sections inside the same PyPI wheel.
