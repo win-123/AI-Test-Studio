@@ -147,13 +147,13 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
 }
 
 
-async function verifyV5Compatibility(label: string, createBackend: BackendFactory) {
-  const root = await mkdtemp(join(tmpdir(), `ai-test-studio-v5-${label}-`))
+async function verifyLegacyTableMigration(label: string, createBackend: BackendFactory, version: 5 | 6) {
+  const root = await mkdtemp(join(tmpdir(), `ai-test-studio-legacy-${version}-${label}-`))
   roots.push(root)
   const legacyDescriptor = {
     name: 'ai_test_studio',
-    version: 5,
-    tables: ['projects', 'requirements', 'requirement_analyses', 'ui_automation_assets', 'ui_automation_runs', 'scenarios', 'environments', 'secrets', 'executions'],
+    version,
+    tables: ['projects', 'requirements', 'requirementAnalyses', 'uiAutomationAssets', 'uiAutomationRuns', 'scenarios', 'environments', 'secrets', 'executions'],
     hasGlobal: false,
     layout: 'per-record' as const,
   }
@@ -162,58 +162,54 @@ async function verifyV5Compatibility(label: string, createBackend: BackendFactor
   openedBackends.push(legacyBackend)
   const legacyUnit = await legacyBackend.kv!.open(legacyDescriptor)
   await legacyUnit.putRecord('projects', 'project-legacy', {
-    id: 'project-legacy', name: 'Legacy workspace', description: 'Created by v5',
+    id: 'project-legacy', name: `Legacy v${version} workspace`, description: 'Created by a historical schema',
     createdAt: now, updatedAt: now,
   })
-  // v5 API execution history predates the optional project/scenario references.
-  await legacyUnit.putRecord('executions', 'run-legacy', {
-    id: 'run-legacy', status: 'passed', startedAt: now, finishedAt: now,
-    durationMs: 4, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
+  await legacyUnit.putRecord('requirementAnalyses', 'analysis-legacy', {
+    id: 'analysis-legacy', projectId: 'project-legacy', requirementId: 'req-legacy', version: 1,
+    status: 'completed', model: { provider: 'fixture', name: 'legacy-model' },
+    inputHash: 'b'.repeat(64), sourceRefs: [],
+    result: {
+      summary: 'Legacy analysis', businessFlows: [], businessRules: [],
+      preconditions: [], acceptanceCriteria: [], testPoints: [], ambiguities: [],
+    },
+    createdAt: now, updatedAt: now,
+  })
+  await legacyUnit.putRecord('uiAutomationAssets', 'asset-legacy', {
+    assetId: 'asset-legacy', id: 'asset-legacy', projectId: 'project-legacy', scenarioId: 'case-legacy',
+    scenarioVersion: 1, name: 'Legacy browser flow', version: 1, reviewStatus: 'approved',
+    source: 'manual',
+    steps: [{ id: 'ui-step-legacy', kind: 'navigate', title: 'Open legacy page', url: 'https://app.example.test/legacy' }],
+    createdAt: now, updatedAt: now,
+  })
+  await legacyUnit.putRecord('uiAutomationRuns', 'ui-run-legacy', {
+    id: 'ui-run-legacy', projectId: 'project-legacy', scenarioId: 'case-legacy', assetId: 'asset-legacy',
+    assetRevisionId: 'asset-legacy', assetVersion: 1, executorId: 'playwright',
+    executorVersion: '1.0.0', status: 'passed', startedAt: now, finishedAt: now,
+    durationMs: 7, total: 1, passed: 1, failed: 0, message: '1/1 passed', evidence: [], events: [],
   })
   await legacyBackend.close()
 
   const reopened = await openDomain(label, createBackend(root))
   try {
-    expect(reopened.domain.table('projects').get('project-legacy')?.name).toBe('Legacy workspace')
-    expect(reopened.domain.table('executions').get('run-legacy')).toEqual({
-      id: 'run-legacy', status: 'passed', startedAt: now, finishedAt: now,
-      durationMs: 4, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
-    })
-    // Opening a compatible old version is read-compatible, not an eager rewrite.
-    await reopened.domain.close()
-    const checkBackend = createBackend(root)
-    openedBackends.push(checkBackend)
-    const checkUnit = await checkBackend.kv!.open(legacyDescriptor)
-    const snapshot = await checkUnit.loadAll()
-    expect(snapshot.tables.projects?.['project-legacy']).toMatchObject({ name: 'Legacy workspace' })
-    expect(snapshot.tables.executions?.['run-legacy']).not.toHaveProperty('projectId')
-    await checkUnit.close()
-    await checkBackend.close()
+    const domain = reopened.domain
+    expect(domain.table('projects').get('project-legacy')?.name).toBe(`Legacy v${version} workspace`)
+    expect(domain.table('requirement_analyses').get('analysis-legacy')?.requirementId).toBe('req-legacy')
+    expect(domain.table('ui_automation_assets').get('asset-legacy')?.assetId).toBe('asset-legacy')
+    expect(domain.table('ui_automation_runs').get('ui-run-legacy')?.assetRevisionId).toBe('asset-legacy')
+    await domain.close()
     await reopened.backend.close()
 
-    // The first post-upgrade write stamps the new version without dropping
-    // untouched compatible records; verify the result survives another restart.
-    const upgraded = await openDomain(label, createBackend(root))
+    // Reopening must be idempotent: already copied keys are not duplicated or overwritten.
+    const retried = await openDomain(label, createBackend(root))
     try {
-      await upgraded.domain.table('projects').put('project-new', {
-        id: 'project-new', name: 'New workspace', createdAt: now, updatedAt: now,
-      })
+      expect(retried.domain.table('requirement_analyses').size).toBe(1)
+      expect(retried.domain.table('ui_automation_assets').size).toBe(1)
+      expect(retried.domain.table('ui_automation_runs').size).toBe(1)
+      expect(retried.domain.table('ui_automation_runs').get('ui-run-legacy')?.status).toBe('passed')
     } finally {
-      await upgraded.domain.close()
-      await upgraded.backend.close()
-    }
-
-    const afterWrite = await openDomain(label, createBackend(root))
-    try {
-      expect(afterWrite.domain.table('projects').get('project-legacy')?.name).toBe('Legacy workspace')
-      expect(afterWrite.domain.table('projects').get('project-new')?.name).toBe('New workspace')
-      expect(afterWrite.domain.table('executions').get('run-legacy')).toEqual({
-        id: 'run-legacy', status: 'passed', startedAt: now, finishedAt: now,
-        durationMs: 4, total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
-      })
-    } finally {
-      await afterWrite.domain.close()
-      await afterWrite.backend.close()
+      await retried.domain.close()
+      await retried.backend.close()
     }
   } finally {
     await reopened.domain.close()
@@ -238,11 +234,19 @@ describe('AI Test Studio domain persistence across backend restart', () => {
     await verifySecretReferencePersistence('secret-sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
   })
 
-  it('opens v5 workspace records without rewriting them in the JSON backend', async () => {
-    await verifyV5Compatibility('json', root => new JsonStorageBackend(join(root, 'json')))
+  it('migrates v5 camelCase tables idempotently with the JSON backend', async () => {
+    await verifyLegacyTableMigration('json-v5', root => new JsonStorageBackend(join(root, 'json')), 5)
   })
 
-  it('opens v5 workspace records without rewriting them in the SQLite backend', async () => {
-    await verifyV5Compatibility('sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
+  it('migrates v5 camelCase tables idempotently with the SQLite backend', async () => {
+    await verifyLegacyTableMigration('sqlite-v5', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })), 5)
+  })
+
+  it('migrates v6 camelCase tables idempotently with the JSON backend', async () => {
+    await verifyLegacyTableMigration('json-v6', root => new JsonStorageBackend(join(root, 'json')), 6)
+  })
+
+  it('migrates v6 camelCase tables idempotently with the SQLite backend', async () => {
+    await verifyLegacyTableMigration('sqlite-v6', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })), 6)
   })
 })
