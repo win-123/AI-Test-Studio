@@ -1127,6 +1127,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
       const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
+      if (value.coverageSnapshotId !== undefined && (typeof value.coverageSnapshotId !== 'string' || !/^java-[a-z0-9-]{1,80}$/.test(value.coverageSnapshotId))) return jsonError('Selected Java coverage snapshot reference is invalid.')
       const requestedCoverageSnapshotId = typeof value.coverageSnapshotId === 'string' ? value.coverageSnapshotId : undefined
       const linkedCoverageSnapshot = requestedCoverageSnapshotId ? javaCoverageSnapshots.get(requestedCoverageSnapshotId) : undefined
       if (requestedCoverageSnapshotId && !linkedCoverageSnapshot) return jsonError('Selected Java coverage snapshot was not found.', 404)
