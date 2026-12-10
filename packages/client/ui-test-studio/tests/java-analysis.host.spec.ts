@@ -1,7 +1,9 @@
-import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { JavaParserBackend, JavaSyntaxNode } from '@ai-test-studio/java-analysis'
+import { handleJavaAnalysisRequest } from '../src/java-analysis-host.js'
 import {
   JavaWorkspaceAuthorizationError,
   resolveAuthorizedJavaWorkspace,
@@ -151,7 +153,7 @@ describe('Java analysis HTTP route', () => {
   it('loads selected Java sources and returns parser output plus resolved call graph', async () => {
     const root = await createWorkspace()
     const source = 'class PaymentService { void run() { charge(); } void charge() {} }'
-    await (await import('node:fs/promises')).writeFile(path.join(root, 'PaymentService.java'), source)
+    await writeFile(path.join(root, 'PaymentService.java'), source)
     const response = await handleJavaAnalysisRequest(javaAnalysisRequest({
       projectId: 'payments', paths: ['PaymentService.java'],
     }), {
