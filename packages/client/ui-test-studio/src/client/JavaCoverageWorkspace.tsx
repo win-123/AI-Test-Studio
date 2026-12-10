@@ -43,7 +43,9 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   const [sources, setSources] = useState<JavaSourceAnalysis[]>([])
   const [message, setMessage] = useState('请选择项目并导入 JaCoCo XML、Java 源码或 class 文件。')
   const [busy, setBusy] = useState(false)
-  const [savedSnapshots, setSavedSnapshots] = useState<SavedSnapshot[]>([])\n  const [beforeSnapshotId, setBeforeSnapshotId] = useState('')\n  const [afterSnapshotId, setAfterSnapshotId] = useState('')
+  const [savedSnapshots, setSavedSnapshots] = useState<SavedSnapshot[]>([])
+  const [beforeSnapshotId, setBeforeSnapshotId] = useState('')
+  const [afterSnapshotId, setAfterSnapshotId] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -192,7 +194,12 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     setMessage('当前会话的白盒分析数据已清空。')
   }
 
-  const beforeSnapshot = savedSnapshots.find(snapshot => snapshot.id === beforeSnapshotId)\n  const afterSnapshot = savedSnapshots.find(snapshot => snapshot.id === afterSnapshotId)\n  const snapshotDelta = beforeSnapshot && afterSnapshot && beforeSnapshot.id !== afterSnapshot.id\n    ? compareCoverageSnapshots(beforeSnapshot, afterSnapshot)\n    : []\n  const totalCounters = report?.totals
+  const beforeSnapshot = savedSnapshots.find(snapshot => snapshot.id === beforeSnapshotId)
+  const afterSnapshot = savedSnapshots.find(snapshot => snapshot.id === afterSnapshotId)
+  const snapshotDelta = beforeSnapshot && afterSnapshot && beforeSnapshot.id !== afterSnapshot.id
+    ? compareCoverageSnapshots(beforeSnapshot, afterSnapshot)
+    : []
+  const totalCounters = report?.totals
   return <div className={css.content}>
     <section className={css.apiToolbar}>
       <div><span className={css.sectionKicker}>JAVA WHITE-BOX</span><h2>Java 白盒分析工作台</h2><p>关联项目、接口用例、Spring 调用链与 JaCoCo 运行时覆盖率</p></div>
