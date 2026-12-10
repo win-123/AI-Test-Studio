@@ -18,9 +18,9 @@ import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
 import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
-import { buildJavaCallGraph, createTreeSitterJavaBackend, loadJavaSourceWorkspace, parseJavaSource } from '@ai-test-studio/java-analysis'
+import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
-import { JavaWorkspaceAuthorizationError, resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
+import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
@@ -192,52 +192,13 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }, 'ai-test-studio: Java Tree-sitter parser lifecycle')
 
-  ctx.effect(() => register('/api/test-studio/projects/java-analysis', ['POST'], async request => {
-    try {
-      const value = await readJson(request)
-      if (!isRecord(value) || typeof value.projectId !== 'string'
-        || !Array.isArray(value.paths) || value.paths.length === 0 || value.paths.length > 100
-        || !value.paths.every(item => typeof item === 'string' && item.length > 0 && item.length <= 4096)) {
-        return jsonError('Project id and between 1 and 100 workspace-relative Java paths are required.')
-      }
-      const project = projects.get(value.projectId)
-      if (!project) return jsonError('Project was not found.', 404)
-      if (!javaParserBackend) {
-        return jsonError(javaParserInitializationFailed
-          ? 'Java parser runtime could not be initialized in this Host environment.'
-          : 'Java parser runtime is not ready.', 503)
-      }
-
-      const workspaceRoot = await resolveAuthorizedJavaWorkspace(project.workspacePath)
-
-      const workspace = await loadJavaSourceWorkspace(workspaceRoot, value.paths as string[], {
-        maxFiles: 100,
-        maxFileBytes: 256 * 1024,
-        maxTotalBytes: 2 * 1024 * 1024,
-      })
-      const parsedSources = workspace.sources.map(source => parseJavaSource(source, javaParserBackend!, {
-        maxNodes: 50_000,
-        maxDepth: 128,
-      }))
-      const callGraph = buildJavaCallGraph(parsedSources)
-      const result = {
-        projectId: project.id,
-        parser: { id: javaParserBackend.id, grammarVersion: javaParserBackend.grammarVersion },
-        files: parsedSources,
-        diagnostics: workspace.diagnostics,
-        totalBytes: workspace.totalBytes,
-        callGraph,
-      }
-      const serialized = JSON.stringify(result)
-      if (Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) {
-        return jsonError('Java analysis response exceeds the 2 MiB response limit. Select fewer or smaller source files.', 413)
-      }
-      return new Response(serialized, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
-    } catch (error) {
-      if (error instanceof JavaWorkspaceAuthorizationError) return jsonError(error.message, error.status)
-      return jsonError(error instanceof Error ? error.message : 'Unable to analyze the selected Java sources.', 422)
-    }
-  }), 'ai-test-studio: workspace-confined Java source analysis')
+  ctx.effect(() => register('/api/test-studio/projects/java-analysis', ['POST'], request =>
+    handleJavaAnalysisRequest(request, {
+      getProject: id => projects.get(id),
+      getParserBackend: () => javaParserBackend,
+      isParserInitializationFailed: () => javaParserInitializationFailed,
+    }),
+  ), 'ai-test-studio: workspace-confined Java source analysis')
 
 
   ctx.effect(() => register('/api/test-studio/projects', ['GET', 'POST'], async request => {
