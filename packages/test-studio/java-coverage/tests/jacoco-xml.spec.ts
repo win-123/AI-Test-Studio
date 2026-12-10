@@ -95,6 +95,11 @@ describe('importJaCoCoXml', () => {
     expect(result.totals.lines).toMatchObject({ missed: 1, covered: 3, total: 4, percentage: 75 });
   });
 
+  it('preserves greater-than characters inside quoted XML attributes', () => {
+    const result = importJaCoCoXml('<report name="A>B"><counter type="LINE" missed="0" covered="1"/></report>');
+    expect(result.reportName).toBe('A>B');
+  });
+
   it('decodes the five predefined XML entities without accepting custom entities', () => {
     const result = importJaCoCoXml('<report name="R&amp;D"><counter type="LINE" missed="0" covered="1"/></report>');
     expect(result.reportName).toBe('R&D');
