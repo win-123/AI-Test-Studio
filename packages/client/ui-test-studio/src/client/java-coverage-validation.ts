@@ -20,7 +20,7 @@ export function validateImportedJaCoCoReport(value: unknown): string[] {
     if ((counter.covered as number) + (counter.missed as number) !== counter.total) return [`JaCoCo ${counter.type} total does not equal covered plus missed.`]
     if (counter.percentage !== null && (typeof counter.percentage !== 'number' || !Number.isFinite(counter.percentage) || counter.percentage < 0 || counter.percentage > 100)) return [`JaCoCo ${counter.type} percentage is outside 0–100.`]
     if (counter.total === 0 && counter.percentage !== null) return [`JaCoCo ${counter.type} percentage must be unavailable when total is zero.`]
-    if (typeof counter.percentage === 'number' && counter.total > 0) {
+    if (typeof counter.percentage === 'number' && (counter.total as number) > 0) {
       const expected = (counter.covered as number) / (counter.total as number) * 100
       if (Math.abs(counter.percentage - expected) > 0.11) return [`JaCoCo ${counter.type} percentage does not match its covered/total counters.`]
     }
