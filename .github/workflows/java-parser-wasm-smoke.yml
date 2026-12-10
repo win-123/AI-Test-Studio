@@ -134,6 +134,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Typecheck the Host project and referenced Java analysis package
         run: pnpm exec tsc -b packages/client/ui-test-studio/tsconfig.host.json --pretty false
+      - name: Test Java source parser, declarations, and call graph
+        run: pnpm --filter @ai-test-studio/java-analysis test
       - name: Test Java workspace authorization boundaries
         run: pnpm exec vitest run packages/client/ui-test-studio/tests/java-analysis.host.spec.ts
       - name: Test JSON and SQLite domain persistence and legacy table migration
