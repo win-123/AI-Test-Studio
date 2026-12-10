@@ -430,6 +430,10 @@ class SingleExeBuild {
     if (!this.cli.dryRun && !existsSync(product)) {
       throw new Error(`build-exe-for-python-sdk: product ${product} is missing after the pkg run; inspect ${this.outDir}.`)
     }
+    // Probe the freshly injected SEA before any ELF post-processing. The installed-wheel
+    // smoke runs the copied, stripped product; comparing the two boundaries tells us
+    // whether a Linux startup fault is introduced by strip or by the packaged carrier.
+    if (!this.cli.dryRun) await this.run('pre-strip executable startup smoke', product, ['--help'])
     // Linux runtime wheels must stay below PyPI's 100 MB single-file limit.
     // Keep ELF loadable by removing only DWARF/debug sections. More aggressive
     // symbol stripping corrupts the SEA carrier on supported Linux runtimes.
