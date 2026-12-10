@@ -27,7 +27,7 @@ function parser(rootNode: TreeSitterJavaNode): TreeSitterJavaParser {
 
 describe('Tree-sitter Java backend mapping', () => {
   it('maps package, imports, declarations and call sites', () => {
-    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay { void run() { svc.charge(id); new Request(id); } }';
+    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { void run() { svc.charge(id); new Request(id); } }';
     const at = (fragment: string, from = 0): number => {
       const value = sourceText.indexOf(fragment, from);
       if (value < 0) throw new Error(`Fixture text not found: ${fragment}`);
@@ -67,11 +67,15 @@ describe('Tree-sitter Java backend mapping', () => {
     const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation]);
     const method = node('method_declaration', sourceText.slice(methodStart, classEnd - 1), methodStart, classEnd - 1,
       [returnType, methodName, parameterList, body], { name: methodName, type: returnType, parameters: parameterList });
-    const baseType = node('type_identifier', 'BasePay', classStart + 6, classStart + 13);
-    const contractType = node('type_identifier', 'Payable', classStart + 24, classStart + 31);
-    const superclass = node('superclass', 'extends BasePay', classStart + 6, classStart + 21, [baseType]);
-    const interfacesList = node('type_list', 'Payable', classStart + 32, classStart + 39, [contractType]);
-    const interfaces = node('super_interfaces', 'implements Payable', classStart + 24, classStart + 39, [interfacesList]);
+    const baseTypeStart = at('BasePay', classStart);
+    const baseType = node('type_identifier', 'BasePay', baseTypeStart, baseTypeStart + 'BasePay'.length);
+    const superclassStart = at('extends BasePay', classStart);
+    const superclass = node('superclass', 'extends BasePay', superclassStart, baseTypeStart + 'BasePay'.length, [baseType]);
+    const contractTypeStart = at('Payable', classStart);
+    const contractType = node('type_identifier', 'Payable', contractTypeStart, contractTypeStart + 'Payable'.length);
+    const interfacesList = node('type_list', 'Payable', contractTypeStart, contractTypeStart + 'Payable'.length, [contractType]);
+    const interfacesStart = at('implements Payable', classStart);
+    const interfaces = node('super_interfaces', 'implements Payable', interfacesStart, contractTypeStart + 'Payable'.length, [interfacesList]);
     const classNameStart = classStart + 'class '.length;
     const className = node('identifier', 'Pay', classNameStart, classNameStart + 3);
     const classBodyStart = at('{', classStart);
