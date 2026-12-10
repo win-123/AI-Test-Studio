@@ -73,7 +73,7 @@ function resolveReceiverType(source: JavaParsedSource, receiver: string, sources
       if (candidateSource.packageName === source.packageName) return true;
       if (explicitImports.some(item => item.name === declaration.qualifiedName)) return true;
       return wildcardImports.some(item => {
-        const packageName = item.name.slice(0, -1);
+        const packageName = item.name.slice(0, -2);
         return declaration.qualifiedName.startsWith(packageName + '.');
       });
     }));
