@@ -124,14 +124,19 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 6 adds optional project/scenario references to API execution history.
- * Older v1-v5 workspace records remain readable.
+ * Version 7 migrates the three historical camelCase tables to canonical
+ * snake_case names. Version 6 added optional project/scenario references.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 6,
-  compatibleVersions: [1, 2, 3, 4, 5],
+  version: 7,
+  compatibleVersions: [1, 2, 3, 4, 5, 6],
   layout: 'per-record',
+  legacyTables: {
+    requirementAnalyses: 'requirement_analyses',
+    uiAutomationAssets: 'ui_automation_assets',
+    uiAutomationRuns: 'ui_automation_runs',
+  },
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
     requirements: domainTable<string, StoredRequirement>(requirementRecordSchema),
