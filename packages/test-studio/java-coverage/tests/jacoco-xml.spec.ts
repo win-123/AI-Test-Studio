@@ -95,6 +95,31 @@ describe('importJaCoCoXml', () => {
     expect(result.totals.lines).toMatchObject({ missed: 1, covered: 3, total: 4, percentage: 75 });
   });
 
+  it('accepts reports without source debug metadata and empty packages', () => {
+    const noSourceMetadata = importJaCoCoXml(
+      '<report><package name="generated"><class name="generated/Proxy"><counter type="INSTRUCTION" missed="0" covered="4"/></class><counter type="INSTRUCTION" missed="0" covered="4"/></package><counter type="INSTRUCTION" missed="0" covered="4"/></report>',
+    );
+    expect(noSourceMetadata.packages[0]?.classes[0]?.sourceFile).toBeNull();
+    expect(noSourceMetadata.packages[0]?.sourceFiles).toEqual([]);
+    expect(noSourceMetadata.totals.instructions?.covered).toBe(4);
+    expect(noSourceMetadata.totals.lines).toBeNull();
+
+    const empty = importJaCoCoXml('<report name="empty"><package name="empty"/></report>');
+    expect(empty.packages).toHaveLength(1);
+    expect(empty.packages[0]?.classes).toEqual([]);
+    expect(empty.packages[0]?.sourceFiles).toEqual([]);
+    expect(empty.counters).toEqual([]);
+    expect(empty.totals.instructions).toBeNull();
+  });
+
+  it('accepts source files without line entries when JaCoCo has no line metadata', () => {
+    const result = importJaCoCoXml(
+      '<report><package><class sourcefilename="Generated.java"><counter type="INSTRUCTION" missed="0" covered="1"/></class><sourcefile name="Generated.java"><counter type="INSTRUCTION" missed="0" covered="1"/></sourcefile><counter type="INSTRUCTION" missed="0" covered="1"/></package><counter type="INSTRUCTION" missed="0" covered="1"/></report>',
+    );
+    expect(result.packages[0]?.sourceFiles[0]?.lines).toEqual([]);
+    expect(result.totals.lines).toBeNull();
+  });
+
   it('rejects report and package counters that disagree with direct child aggregates', () => {
     expect(() => importJaCoCoXml(
       '<report><package><class><counter type="INSTRUCTION" missed="0" covered="2"/></class><counter type="INSTRUCTION" missed="0" covered="1"/></package><counter type="INSTRUCTION" missed="0" covered="1"/></report>',
