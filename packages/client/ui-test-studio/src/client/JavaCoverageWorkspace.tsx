@@ -165,10 +165,10 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           projectId,
-          reportName: report?.reportName ?? 'Java white-box analysis',
+          reportName: (report?.reportName ?? 'Java white-box analysis').slice(0, 240),
           counters: report?.counters ?? [],
           uncoveredMethodCount: report?.uncovered.methods.length ?? 0,
-          uncoveredMethods: report?.uncovered.methods.slice(0, 1000) ?? [],
+          uncoveredMethods: report?.uncovered.methods.slice(0, 200) ?? [],
           sourceFileCount: sources.length,
           classFileCount: bytecode.length,
           archiveEntryCount: archive?.entryCount ?? 0,
