@@ -65,7 +65,13 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 
 </details>
 
-## Java 白盒工作台（Phase 23）\n\n新增「Java 白盒」导航，可选择项目上下文并导入 JaCoCo XML、Java 源码、独立 class 文件和 WAR/JAR。工作台会展示行/分支/方法覆盖率、未覆盖方法、直接 Spring MVC 路由、字节码调用链、下游 Service/Repository，以及当前 API 请求集合到接口与 JaCoCo 方法的保守关联。\n\n原始源码、class 字节和归档内容仍只在页面会话内解析；可将有界的覆盖率与关联摘要保存到项目，并在统一报告中心查看。WAR/JAR 仅做有界 ZIP 清单检查，不会自动解压或执行归档内容。详见 [Phase 23 设计与边界](../../../docs/ai-test-studio/phase23-java-whitebox-workbench.md) 和 [Phase 24 持久化设计](../../../docs/ai-test-studio/phase24-java-whitebox-evidence-persistence.md)。\n\n## 进一步探索
+## Java 白盒工作台（Phase 23）
+
+新增「Java 白盒」导航，可选择项目上下文并导入 JaCoCo XML、Java 源码、独立 class 文件和 WAR/JAR。工作台会展示行/分支/方法覆盖率、未覆盖方法、直接 Spring MVC 路由、字节码调用链、下游 Service/Repository，以及当前 API 请求集合到接口与 JaCoCo 方法的保守关联。
+
+原始源码、class 字节和归档内容仍只在页面会话内解析；可将有界的覆盖率与关联摘要保存到项目，并在统一报告中心查看。WAR/JAR 仅做有界 ZIP 清单检查，不会自动解压或执行归档内容。详见 [Phase 23 设计与边界](../../../docs/ai-test-studio/phase23-java-whitebox-workbench.md) 和 [Phase 24 持久化设计](../../../docs/ai-test-studio/phase24-java-whitebox-evidence-persistence.md)。
+
+## 进一步探索
 
 - [API Import](../../test-studio/api-import/README.zh.md) — 将 HAR 和 OpenAPI 3 JSON 文档转换为请求资产。
 - [API Replay](../../test-studio/api-replay/README.md) — 在 Host 管理的网络策略下执行顺序 API 工作流。
