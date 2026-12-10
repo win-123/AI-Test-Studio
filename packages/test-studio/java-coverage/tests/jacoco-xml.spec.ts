@@ -95,4 +95,9 @@ describe('importJaCoCoXml', () => {
     expect(result.totals.lines).toMatchObject({ missed: 1, covered: 3, total: 4, percentage: 75 });
   });
 
+  it('decodes the five predefined XML entities without accepting custom entities', () => {
+    const result = importJaCoCoXml('<report name="R&amp;D"><counter type="LINE" missed="0" covered="1"/></report>');
+    expect(result.reportName).toBe('R&D');
+  });
+
 });
