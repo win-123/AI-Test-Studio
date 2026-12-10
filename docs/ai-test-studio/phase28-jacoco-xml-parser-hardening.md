@@ -15,7 +15,7 @@ Harden the existing local JaCoCo XML importer before imported counters become du
 - Require both `missed` and `covered` on every counter; reject unsafe counter and aggregate arithmetic.
 - Continue reading only direct child counters for each report/package/class/method/source-file scope. Nested counters are not silently promoted into parent totals.
 - Verify report counters against direct package aggregates, package counters against direct class aggregates, and package LINE counters against direct source-file aggregates. Do not sum class LINE counters because multiple classes can map to the same source line; source-file counters are the authoritative package-level line aggregation. Nested JaCoCo report groups are traversed and each group is checked against its direct child groups/packages before their packages are flattened into the workbench model.
-- Add adversarial parser tests for malformed attributes/entities, extra roots, missing/duplicate counters, overflow, depth limits, and direct-child aggregate behavior.
+- Add adversarial parser tests for malformed attributes/entities, extra roots, missing/duplicate counters, overflow, depth limits, and direct-child aggregate behavior. Include valid reports without source debug metadata, empty packages, and source files without line entries so absent coverage data remains unavailable rather than fabricated.
 
 ## Security and data semantics
 
