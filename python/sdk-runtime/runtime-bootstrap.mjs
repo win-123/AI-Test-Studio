@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const diagnostics = process.env.DSH_RUNTIME_DIAGNOSTICS === '1'
 const mark = stage => { if (diagnostics) console.error(`[dsh-runtime] ${stage}`) }
+mark('bootstrap module entered')
 
 const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'win' : process.platform
 const resourceDirectory = join(isSea() ? dirname(process.execPath) : dirname(dirname(fileURLToPath(import.meta.url))), `${platform}-${process.arch}`)
