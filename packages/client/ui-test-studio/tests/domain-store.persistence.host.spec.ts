@@ -175,6 +175,17 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
     },
     createdAt: now, updatedAt: now,
   })
+  // A current-name record with the same key wins; migration must never overwrite it.
+  await legacyUnit.putRecord('requirement_analyses', 'analysis-legacy', {
+    id: 'analysis-legacy', projectId: 'project-legacy', requirementId: 'req-current', version: 2,
+    status: 'completed', model: { provider: 'fixture', name: 'current-model' },
+    inputHash: 'c'.repeat(64), sourceRefs: [],
+    result: {
+      summary: 'Current analysis', businessFlows: [], businessRules: [],
+      preconditions: [], acceptanceCriteria: [], testPoints: [], ambiguities: [],
+    },
+    createdAt: now, updatedAt: now,
+  })
   await legacyUnit.putRecord('uiAutomationAssets', 'asset-legacy', {
     assetId: 'asset-legacy', id: 'asset-legacy', projectId: 'project-legacy', scenarioId: 'case-legacy',
     scenarioVersion: 1, name: 'Legacy browser flow', version: 1, reviewStatus: 'approved',
@@ -194,7 +205,7 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
   try {
     const domain = reopened.domain
     expect(domain.table('projects').get('project-legacy')?.name).toBe(`Legacy v${version} workspace`)
-    expect(domain.table('requirement_analyses').get('analysis-legacy')?.requirementId).toBe('req-legacy')
+    expect(domain.table('requirement_analyses').get('analysis-legacy')?.requirementId).toBe('req-current')
     expect(domain.table('ui_automation_assets').get('asset-legacy')?.assetId).toBe('asset-legacy')
     expect(domain.table('ui_automation_runs').get('ui-run-legacy')?.assetRevisionId).toBe('asset-legacy')
     await domain.close()
@@ -204,6 +215,7 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
     const retried = await openDomain(label, createBackend(root))
     try {
       expect(retried.domain.table('requirement_analyses').size).toBe(1)
+      expect(retried.domain.table('requirement_analyses').get('analysis-legacy')?.requirementId).toBe('req-current')
       expect(retried.domain.table('ui_automation_assets').size).toBe(1)
       expect(retried.domain.table('ui_automation_runs').size).toBe(1)
       expect(retried.domain.table('ui_automation_runs').get('ui-run-legacy')?.status).toBe('passed')
