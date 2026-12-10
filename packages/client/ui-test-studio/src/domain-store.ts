@@ -114,14 +114,47 @@ export const executionRecordSchema = z.object({
 }).strict()
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
+export const javaCoverageSnapshotSchema = z.object({
+  id: z.string().regex(/^java-[a-z0-9-]{1,80}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  reportName: z.string().min(1).max(240),
+  importedAt: z.string(),
+  counters: z.array(z.object({
+    type: z.enum(['INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS']),
+    missed: z.number().int().nonnegative(),
+    covered: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+    percentage: z.number().min(0).max(100).nullable(),
+  }).strict()).max(6),
+  uncoveredMethodCount: z.number().int().nonnegative().max(1000000),
+  uncoveredMethods: z.array(z.object({
+    className: z.string().min(1).max(512),
+    methodName: z.string().min(1).max(256),
+    descriptor: z.string().max(2048),
+  }).strict()).max(1000),
+  sourceFileCount: z.number().int().nonnegative().max(500),
+  classFileCount: z.number().int().nonnegative().max(500),
+  archiveEntryCount: z.number().int().nonnegative().max(10000),
+  endpointCount: z.number().int().nonnegative().max(5000),
+  apiCaseCount: z.number().int().nonnegative().max(5000),
+  apiLinkStatusCounts: z.array(z.object({
+    status: z.enum(['linked', 'ambiguous', 'method_unknown', 'unmatched', 'invalid']),
+    count: z.number().int().nonnegative().max(5000),
+  }).strict()).max(5),
+}).strict()
+export type StoredJavaCoverageSnapshot = z.infer<typeof javaCoverageSnapshotSchema>
+
 /**
- * Version 6 adds optional project/scenario references to API execution history.
+ * Version 7 adds durable, bounded Java white-box evidence summaries.
+ * Raw source, class bytes, archives, API URLs and credentials are never persisted here.
+ */
+
  * Older v1-v5 workspace records remain readable.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 6,
-  compatibleVersions: [1, 2, 3, 4, 5],
+  version: 7,
+  compatibleVersions: [1, 2, 3, 4, 5, 6],
   layout: 'per-record',
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
@@ -133,5 +166,6 @@ export const apiTestStudioDomain = defineDomain({
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
     executions: domainTable<string, StoredRun>(executionRecordSchema),
+    javaCoverageSnapshots: domainTable<string, StoredJavaCoverageSnapshot>(javaCoverageSnapshotSchema),
   },
 })
