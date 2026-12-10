@@ -218,6 +218,26 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
     await domain.close()
     await reopened.backend.close()
 
+    // Migration is copy-forward: the historical source tables remain available for recovery/audit.
+    const auditBackend = createBackend(root)
+    openedBackends.push(auditBackend)
+    const auditUnit = await auditBackend.kv!.open(descriptorOf(apiTestStudioDomain))
+    try {
+      const snapshot = await auditUnit.loadAll()
+      expect(snapshot.tables.requirementAnalyses?.['analysis-legacy']).toMatchObject({
+        id: 'analysis-legacy', requirementId: 'req-legacy',
+      })
+      expect(snapshot.tables.uiAutomationAssets?.['asset-legacy']).toMatchObject({
+        id: 'asset-legacy', assetId: 'asset-legacy',
+      })
+      expect(snapshot.tables.uiAutomationRuns?.['ui-run-legacy']).toMatchObject({
+        id: 'ui-run-legacy', status: 'passed',
+      })
+    } finally {
+      await auditUnit.close()
+      await auditBackend.close()
+    }
+
     // Reopening must be idempotent: already copied keys are not duplicated or overwritten.
     const retried = await openDomain(label, createBackend(root))
     try {
