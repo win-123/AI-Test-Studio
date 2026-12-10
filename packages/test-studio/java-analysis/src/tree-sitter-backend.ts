@@ -158,9 +158,14 @@ function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; isV
   return { parameterTypes, isVarargs };
 }
 
-function argumentCount(node: TreeSitterJavaNode): number | undefined {
+function argumentExpressionsOf(node: TreeSitterJavaNode): TreeSitterJavaNode[] | undefined {
   const args = field(node, 'arguments');
-  return args ? namedChildrenOf(args).length : undefined;
+  if (!args) return undefined;
+  return namedChildrenOf(args).filter(child => child.type !== 'line_comment' && child.type !== 'block_comment');
+}
+
+function argumentCount(node: TreeSitterJavaNode): number | undefined {
+  return argumentExpressionsOf(node)?.length;
 }
 
 function inferredArgumentType(node: TreeSitterJavaNode): string | null {
@@ -190,8 +195,7 @@ function inferredArgumentType(node: TreeSitterJavaNode): string | null {
 }
 
 function argumentTypes(node: TreeSitterJavaNode): (string | null)[] | undefined {
-  const args = field(node, 'arguments');
-  return args ? namedChildrenOf(args).map(inferredArgumentType) : undefined;
+  return argumentExpressionsOf(node)?.map(inferredArgumentType);
 }
 
 function mapChildren(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxNode[] {
