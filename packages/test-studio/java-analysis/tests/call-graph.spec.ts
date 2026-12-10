@@ -151,6 +151,10 @@ describe('Java source-local call graph', () => {
     const call = callerSource.callSites[0];
     if (!call) throw new Error('Call fixture is incomplete');
     call.receiver = 'BillingService';
+    callerSource.imports = [
+      { name: 'one.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } },
+      { name: 'two.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } },
+    ];
     const makeBilling = (path: string, packageName: string, id: string): JavaParsedSource => {
       const base = source().declarations[0];
       if (!base) throw new Error('Type fixture is incomplete');
