@@ -42,7 +42,7 @@ export async function resolveAuthorizedJavaWorkspace(workspacePath: string | und
   return canonicalPath
 }
 
-type JavaAnalysisProject = { id: string; workspacePath?: string }
+type JavaAnalysisProject = { id: string; workspacePath?: string | undefined }
 type JavaAnalysisRouteDependencies = {
   getProject: (id: string) => JavaAnalysisProject | undefined
   getParserBackend: () => JavaParserBackend | null
