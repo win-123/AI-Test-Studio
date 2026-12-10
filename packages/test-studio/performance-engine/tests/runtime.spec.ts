@@ -35,7 +35,7 @@ describe('performance runtime detection', () => {
 
   it('reports missing tools without attempting installation', () => {
     const [k6, jmeter] = detectPerformanceRuntimes({ platform: 'darwin', pathValue: '' });
-    expect(k6.available).toBe(false);
-    expect(jmeter.available).toBe(false);
+    expect(k6?.available).toBe(false);
+    expect(jmeter?.available).toBe(false);
   });
 });
