@@ -54,6 +54,8 @@ export interface DomainSpec {
    * accept mixed generations even under the current unit stamp.
    */
   readonly compatibleVersions?: readonly number[]
+  /** Legacy table name to current table name; records are copied forward on open and retained in the legacy table. */
+  readonly legacyTables?: Readonly<Record<string, string>>
   /**
    * What `open` does with a stored table record that fails its zod schema.
    * Absent (the default), the whole open rejects with `invalid-record` —
@@ -137,6 +139,16 @@ export function defineDomain<S extends DomainSpec>(spec: S): S {
       throw new Error(`domain '${spec.name}' table name '${table}' must match ${UNIT_NAME_RE}`)
     }
   }
+  const legacyTargets = new Set<string>()
+  for (const [legacy, current] of Object.entries(spec.legacyTables ?? {})) {
+    if (!UNIT_NAME_RE.test(legacy) || Object.hasOwn(spec.tables, legacy)) {
+      throw new Error(`domain '${spec.name}' legacy table name '${legacy}' is invalid or shadows a current table`)
+    }
+    if (!Object.hasOwn(spec.tables, current) || legacyTargets.has(current)) {
+      throw new Error(`domain '${spec.name}' legacy table '${legacy}' must map to a unique declared table; got '${current}'`)
+    }
+    legacyTargets.add(current)
+  }
   if (spec.global !== undefined && spec.global.schema.safeParse(null).success) {
     throw new Error(
       `domain '${spec.name}' global schema must not accept null: `
@@ -155,7 +167,7 @@ export function descriptorOf(spec: DomainSpec): KvUnitDescriptor {
   return {
     name: spec.name,
     version: spec.version,
-    tables: Object.keys(spec.tables),
+    tables: [...Object.keys(spec.tables), ...Object.keys(spec.legacyTables ?? {})],
     hasGlobal: spec.global !== undefined,
     ...spec.layout === undefined ? {} : { layout: spec.layout },
     ...spec.compatibleVersions === undefined ? {} : { compatibleVersions: spec.compatibleVersions },
