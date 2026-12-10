@@ -82,13 +82,13 @@ function signatureArity(signature: string | null): number | null {
 }
 
 function normalizeTypeName(type: string): string {
-  return type.trim().replace(/\\s+/g, '').replace(/<.*>$/, '').replace(/\\[\\]$/, '[]');
+  return type.trim().replace(/\s+/g, '').replace(/<.*>$/, '').replace(/\[\]$/, '[]');
 }
 
 const PRIMITIVE_TYPES = new Set(['boolean', 'byte', 'short', 'char', 'int', 'long', 'float', 'double']);
 const BOXED_TYPES: Record<string, string> = {
   'java.lang.Boolean': 'boolean', Boolean: 'boolean',
-  'java.lang.Byte': 'byte', Byte: 'byte,
+  'java.lang.Byte': 'byte', Byte: 'byte',
   'java.lang.Short': 'short', Short: 'short',
   'java.lang.Character': 'char', Character: 'char',
   'java.lang.Integer': 'int', Integer: 'int',
