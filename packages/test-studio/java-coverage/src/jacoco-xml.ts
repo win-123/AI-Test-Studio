@@ -42,7 +42,7 @@ function decodeXml(value: string): string {
     }
     return String.fromCodePoint(codePoint);
   });
-  if (/&(?!(?:#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);)/i.test(decoded)) {
+  if (/&(?!(?:#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);)/i.test(decoded)) {
     throw new Error('Unknown or malformed XML entity reference');
   }
   return decoded;
@@ -79,7 +79,11 @@ function parseXml(xml: string): XmlNode {
     if (xml.slice(cursor, token.index).trim()) throw new Error('Unexpected text in JaCoCo XML');
     cursor = tokens.lastIndex;
     const raw = token[0];
-    if (raw.startsWith('<!--') || raw.startsWith('<?') || raw.startsWith('<![CDATA[')) continue;
+    if (raw.startsWith('<!--') || raw.startsWith('<?')) continue;
+    if (raw.startsWith('<![CDATA[')) {
+      if (raw.slice(9, -3).trim()) throw new Error('Unexpected CDATA content in JaCoCo XML');
+      continue;
+    }
     if (raw.startsWith('</')) {
       const closing = raw.slice(2, -1).trim();
       const current = stack.pop();
@@ -195,11 +199,15 @@ function sumCounters(packages: JavaCoveragePackage[]): CoverageCounter[] {
       const current = totals.get(counter.type) ?? { missed: 0, covered: 0 };
       current.missed += counter.missed;
       current.covered += counter.covered;
+      if (!Number.isSafeInteger(current.missed) || !Number.isSafeInteger(current.covered)) {
+        throw new Error(`JaCoCo ${counter.type} aggregate exceeds the safe integer range`);
+      }
       totals.set(counter.type, current);
     }
   }
   return [...totals].map(([type, value]) => {
     const total = value.missed + value.covered;
+    if (!Number.isSafeInteger(total)) throw new Error(`JaCoCo ${type} aggregate total exceeds the safe integer range`);
     return { type, ...value, total, percentage: total === 0 ? null : value.covered / total * 100 };
   });
 }
