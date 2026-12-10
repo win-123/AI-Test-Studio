@@ -75,6 +75,27 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]).toMatchObject({ resolution: 'resolved', targetId: targetMethod.id, reason: 'cross-file-type-match' });
   });
 
+  it('resolves a fully qualified type receiver across selected source files', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'demo.billing.BillingService';
+    call.name = 'charge';
+    const base = callerSource.declarations[0];
+    const method = callerSource.declarations[2];
+    if (!base || !method) throw new Error('Billing fixture is incomplete');
+    const targetType = { ...base, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.billing.BillingService' };
+    const targetMethod = { ...method, id: 'Billing#method:charge:1', name: 'charge', qualifiedName: 'demo.billing.BillingService.charge', ownerId: targetType.id, signature: 'charge(String)' };
+    const billingSource: JavaParsedSource = {
+      ...source(), path: 'src/BillingService.java', packageName: 'demo.billing',
+      declarations: [targetType, targetMethod], imports: [], callSites: [],
+    };
+    const graph = buildJavaCallGraph([callerSource, billingSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: targetMethod.id, reason: 'cross-file-type-match',
+    });
+  });
+
   it('does not match wildcard imports by a partial package-name prefix', () => {
     const callerSource = source();
     const call = callerSource.callSites[0];
