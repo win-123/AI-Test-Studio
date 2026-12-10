@@ -7,7 +7,7 @@
  */
 
 /** Allowed format for unit and table names: safe as a file name and as a SQL identifier segment without escaping. */
-export const UNIT_NAME_RE = /^[a-z][a-z0-9_]*$/
+export const UNIT_NAME_RE = /^[a-z][a-zA-Z0-9_]*$/
 
 /**
  * One registered backend. A backend owns exactly one medium and shares its
