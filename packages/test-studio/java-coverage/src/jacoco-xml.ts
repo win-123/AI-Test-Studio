@@ -246,6 +246,19 @@ function assertCountersMatchChildren(
   }
 }
 
+function collectPackageNodes(node: XmlNode): XmlNode[] {
+  return [
+    ...children(node, 'package'),
+    ...children(node, 'group').flatMap(collectPackageNodes),
+  ];
+}
+
+function validateGroupAggregates(group: XmlNode): void {
+  const childNodes = [...children(group, 'group'), ...children(group, 'package')];
+  for (const childGroup of children(group, 'group')) validateGroupAggregates(childGroup);
+  if (childNodes.length > 0) assertCountersMatchChildren(group, childNodes, 'group');
+}
+
 function sumCounters(packages: JavaCoveragePackage[]): CoverageCounter[] {
   const totals = new Map<JaCoCoCounterType, { missed: number; covered: number }>();
   for (const pkg of packages) {
@@ -272,7 +285,12 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('maxBytes must be a positive safe integer');
   if (new TextEncoder().encode(xml).byteLength > maxBytes) throw new Error('JaCoCo XML exceeds the configured size limit');
   const report = parseXml(xml);
-  const packageNodes = children(report, 'package');
+  const topLevelGroups = children(report, 'group');
+  const topLevelNodes = topLevelGroups.length > 0 ? topLevelGroups : children(report, 'package');
+  for (const group of topLevelGroups) validateGroupAggregates(group);
+  const packageNodes = topLevelNodes.flatMap((node) => (
+    node.name === 'package' ? [node] : collectPackageNodes(node)
+  ));
   const packages: JavaCoveragePackage[] = packageNodes.map((pkg) => {
     const classNodes = children(pkg, 'class');
     const classes = classNodes.map(parseClass);
@@ -295,9 +313,7 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
   });
 
   const reportCounters = counters(report);
-  if (packageNodes.length > 0 && children(report, 'group').length === 0) {
-    assertCountersMatchChildren(report, packageNodes, 'report');
-  }
+  if (topLevelNodes.length > 0) assertCountersMatchChildren(report, topLevelNodes, 'report');
   const aggregate = reportCounters.length ? reportCounters : sumCounters(packages);
   const totals = {
     classes: counterFor(aggregate, 'CLASS'),
