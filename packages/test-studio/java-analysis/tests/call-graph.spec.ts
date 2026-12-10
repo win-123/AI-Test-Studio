@@ -231,6 +231,31 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('does not resolve a unique constructor when argument type evidence is incomplete', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    const type = parsed.declarations[0];
+    if (!call || !type) throw new Error('Constructor fixture is incomplete');
+    call.kind = 'objectCreationExpression';
+    call.name = 'A';
+    call.argumentCount = 1;
+    call.argumentTypes = [null];
+    parsed.declarations.push({
+      ...parsed.declarations[1]!,
+      id: 'A#constructor:1',
+      kind: 'constructorDeclaration',
+      name: 'A',
+      qualifiedName: 'demo.A.A',
+      ownerId: type.id,
+      signature: 'A(String)',
+    });
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+    });
+    expect(graph.resolvedCount).toBe(0);
+  });
+
   it('keeps call sites without a caller declaration out of the graph', () => {
     const parsed = source();
     const call = parsed.callSites[0];
