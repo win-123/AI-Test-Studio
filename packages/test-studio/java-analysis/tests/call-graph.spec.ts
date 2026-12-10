@@ -23,18 +23,30 @@ function source(overrides: Partial<JavaParsedSource> = {}): JavaParsedSource {
     path: 'src/A.java', parser: { id: 'tree-sitter-java', grammarVersion: '0.23.5' },
     packageName: 'demo', imports: [], declarations: [type, caller, target],
     callSites: [{ id: 'call-1', kind: 'methodInvocation', callerDeclarationId: caller.id,
-      name: 'work', receiver: null, argumentCount: 1,
+      name: 'work', receiver: null, argumentCount: 1, argumentTypes: ['java.lang.String'],
       range: { startOffset: 20, endOffset: 30, startLine: 3, endLine: 3 } }],
     diagnostics: [], ...overrides,
   };
 }
 
 describe('Java source-local call graph', () => {
-  it('resolves a unique same-type method by name and arity', () => {
+  it('resolves a unique same-type method when argument type evidence is complete', () => {
     const graph = buildJavaCallGraph([source()]);
     expect(graph.nodes).toHaveLength(2);
     expect(graph.edges).toMatchObject([{ resolution: 'resolved', targetId: 'A#method:work:2', reason: 'same-type-match' }]);
     expect(graph.resolvedCount).toBe(1);
+  });
+
+  it('does not label an arity-only match as resolved when argument types are unknown', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.argumentTypes = [null];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+    });
+    expect(graph.resolvedCount).toBe(0);
   });
 
   it('rejects a same-arity overload when a known primitive argument cannot match a String parameter', () => {
