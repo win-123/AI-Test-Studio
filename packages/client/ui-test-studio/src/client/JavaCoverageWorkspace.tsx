@@ -12,6 +12,9 @@ import {
 } from '@ai-test-studio/java-coverage'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import type { JavaCoverageReport, JavaBytecodeAnalysis, JavaSourceAnalysis } from '@ai-test-studio/java-coverage'
+import type { JavaArchiveInventory } from '@ai-test-studio/java-coverage'
+import { validateImportedJaCoCoReport } from '@ai-test-studio/java-coverage'
+import { compareCoverageSnapshots } from './java-coverage-delta.js'
 import css from './TestStudioPage.module.css'
 
 type Project = { id: string; name: string }
@@ -20,7 +23,7 @@ type SavedSnapshot = {
   id: string
   reportName: string
   importedAt: string
-  counters: Array<{ type: string; percentage: number | null }>
+  counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }>
   uncoveredMethodCount: number
 }
 
@@ -43,6 +46,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   const [message, setMessage] = useState('请选择项目并导入 JaCoCo XML、Java 源码或 class 文件。')
   const [busy, setBusy] = useState(false)
   const [savedSnapshots, setSavedSnapshots] = useState<SavedSnapshot[]>([])
+  const [beforeSnapshotId, setBeforeSnapshotId] = useState('')
+  const [afterSnapshotId, setAfterSnapshotId] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -95,6 +100,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       if (file.size > 20 * 1024 * 1024) throw new Error('JaCoCo XML exceeds the 20 MiB file-size limit')
       const xml = await file.text()
       const parsed = importJaCoCoXml(xml)
+      const validationIssues = validateImportedJaCoCoReport(parsed)
+      if (validationIssues.length) throw new Error(validationIssues[0])
       setReport(parsed)
       setMessage('JaCoCo 报告已导入：' + file.name + '。覆盖率仅代表报告中的运行时采集结果。')
     } catch (error) { setMessage('JaCoCo 导入失败：' + readError(error)) }
@@ -191,6 +198,11 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     setMessage('当前会话的白盒分析数据已清空。')
   }
 
+  const beforeSnapshot = savedSnapshots.find(snapshot => snapshot.id === beforeSnapshotId)
+  const afterSnapshot = savedSnapshots.find(snapshot => snapshot.id === afterSnapshotId)
+  const snapshotDelta = beforeSnapshot && afterSnapshot && beforeSnapshot.id !== afterSnapshot.id
+    ? compareCoverageSnapshots(beforeSnapshot, afterSnapshot)
+    : []
   const totalCounters = report?.totals
   return <div className={css.content}>
     <section className={css.apiToolbar}>
@@ -220,6 +232,19 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
           const method = snapshot.counters.find(counter => counter.type === 'METHOD')
           return <article className={css.historyItem} key={snapshot.id}><span className={css.capabilityDot}/><span><strong>{snapshot.reportName}</strong><small>{new Date(snapshot.importedAt).toLocaleString()} · 未覆盖方法 {snapshot.uncoveredMethodCount}</small><small>行 {percent(line?.percentage)} · 分支 {percent(branch?.percentage)} · 方法 {percent(method?.percentage)}</small></span></article>
         })}</div>}
+    </section>
+
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>JaCoCo 快照前后对比</h2><span>RUNTIME COUNTER DELTA</span></div>
+      <p className={css.apiStatus}>选择同一项目下的两份已导入报告。变化表示报告之间的差异，不代表某次 API 执行造成了覆盖率变化。</p>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>对比基线（之前）</label><select value={beforeSnapshotId} onChange={event => setBeforeSnapshotId(event.target.value)} disabled={!projectId}><option value="">选择较早快照</option>{savedSnapshots.map(snapshot => <option key={snapshot.id} value={snapshot.id}>{snapshot.reportName} · {new Date(snapshot.importedAt).toLocaleString()}</option>)}</select></div>
+        <div className={css.editorField}><label>对比结果（之后）</label><select value={afterSnapshotId} onChange={event => setAfterSnapshotId(event.target.value)} disabled={!projectId}><option value="">选择较新快照</option>{savedSnapshots.map(snapshot => <option key={snapshot.id} value={snapshot.id}>{snapshot.reportName} · {new Date(snapshot.importedAt).toLocaleString()}</option>)}</select></div>
+      </div>
+      {!beforeSnapshot || !afterSnapshot ? <p className={css.apiStatus}>请选择两份快照以计算覆盖率变化。</p> : beforeSnapshot.id === afterSnapshot.id ? <p className={css.apiStatus}>基线和对比结果不能是同一份快照。</p> : snapshotDelta.length === 0 ? <p className={css.apiStatus}>两份报告没有可比较的共同 JaCoCo 计数器。</p> : <>
+        <div className={css.performanceHistoryList}>{snapshotDelta.map(delta => <article className={css.historyItem} key={delta.type}><span className={css.capabilityDot}/><span><strong>{delta.type}</strong><small>覆盖项变化：{delta.coveredDelta === null ? '不可比较' : (delta.coveredDelta > 0 ? '+' : '') + delta.coveredDelta} · 总项变化：{delta.totalDelta === null ? '不可比较' : (delta.totalDelta > 0 ? '+' : '') + delta.totalDelta}</small><small>覆盖率变化：{delta.percentagePointDelta === null ? '—（报告缺失或覆盖率为空）' : (delta.percentagePointDelta > 0 ? '+' : '') + delta.percentagePointDelta.toFixed(1) + ' 个百分点'}</small></span></article>)}</div>
+        <p className={css.apiStatus}>未覆盖方法数量：{beforeSnapshot.uncoveredMethodCount} → {afterSnapshot.uncoveredMethodCount}（数量差 {(afterSnapshot.uncoveredMethodCount - beforeSnapshot.uncoveredMethodCount) > 0 ? '+' : ''}{afterSnapshot.uncoveredMethodCount - beforeSnapshot.uncoveredMethodCount}）。该数量来自报告摘要；由于快照只保留最多 200 个未覆盖方法标识，本阶段不推断完整方法级变化。</p>
+      </>}
     </section>
 
     <section className={css.performanceMetricGrid}>

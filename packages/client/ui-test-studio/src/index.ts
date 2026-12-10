@@ -1433,7 +1433,7 @@ export async function apply(ctx: Context): Promise<void> {
         importedAt: new Date().toISOString(),
       })
       if (!parsed.success) return jsonError('Java coverage snapshot is invalid or exceeds storage limits.')
-      await javaCoverageSnapshots.set(parsed.data.id, parsed.data)
+      await javaCoverageSnapshots.put(parsed.data.id, parsed.data)
       return Response.json({ snapshot: parsed.data }, { status: 201, headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       return jsonError(error instanceof Error ? error.message : 'Unable to save Java coverage snapshot.')

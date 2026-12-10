@@ -148,8 +148,6 @@ export type StoredJavaCoverageSnapshot = z.infer<typeof javaCoverageSnapshotSche
 /**
  * Version 7 adds durable Java white-box summaries; version 8 links API executions to same-project snapshots.
  * Raw source, class bytes, archives, API URLs and credentials are never persisted here.
- */
-
  * Older v1-v5 workspace records remain readable.
  */
 export const apiTestStudioDomain = defineDomain({
