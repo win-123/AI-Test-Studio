@@ -14,7 +14,7 @@ import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
 import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
-import { apiTestStudioDomain } from './domain-store.js'
+import { apiTestStudioDomain, javaCoverageSnapshotSchema } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -164,6 +164,7 @@ export async function apply(ctx: Context): Promise<void> {
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
+  const javaCoverageSnapshots = domain.table('javaCoverageSnapshots')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const register = (path: string, methods: readonly ConnectionFetchMethod[], fetch: (request: Request) => Promise<Response>) =>
     ctx.connection.fetch.register({ path, methods, requestBody: 'buffered', fetch })
@@ -1402,6 +1403,37 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }), 'ai-test-studio: durable performance report history')
 
+  ctx.effect(() => register('/api/test-studio/java-coverage/snapshots', ['GET'], async request => {
+    const projectId = new URL(request.url).searchParams.get('projectId')
+    if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
+    if (!projects.has(projectId)) return jsonError('Project was not found.', 404)
+    const snapshots = [...javaCoverageSnapshots.entries()]
+      .map(([, snapshot]) => snapshot)
+      .filter(snapshot => snapshot.projectId === projectId)
+      .sort((a, b) => b.importedAt.localeCompare(a.importedAt))
+      .slice(0, 50)
+    return Response.json({ snapshots }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: Java coverage snapshot history')
+
+  ctx.effect(() => register('/api/test-studio/java-coverage/snapshots', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.has(value.projectId)) {
+        return jsonError('A valid existing project id is required.', 404)
+      }
+      const parsed = javaCoverageSnapshotSchema.safeParse({
+        ...value,
+        id: `java-${randomUUID()}`,
+        importedAt: new Date().toISOString(),
+      })
+      if (!parsed.success) return jsonError('Java coverage snapshot is invalid or exceeds storage limits.')
+      await javaCoverageSnapshots.set(parsed.data.id, parsed.data)
+      return Response.json({ snapshot: parsed.data }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : 'Unable to save Java coverage snapshot.')
+    }
+  }), 'ai-test-studio: durable Java coverage snapshot')
+
   ctx.effect(() => register('/api/test-studio/reports', ['GET'], async request => {
     const projectId = new URL(request.url).searchParams.get('projectId')
     if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
@@ -1415,6 +1447,20 @@ export async function apply(ctx: Context): Promise<void> {
     for (const [, run] of executions.entries()) {
       if (run.projectId !== projectId) continue
       reports.push({ id: run.id, projectId, category: 'api', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow', scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion, total: run.total, passed: run.passed, failed: run.failed, message: run.message })
+    }
+    for (const [, snapshot] of javaCoverageSnapshots.entries()) {
+      if (snapshot.projectId !== projectId) continue
+      const lineCounter = snapshot.counters.find(counter => counter.type === 'LINE')
+      const branchCounter = snapshot.counters.find(counter => counter.type === 'BRANCH')
+      const methodCounter = snapshot.counters.find(counter => counter.type === 'METHOD')
+      reports.push({
+        id: snapshot.id, projectId, category: 'java-coverage', status: 'imported',
+        startedAt: snapshot.importedAt, finishedAt: snapshot.importedAt, durationMs: 0,
+        title: snapshot.reportName, lineCoverage: lineCounter?.percentage ?? null,
+        branchCoverage: branchCounter?.percentage ?? null, methodCoverage: methodCounter?.percentage ?? null,
+        uncoveredMethodCount: snapshot.uncoveredMethodCount, endpointCount: snapshot.endpointCount,
+        apiCaseCount: snapshot.apiCaseCount,
+      })
     }
     if (project.workspacePath) {
       try {
@@ -1443,7 +1489,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
-    return Response.json({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }, { headers: { 'cache-control': 'no-store' } })
+    return Response.json({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance', 'java-coverage'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: unified project report center')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {
