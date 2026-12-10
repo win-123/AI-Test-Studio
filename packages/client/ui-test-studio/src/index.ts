@@ -14,7 +14,7 @@ import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
 import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
 import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
-import { apiTestStudioDomain, javaCoverageSnapshotSchema } from './domain-store.js'
+import { apiTestStudioDomain, javaCoverageSnapshotSchema, javaCoverageComparisonSchema } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredScenario, StoredSecret } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -165,6 +165,7 @@ export async function apply(ctx: Context): Promise<void> {
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
   const javaCoverageSnapshots = domain.table('javaCoverageSnapshots')
+  const javaCoverageComparisons = domain.table('javaCoverageComparisons')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const register = (path: string, methods: readonly ConnectionFetchMethod[], fetch: (request: Request) => Promise<Response>) =>
     ctx.connection.fetch.register({ path, methods, requestBody: 'buffered', fetch })
@@ -1440,6 +1441,78 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }), 'ai-test-studio: durable Java coverage snapshot')
 
+  ctx.effect(() => register('/api/test-studio/java-coverage/comparisons', ['GET'], async request => {
+    const projectId = new URL(request.url).searchParams.get('projectId')
+    if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
+    if (!projects.get(projectId)) return jsonError('Project was not found.', 404)
+    const comparisons = [...javaCoverageComparisons.entries()]
+      .map(([, comparison]) => comparison)
+      .filter(comparison => comparison.projectId === projectId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 50)
+    return Response.json({ comparisons }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: Java coverage comparison history')
+
+  ctx.effect(() => register('/api/test-studio/java-coverage/comparisons', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.projectId)) {
+        return jsonError('A valid project id is required.')
+      }
+      if (!projects.get(value.projectId)) return jsonError('Project was not found.', 404)
+      if (typeof value.beforeSnapshotId !== 'string' || typeof value.afterSnapshotId !== 'string' ||
+          !/^java-[a-z0-9-]{1,80}$/.test(value.beforeSnapshotId) || !/^java-[a-z0-9-]{1,80}$/.test(value.afterSnapshotId)) {
+        return jsonError('Two valid Java coverage snapshot references are required.')
+      }
+      if (value.beforeSnapshotId === value.afterSnapshotId) return jsonError('Choose two different Java coverage snapshots.')
+      const before = javaCoverageSnapshots.get(value.beforeSnapshotId)
+      const after = javaCoverageSnapshots.get(value.afterSnapshotId)
+      if (!before || !after) return jsonError('A selected Java coverage snapshot was not found.', 404)
+      if (before.projectId !== value.projectId || after.projectId !== value.projectId) {
+        return jsonError('Both Java coverage snapshots must belong to the selected project.', 409)
+      }
+      const types = ['INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS'] as const
+      const beforeCounters = new Map(before.counters.map(counter => [counter.type, counter]))
+      const afterCounters = new Map(after.counters.map(counter => [counter.type, counter]))
+      const counters = types.flatMap(type => {
+        const left = beforeCounters.get(type) ?? null
+        const right = afterCounters.get(type) ?? null
+        if (!left && !right) return []
+        return [{
+          type,
+          beforeCovered: left?.covered ?? null,
+          afterCovered: right?.covered ?? null,
+          coveredDelta: left && right ? right.covered - left.covered : null,
+          beforeTotal: left?.total ?? null,
+          afterTotal: right?.total ?? null,
+          totalDelta: left && right ? right.total - left.total : null,
+          beforePercentage: left?.percentage ?? null,
+          afterPercentage: right?.percentage ?? null,
+          percentagePointDelta: left?.percentage != null && right?.percentage != null
+            ? Number((right.percentage - left.percentage).toFixed(4))
+            : null,
+        }]
+      })
+      const parsed = javaCoverageComparisonSchema.safeParse({
+        id: `java-delta-${randomUUID()}`,
+        projectId: value.projectId,
+        beforeSnapshotId: before.id,
+        afterSnapshotId: after.id,
+        beforeReportName: before.reportName,
+        afterReportName: after.reportName,
+        createdAt: new Date().toISOString(),
+        beforeUncoveredMethodCount: before.uncoveredMethodCount,
+        afterUncoveredMethodCount: after.uncoveredMethodCount,
+        counters,
+      })
+      if (!parsed.success) return jsonError('Java coverage comparison is invalid or exceeds storage limits.')
+      await javaCoverageComparisons.set(parsed.data.id, parsed.data)
+      return Response.json({ comparison: parsed.data }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : 'Unable to save Java coverage comparison.')
+    }
+  }), 'ai-test-studio: durable Java coverage comparison')
+
   ctx.effect(() => register('/api/test-studio/reports', ['GET'], async request => {
     const projectId = new URL(request.url).searchParams.get('projectId')
     if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
@@ -1453,6 +1526,22 @@ export async function apply(ctx: Context): Promise<void> {
     for (const [, run] of executions.entries()) {
       if (run.projectId !== projectId) continue
       reports.push({ id: run.id, projectId, category: 'api', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow', scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion, total: run.total, passed: run.passed, failed: run.failed, message: run.message })
+    }
+    for (const [, comparison] of javaCoverageComparisons.entries()) {
+      if (comparison.projectId !== projectId) continue
+      const line = comparison.counters.find(counter => counter.type === 'LINE')
+      const branch = comparison.counters.find(counter => counter.type === 'BRANCH')
+      const method = comparison.counters.find(counter => counter.type === 'METHOD')
+      reports.push({
+        id: comparison.id, projectId, category: 'java-coverage-delta', status: 'compared',
+        startedAt: comparison.createdAt, finishedAt: comparison.createdAt, durationMs: 0,
+        title: comparison.beforeReportName + ' → ' + comparison.afterReportName,
+        beforeSnapshotId: comparison.beforeSnapshotId, afterSnapshotId: comparison.afterSnapshotId,
+        linePercentagePointDelta: line?.percentagePointDelta ?? null,
+        branchPercentagePointDelta: branch?.percentagePointDelta ?? null,
+        methodPercentagePointDelta: method?.percentagePointDelta ?? null,
+        uncoveredMethodCountDelta: comparison.afterUncoveredMethodCount - comparison.beforeUncoveredMethodCount,
+      })
     }
     for (const [, snapshot] of javaCoverageSnapshots.entries()) {
       if (snapshot.projectId !== projectId) continue
@@ -1495,7 +1584,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
-    return Response.json({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance', 'java-coverage'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }, { headers: { 'cache-control': 'no-store' } })
+    return Response.json({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance', 'java-coverage', 'java-coverage-delta'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: unified project report center')
 
   ctx.effect(() => register('/api/test-studio/performance/runs/item', ['GET'], async request => {

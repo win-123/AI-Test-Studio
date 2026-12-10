@@ -10,6 +10,7 @@ import {
   apiTestStudioDomain,
   secretMetadataSchema,
   javaCoverageSnapshotSchema,
+  javaCoverageComparisonSchema,
 } from '../src/domain-store.js'
 
 describe('AI Test Studio durable records', () => {
@@ -49,12 +50,13 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens v1-v7 workspaces while adding Java evidence snapshots and execution links', () => {
-    expect(apiTestStudioDomain.version).toBe(8)
-    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6, 7])
+  it('opens v1-v8 workspaces while adding persisted Java coverage comparisons', () => {
+    expect(apiTestStudioDomain.version).toBe(9)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('javaCoverageSnapshots')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('javaCoverageComparisons')
   })
 
   it('persists bounded Java white-box summaries without raw source or class content', () => {
@@ -69,6 +71,29 @@ describe('AI Test Studio durable records', () => {
     expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, rawSource: 'class Secret {}' }).success).toBe(false)
     expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, uncoveredMethods: Array.from({ length: 201 }, () => snapshot.uncoveredMethods[0]) }).success).toBe(false)
     expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, apiLinkStatusCounts: [{ status: 'linked', count: 1 }] }).success).toBe(false)
+  })
+
+  it('persists bounded same-project Java coverage comparison summaries without raw evidence', () => {
+    const comparison = {
+      id: 'java-delta-comparison-1',
+      projectId: 'project-1',
+      beforeSnapshotId: 'java-snapshot-before',
+      afterSnapshotId: 'java-snapshot-after',
+      beforeReportName: 'baseline.xml',
+      afterReportName: 'after.xml',
+      createdAt: new Date(0).toISOString(),
+      beforeUncoveredMethodCount: 8,
+      afterUncoveredMethodCount: 5,
+      counters: [{
+        type: 'LINE', beforeCovered: 4, afterCovered: 7, coveredDelta: 3,
+        beforeTotal: 10, afterTotal: 10, totalDelta: 0,
+        beforePercentage: 40, afterPercentage: 70, percentagePointDelta: 30,
+      }],
+    }
+    expect(javaCoverageComparisonSchema.safeParse(comparison).success).toBe(true)
+    expect(javaCoverageComparisonSchema.safeParse({ ...comparison, rawJaCoCoXml: '<report/>' }).success).toBe(false)
+    expect(javaCoverageComparisonSchema.safeParse({ ...comparison, counters: Array.from({ length: 7 }, () => comparison.counters[0]) }).success).toBe(false)
+    expect(javaCoverageComparisonSchema.safeParse({ ...comparison, beforeSnapshotId: '../outside' }).success).toBe(false)
   })
 
   it('accepts optional project and scenario links on API execution records while keeping legacy records valid', () => {
