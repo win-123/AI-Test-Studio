@@ -13,6 +13,7 @@ import {
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import type { JavaCoverageReport, JavaBytecodeAnalysis, JavaSourceAnalysis } from '@ai-test-studio/java-coverage'
 import { compareCoverageSnapshots } from './java-coverage-delta.js'
+import { validateImportedJaCoCoReport } from './java-coverage-validation.js'
 import css from './TestStudioPage.module.css'
 
 type Project = { id: string; name: string }
@@ -98,6 +99,8 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       if (file.size > 20 * 1024 * 1024) throw new Error('JaCoCo XML exceeds the 20 MiB file-size limit')
       const xml = await file.text()
       const parsed = importJaCoCoXml(xml)
+      const validationIssues = validateImportedJaCoCoReport(parsed)
+      if (validationIssues.length) throw new Error(validationIssues[0])
       setReport(parsed)
       setMessage('JaCoCo 报告已导入：' + file.name + '。覆盖率仅代表报告中的运行时采集结果。')
     } catch (error) { setMessage('JaCoCo 导入失败：' + readError(error)) }
