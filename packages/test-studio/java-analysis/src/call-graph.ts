@@ -17,7 +17,7 @@ export interface JavaCallGraphEdge {
   callSiteId: string;
   targetId: string | null;
   resolution: JavaCallResolution;
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'insufficient-argument-type-information';
 }
 
 export interface JavaCallGraph {
@@ -140,6 +140,10 @@ function definitelyIncompatibleArgument(actualValue: string, expectedValue: stri
     && simpleActual !== simpleExpected;
 }
 
+function hasCompleteArgumentTypeEvidence(call: JavaCallSite): boolean {
+  return call.argumentTypes !== undefined && call.argumentTypes.every(type => type !== null);
+}
+
 function argumentTypesAreCompatible(call: JavaCallSite, signature: string | null): boolean {
   if (!call.argumentTypes) return true;
   const parameters = signatureParameterTypes(signature);
@@ -246,6 +250,9 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         const match = candidateMethods(sources, source, caller, call, byId);
         candidates = match.candidates;
         reason = match.reason;
+        if (candidates.length === 1 && !hasCompleteArgumentTypeEvidence(call)) {
+          reason = 'insufficient-argument-type-information';
+        }
       } else {
         // Resolve object creation through the same package/import-aware type index
         // as type-qualified method calls. Never infer a constructor from name alone.
@@ -260,13 +267,18 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
             && argumentTypesAreCompatible(call, declaration.signature)));
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
-            const crossFile = !source.declarations.some(declaration => declaration.id === targetType.id);
-            reason = crossFile ? 'cross-file-constructor-match' : 'same-type-match';
+            if (!hasCompleteArgumentTypeEvidence(call)) {
+              reason = 'insufficient-argument-type-information';
+            } else {
+              const crossFile = !source.declarations.some(declaration => declaration.id === targetType.id);
+              reason = crossFile ? 'cross-file-constructor-match' : 'same-type-match';
+            }
           }
         }
       }
 
-      const resolution: JavaCallResolution = reason === 'ambiguous-type-receiver' || candidates.length > 1 ? 'ambiguous' : candidates.length === 1 ? 'resolved' : 'unresolved';
+      const resolution: JavaCallResolution = reason === 'ambiguous-type-receiver' || candidates.length > 1 ? 'ambiguous'
+        : candidates.length === 1 && reason !== 'insufficient-argument-type-information' ? 'resolved' : 'unresolved';
       const target = resolution === 'resolved' ? candidates[0] : undefined;
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,
