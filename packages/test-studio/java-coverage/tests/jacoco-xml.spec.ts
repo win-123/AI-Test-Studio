@@ -91,7 +91,7 @@ describe('importJaCoCoXml', () => {
     const nested = '<report>' + '<x>'.repeat(130) + '</x>'.repeat(130) + '</report>';
     expect(() => importJaCoCoXml(nested)).toThrow(/nesting depth/);
 
-    const result = importJaCoCoXml('<report><package><counter type="LINE" missed="9" covered="1"/></package><counter type="LINE" missed="1" covered="3"/></report>');
+    const result = importJaCoCoXml('<report><package><sourcefile><counter type="LINE" missed="9" covered="1"/></sourcefile><counter type="LINE" missed="9" covered="1"/></package><counter type="LINE" missed="1" covered="3"/></report>');
     expect(result.totals.lines).toMatchObject({ missed: 1, covered: 3, total: 4, percentage: 75 });
   });
 
