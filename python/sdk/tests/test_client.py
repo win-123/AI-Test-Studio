@@ -1202,7 +1202,7 @@ def test_client_custom_runtime_still_receives_packaged_ripgrep_path(
     client = HarnessClient(HarnessConfig(dsh_bin=str(custom_runtime), dsh_home=str(tmp_path / "home")))
     env: dict[str, str] = {}
 
-    assert client._default_launch_args(env) == (str(custom_runtime.resolve()),)
+    assert client._default_launch_args(env) == (str(custom_runtime.resolve()), "--profile", "sdk")
     assert env["DSH_INTERNAL_RIPGREP_PATH"] == "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg"
 
 
