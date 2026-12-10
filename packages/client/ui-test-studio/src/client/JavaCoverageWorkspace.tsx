@@ -13,8 +13,10 @@ import {
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import type { JavaCoverageReport, JavaBytecodeAnalysis, JavaSourceAnalysis } from '@ai-test-studio/java-coverage'
 import { compareCoverageSnapshots } from './java-coverage-delta.js'
-import { validateImportedJaCoCoReport } from './java-coverage-validation.js'
+import { validateImportedJaCoCoReport } from '@ai-test-studio/java-coverage'
 import css from './TestStudioPage.module.css'
+
+import type { JavaArchiveInventory } from '@ai-test-studio/java-coverage'
 
 type Project = { id: string; name: string }
 type ApiLink = ReturnType<typeof linkApiCasesToSpringJavaCoverage>[number]
