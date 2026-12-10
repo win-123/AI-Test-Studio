@@ -107,7 +107,7 @@ describe('importJaCoCoXml', () => {
 
   it('does not compare package LINE totals with summed class LINE totals', () => {
     const result = importJaCoCoXml(
-      '<report><package><class><counter type="LINE" missed="0" covered="2"/></class><class><counter type="LINE" missed="0" covered="2"/></class><counter type="LINE" missed="0" covered="3"/></package><counter type="LINE" missed="0" covered="3"/></report>',
+      '<report><package><class><counter type="LINE" missed="0" covered="2"/></class><class><counter type="LINE" missed="0" covered="2"/></class><sourcefile><counter type="LINE" missed="0" covered="3"/></sourcefile><counter type="LINE" missed="0" covered="3"/></package><counter type="LINE" missed="0" covered="3"/></report>',
     );
     expect(result.totals.lines?.covered).toBe(3);
   });
