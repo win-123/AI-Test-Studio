@@ -110,23 +110,33 @@ function definitelyIncompatibleArgument(actualValue: string, expectedValue: stri
   const expected = normalizeTypeName(expectedValue);
   if (!actual || !expected) return false;
   if (actual === 'null') return PRIMITIVE_TYPES.has(expected);
+
   const actualPrimitive = BOXED_TYPES[actual] ?? actual;
   const expectedPrimitive = BOXED_TYPES[expected] ?? expected;
   const actualIsPrimitive = PRIMITIVE_TYPES.has(actualPrimitive);
   const expectedIsPrimitive = PRIMITIVE_TYPES.has(expectedPrimitive);
-  if (actualIsPrimitive || expectedIsPrimitive) {
-    if (!actualIsPrimitive || !expectedIsPrimitive) return true;
-    return actualPrimitive !== expectedPrimitive
-      && !(NUMERIC_WIDENING[actualPrimitive] ?? []).includes(expectedPrimitive);
-  }
-  const finalBuiltins = new Set([
+  const finalReferenceTypes = new Set([
     'String', 'java.lang.String', 'Boolean', 'java.lang.Boolean', 'Byte', 'java.lang.Byte',
     'Short', 'java.lang.Short', 'Character', 'java.lang.Character', 'Integer', 'java.lang.Integer',
     'Long', 'java.lang.Long', 'Float', 'java.lang.Float', 'Double', 'java.lang.Double',
   ]);
+
+  if (actualIsPrimitive && expectedIsPrimitive) {
+    return actualPrimitive !== expectedPrimitive
+      && !(NUMERIC_WIDENING[actualPrimitive] ?? []).includes(expectedPrimitive);
+  }
+
+  // Keep reference/primitive conversions conservative: Java boxing, unboxing,
+  // and widening-reference conversions mean most mixed pairs need symbol data.
+  if (actualIsPrimitive !== expectedIsPrimitive) {
+    return actualIsPrimitive
+      ? finalReferenceTypes.has(expected)
+      : finalReferenceTypes.has(actual);
+  }
+
   const simpleActual = actual.split('.').at(-1) ?? actual;
   const simpleExpected = expected.split('.').at(-1) ?? expected;
-  return actual !== expected && finalBuiltins.has(actual) && finalBuiltins.has(expected)
+  return actual !== expected && finalReferenceTypes.has(actual) && finalReferenceTypes.has(expected)
     && simpleActual !== simpleExpected;
 }
 
