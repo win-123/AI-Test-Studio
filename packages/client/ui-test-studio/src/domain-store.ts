@@ -115,18 +115,31 @@ export const executionRecordSchema = z.object({
 }).strict()
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
+const javaCoverageCounterSchema = z.object({
+  type: z.enum(['INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS']),
+  missed: z.number().int().nonnegative(),
+  covered: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  percentage: z.number().min(0).max(100).nullable(),
+}).strict()
+
 export const javaCoverageSnapshotSchema = z.object({
   id: z.string().regex(/^java-[a-z0-9-]{1,80}$/),
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   reportName: z.string().min(1).max(240),
   importedAt: z.string(),
-  counters: z.array(z.object({
-    type: z.enum(['INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS']),
-    missed: z.number().int().nonnegative(),
-    covered: z.number().int().nonnegative(),
-    total: z.number().int().nonnegative(),
-    percentage: z.number().min(0).max(100).nullable(),
-  }).strict()).max(6),
+  counters: z.array(javaCoverageCounterSchema).max(6).superRefine((counters, context) => {
+    const seen = new Set<string>()
+    counters.forEach((counter, index) => {
+      if (seen.has(counter.type)) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [index, 'type'], message: 'JaCoCo counter types must be unique.' })
+      }
+      seen.add(counter.type)
+      if (counter.covered + counter.missed !== counter.total) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [index, 'total'], message: 'JaCoCo total must equal covered plus missed.' })
+      }
+    })
+  }),
   uncoveredMethodCount: z.number().int().nonnegative().max(1000000),
   uncoveredMethods: z.array(z.object({
     className: z.string().min(1).max(512),
