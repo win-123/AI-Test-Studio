@@ -74,4 +74,25 @@ describe('importJaCoCoXml', () => {
   it('enforces the import size limit', () => {
     expect(() => importJaCoCoXml('<report/>', { maxBytes: 4 })).toThrow(/size limit/);
   });
+
+  it('rejects missing counter attributes, duplicate counters and unsafe totals', () => {
+    expect(() => importJaCoCoXml('<report><counter type="LINE" covered="1"/></report>')).toThrow(/missing required.*missed/i);
+    expect(() => importJaCoCoXml('<report><counter type="LINE" missed="0" covered="1"/><counter type="LINE" missed="1" covered="0"/></report>')).toThrow(/Duplicate JaCoCo LINE counter/);
+    expect(() => importJaCoCoXml('<report><counter type="LINE" missed="9007199254740991" covered="1"/></report>')).toThrow(/safe integer range/);
+  });
+
+  it('rejects duplicate attributes, unknown entities and additional document roots', () => {
+    expect(() => importJaCoCoXml('<report name="a" name="b"/>')).toThrow(/Duplicate XML attribute/);
+    expect(() => importJaCoCoXml('<report name="&custom;"/>')).toThrow(/entity reference/);
+    expect(() => importJaCoCoXml('<report/><other/>')).toThrow(/document root/);
+  });
+
+  it('bounds XML nesting and ignores nested counters when reading report aggregates', () => {
+    const nested = '<report>' + '<x>'.repeat(130) + '</x>'.repeat(130) + '</report>';
+    expect(() => importJaCoCoXml(nested)).toThrow(/nesting depth/);
+
+    const result = importJaCoCoXml('<report><package><counter type="LINE" missed="9" covered="1"/></package><counter type="LINE" missed="1" covered="3"/></report>');
+    expect(result.totals.lines).toMatchObject({ missed: 1, covered: 3, total: 4, percentage: 75 });
+  });
+
 });
