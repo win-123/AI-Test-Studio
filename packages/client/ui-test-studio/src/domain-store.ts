@@ -138,7 +138,7 @@ export const javaCoverageSnapshotSchema = z.object({
   endpointCount: z.number().int().nonnegative().max(5000),
   apiCaseCount: z.number().int().nonnegative().max(5000),
   apiLinkStatusCounts: z.array(z.object({
-    status: z.enum(['linked', 'ambiguous', 'method_unknown', 'unmatched', 'invalid']),
+    status: z.enum(['matched', 'ambiguous', 'method_unknown', 'unmatched']),
     count: z.number().int().nonnegative().max(5000),
   }).strict()).max(5),
 }).strict()
