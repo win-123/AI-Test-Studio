@@ -82,8 +82,10 @@ describe('Java source-local call graph', () => {
     parsed.declarations.push({ ...existingTarget, id: 'A#method:work:3', signature: 'work(Integer)' });
     call.argumentCount = null;
     const graph = buildJavaCallGraph([parsed]);
-    expect(graph.edges[0]).toMatchObject({ resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads' });
-    expect(graph.ambiguousCount).toBe(1);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+    });
+    expect(graph.resolvedCount).toBe(0);
   });
 
   it('leaves external or dynamic receivers unresolved', () => {
