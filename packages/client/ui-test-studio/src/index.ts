@@ -1406,7 +1406,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/java-coverage/snapshots', ['GET'], async request => {
     const projectId = new URL(request.url).searchParams.get('projectId')
     if (!projectId || !/^[a-z0-9-]{1,80}$/.test(projectId)) return jsonError('A valid project id is required.')
-    if (!projects.has(projectId)) return jsonError('Project was not found.', 404)
+    if (!projects.get(projectId)) return jsonError('Project was not found.', 404)
     const snapshots = [...javaCoverageSnapshots.entries()]
       .map(([, snapshot]) => snapshot)
       .filter(snapshot => snapshot.projectId === projectId)
@@ -1418,7 +1418,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/java-coverage/snapshots', ['POST'], async request => {
     try {
       const value = await readJson(request)
-      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.has(value.projectId)) {
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) {
         return jsonError('A valid existing project id is required.', 404)
       }
       const parsed = javaCoverageSnapshotSchema.safeParse({
