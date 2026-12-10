@@ -105,6 +105,19 @@ describe('importJaCoCoXml', () => {
     )).toThrow(/report INSTRUCTION counter does not match/);
   });
 
+  it('validates nested JaCoCo group aggregates and imports their packages', () => {
+    const valid = importJaCoCoXml(
+      '<report><group name="root"><group name="module"><package name="sample"><class><counter type="INSTRUCTION" missed="1" covered="2"/></class><counter type="INSTRUCTION" missed="1" covered="2"/></package><counter type="INSTRUCTION" missed="1" covered="2"/></group><counter type="INSTRUCTION" missed="1" covered="2"/></group><counter type="INSTRUCTION" missed="1" covered="2"/></report>',
+    );
+    expect(valid.packages).toHaveLength(1);
+    expect(valid.packages[0]?.name).toBe('sample');
+    expect(valid.totals.instructions?.covered).toBe(2);
+
+    expect(() => importJaCoCoXml(
+      '<report><group name="root"><package name="sample"><class><counter type="INSTRUCTION" missed="1" covered="2"/></class><counter type="INSTRUCTION" missed="1" covered="1"/></package><counter type="INSTRUCTION" missed="1" covered="1"/></group><counter type="INSTRUCTION" missed="1" covered="1"/></report>',
+    )).toThrow(/package INSTRUCTION counter does not match/);
+  });
+
   it('does not compare package LINE totals with summed class LINE totals', () => {
     const result = importJaCoCoXml(
       '<report><package><class><counter type="LINE" missed="0" covered="2"/></class><class><counter type="LINE" missed="0" covered="2"/></class><sourcefile><counter type="LINE" missed="0" covered="3"/></sourcefile><counter type="LINE" missed="0" covered="3"/></package><counter type="LINE" missed="0" covered="3"/></report>',
