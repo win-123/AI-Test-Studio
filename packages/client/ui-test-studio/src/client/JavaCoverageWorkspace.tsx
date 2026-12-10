@@ -154,7 +154,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     if (!projectId) { setMessage('请先选择一个测试项目。'); return }
     setBusy(true)
     try {
-      const allowedStatuses = new Set(['linked', 'ambiguous', 'method_unknown', 'unmatched', 'invalid'])
+      const allowedStatuses = new Set(['matched', 'ambiguous', 'method_unknown', 'unmatched'])
       const statusCounts = new Map<string, number>()
       for (const link of apiLinks) {
         const status = allowedStatuses.has(link.status) ? link.status : 'unmatched'
