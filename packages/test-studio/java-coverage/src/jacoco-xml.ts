@@ -24,6 +24,9 @@ const MAX_XML_NODES = 500_000;
 const MAX_XML_DEPTH = 128;
 
 function decodeXml(value: string): string {
+  if (/&(?!(?:#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);)/i.test(value)) {
+    throw new Error('Unknown or malformed XML entity reference');
+  }
   const decoded = value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_entity, token: string) => {
     if (token === 'amp') return '&';
     if (token === 'lt') return '<';
