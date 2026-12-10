@@ -27,8 +27,12 @@ Ambiguous routes, unspecified HTTP methods, missing bytecode targets and missing
 - WAR/JAR analysis reads bounded ZIP metadata only. It does not extract or inflate archive entries. Users must separately select individual class files for bytecode analysis.
 - Individual class files are parsed as bytes; application classes are never loaded or executed.
 - Java source analysis is lexical and best-effort, not a compiler AST.
-- Imported evidence and selected project context are session-only in this phase; they are not yet persisted to project storage or included in the unified report center.
+- Raw source files, class bytes, archive contents, and detailed in-memory call graphs remain session-only. Phase 24 adds durable, bounded summary snapshots; it does not upload or persist raw imported files.
 - Coverage is shown only when a JaCoCo report is supplied. Static source or archive analysis never fabricates runtime coverage.
+
+## Follow-up: Phase 24
+
+Phase 24 adds an explicit save action for project-linked Java white-box snapshots. It persists aggregate JaCoCo counters, a bounded list of uncovered method identities, and counts for source/class/archive/API analysis. The unified report center includes these snapshots as `java-coverage` reports. It intentionally excludes raw source, class bytes, archive entries, API URLs, credentials, and full call graphs.
 
 ## Validation
 
