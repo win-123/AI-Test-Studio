@@ -283,7 +283,14 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
     }));
     // JaCoCo package LINE counters are based on source files, not the sum of
     // class LINE counters: multiple classes can map to the same source line.
+    const sourceFileNodes = children(pkg, 'sourcefile');
     assertCountersMatchChildren(pkg, classNodes, 'package', new Set(['LINE']));
+    assertCountersMatchChildren(
+      pkg,
+      sourceFileNodes,
+      'package sourcefile',
+      new Set(['INSTRUCTION', 'BRANCH', 'COMPLEXITY', 'METHOD', 'CLASS']),
+    );
     return { name: pkg.attributes.name ?? '', classes, sourceFiles, counters: counters(pkg) };
   });
 
