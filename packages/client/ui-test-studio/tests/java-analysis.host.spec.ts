@@ -60,9 +60,6 @@ describe('resolveAuthorizedJavaWorkspace', () => {
 })
 
 
-import type { JavaParserBackend, JavaSyntaxNode } from '@ai-test-studio/java-analysis'
-import { handleJavaAnalysisRequest } from '../src/java-analysis-host.js'
-
 function javaFixtureBackend(): JavaParserBackend {
   const source = 'class PaymentService { void run() { charge(); } void charge() {} }'
   const runStart = source.indexOf('void run')
