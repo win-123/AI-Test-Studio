@@ -42,7 +42,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   const [apiStatus, setApiStatus] = useState('导入 HAR 或新建请求，开始构建 API 测试集')
   const [apiBusy, setApiBusy] = useState(false)
   const [apiResponse, setApiResponse] = useState('')
-  const [overview, setOverview] = useState<{ projectCount: number; requirementCount: number; scenarioCount: number; history: Array<{ id: string; status: string; startedAt: string; durationMs: number; message: string; total: number; passed: number }> }>({ projectCount: 0, requirementCount: 0, scenarioCount: 0, history: [] })
+  const [overview, setOverview] = useState<{ projectCount: number; requirementCount: number; scenarioCount: number; history: Array<{ id: string; status: string; startedAt: string; durationMs: number; message: string; total: number; passed: number; coverageSnapshotId?: string }> }>({ projectCount: 0, requirementCount: 0, scenarioCount: 0, history: [] })
   const currentRequest = apiRequests[selectedRequest]
   const current = sections.find(section => section.id === active) ?? sections[0]!
 
