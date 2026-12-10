@@ -65,7 +65,13 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 
 </details>
 
-## Java 白盒工作台（Phase 23）\n\n新增「Java 白盒」导航，可选择项目上下文并导入 JaCoCo XML、Java 源码、独立 class 文件和 WAR/JAR。工作台会展示行/分支/方法覆盖率、未覆盖方法、直接 Spring MVC 路由、字节码调用链、下游 Service/Repository，以及当前 API 请求集合到接口与 JaCoCo 方法的保守关联。\n\n当前数据仅保存在页面会话内；WAR/JAR 仅做有界 ZIP 清单检查，不会自动解压或执行归档内容。详见 [Phase 23 设计与边界](../../../docs/ai-test-studio/phase23-java-whitebox-workbench.md)。\n\n## 进一步探索
+## Java 白盒工作台（Phase 23）
+
+新增「Java 白盒」导航，可选择项目上下文并导入 JaCoCo XML、Java 源码、独立 class 文件和 WAR/JAR。工作台会展示行/分支/方法覆盖率、未覆盖方法、直接 Spring MVC 路由、字节码调用链、下游 Service/Repository，以及当前 API 请求集合到接口与 JaCoCo 方法的保守关联。
+
+原始源码、class 字节和归档内容仍只在页面会话内解析；可将有界的覆盖率与关联摘要保存到项目，并在统一报告中心查看。WAR/JAR 仅做有界 ZIP 清单检查，不会自动解压或执行归档内容。详见 [Phase 23 设计与边界](../../../docs/ai-test-studio/phase23-java-whitebox-workbench.md) 和 [Phase 24 持久化设计](../../../docs/ai-test-studio/phase24-java-whitebox-evidence-persistence.md)。
+
+## 进一步探索
 
 - [API Import](../../test-studio/api-import/README.zh.md) — 将 HAR 和 OpenAPI 3 JSON 文档转换为请求资产。
 - [API Replay](../../test-studio/api-replay/README.md) — 在 Host 管理的网络策略下执行顺序 API 工作流。
@@ -76,8 +82,8 @@ Host 端负责持久化领域数据、凭据和网络执行。Client 端呈现�
 
 - Markdown 和 TXT 需求文件会按二级标题与列表验收标准拆分。AI 分析已复用当前 Harness 模型路由，保存独立版本，校验脱敏需求文本中的原文证据，并支持人工确认/驳回；PDF/Word 解析尚未接入。
 - 测试场景以草稿形式编辑；AI 测试用例生成，以及将已确认测试点转换为结构化场景，属于下一阶段。
-- Playwright 录制与回放、k6/JMeter 执行能力已在独立工作区持续建设；Java 白盒工作台已支持 JaCoCo XML、单独 class 文件、Java 源码和 WAR/JAR 清单的会话内分析。归档自动解包、项目级持久化和覆盖率报告中心集成仍待后续阶段。
-- 统一报告中心已接入 UI、API 和性能报告；Java 覆盖率尚未持久化到统一报告中心。没有导入 JaCoCo 运行时报告时，不提供覆盖率数据。
+- Playwright 录制与回放、k6/JMeter 执行能力已在独立工作区持续建设；Java 白盒工作台已支持 JaCoCo XML、单独 class 文件、Java 源码和 WAR/JAR 清单的会话内分析。归档自动解包仍未开放；Phase 24 已支持项目级摘要快照持久化和统一报告中心集成。
+- 统一报告中心已接入 UI、API、性能和 Java 白盒摘要报告。没有导入 JaCoCo 运行时报告时，Java 行/分支/方法覆盖率保持为空，不会用静态分析结果替代运行时覆盖率。
 
 <a id="dev-note"></a>
 ### 开发备注

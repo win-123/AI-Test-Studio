@@ -204,7 +204,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   )
 }
 
-type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'api' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; total?: number; message?: string; scenarioId?: string; scenarioVersion?: number }
+type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'api' | 'performance' | 'java-coverage'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; lineCoverage?: number | null; branchCoverage?: number | null; methodCoverage?: number | null; uncoveredMethodCount?: number; endpointCount?: number; apiCaseCount?: number; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; total?: number; message?: string; scenarioId?: string; scenarioVersion?: number }
 
 function ReportsWorkspace(): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
@@ -255,10 +255,10 @@ function ReportsWorkspace(): ReactNode {
         <article><small>失败</small><strong>{failed}</strong></article>
         <article><small>来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
       </div>
-      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化、API 或性能测试报告。</p> : <div className={css.performanceHistoryList}>
+      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化、API、性能或 Java 白盒报告。</p> : <div className={css.performanceHistoryList}>
         {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
           <span className={css.capabilityDot} />
-          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}</small></span>
+          <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}{report.category === 'java-coverage' ? ` · 行 ${report.lineCoverage === null || report.lineCoverage === undefined ? '—' : report.lineCoverage.toFixed(1) + '%'} · 分支 ${report.branchCoverage === null || report.branchCoverage === undefined ? '—' : report.branchCoverage.toFixed(1) + '%'} · 方法 ${report.methodCoverage === null || report.methodCoverage === undefined ? '—' : report.methodCoverage.toFixed(1) + '%'} · 未覆盖方法 ${report.uncoveredMethodCount ?? 0} · API ${report.apiCaseCount ?? 0}` : ''}</small></span>
         </article>)}
       </div>}
       {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}

@@ -16,6 +16,13 @@ import css from './TestStudioPage.module.css'
 
 type Project = { id: string; name: string }
 type ApiLink = ReturnType<typeof linkApiCasesToSpringJavaCoverage>[number]
+type SavedSnapshot = {
+  id: string
+  reportName: string
+  importedAt: string
+  counters: Array<{ type: string; percentage: number | null }>
+  uncoveredMethodCount: number
+}
 
 function percent(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : value.toFixed(1) + '%'
@@ -35,6 +42,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
   const [sources, setSources] = useState<JavaSourceAnalysis[]>([])
   const [message, setMessage] = useState('请选择项目并导入 JaCoCo XML、Java 源码或 class 文件。')
   const [busy, setBusy] = useState(false)
+  const [savedSnapshots, setSavedSnapshots] = useState<SavedSnapshot[]>([])
 
   useEffect(() => {
     let alive = true
@@ -45,6 +53,19 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
       .catch(error => { if (alive) setMessage('项目列表读取失败：' + readError(error)) })
     return () => { alive = false }
   }, [])
+
+  useEffect(() => {
+    if (!projectId) { setSavedSnapshots([]); return }
+    let alive = true
+    void fetch('/api/test-studio/java-coverage/snapshots?projectId=' + encodeURIComponent(projectId))
+      .then(async response => {
+        if (!response.ok) throw new Error('无法读取已保存的白盒分析快照')
+        return response.json() as Promise<{ snapshots?: SavedSnapshot[] }>
+      })
+      .then(payload => { if (alive) setSavedSnapshots(payload.snapshots ?? []) })
+      .catch(() => { if (alive) setSavedSnapshots([]) })
+    return () => { alive = false }
+  }, [projectId])
 
   const graph = useMemo(() => buildJavaBytecodeCallGraph(bytecode), [bytecode])
   const framework = useMemo(() => analyzeSpringJavaBytecode(bytecode, graph), [bytecode, graph])
@@ -129,6 +150,42 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     finally { event.currentTarget.value = ''; setBusy(false) }
   }
 
+  const saveSnapshot = async () => {
+    if (!projectId) { setMessage('请先选择一个测试项目。'); return }
+    setBusy(true)
+    try {
+      const allowedStatuses = new Set(['matched', 'ambiguous', 'method_unknown', 'unmatched'])
+      const statusCounts = new Map<string, number>()
+      for (const link of apiLinks) {
+        const status = allowedStatuses.has(link.status) ? link.status : 'unmatched'
+        statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1)
+      }
+      const response = await fetch('/api/test-studio/java-coverage/snapshots', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          reportName: (report?.reportName?.trim() || 'Java white-box analysis').slice(0, 240),
+          counters: report?.counters ?? [],
+          uncoveredMethodCount: report?.uncovered.methods.length ?? 0,
+          uncoveredMethods: report?.uncovered.methods.slice(0, 200) ?? [],
+          sourceFileCount: sources.length,
+          classFileCount: bytecode.length,
+          archiveEntryCount: archive?.entryCount ?? 0,
+          endpointCount: framework.endpoints.length,
+          apiCaseCount: apiRequests.length,
+          apiLinkStatusCounts: [...statusCounts].map(([status, count]) => ({ status, count })),
+        }),
+      })
+      if (!response.ok) throw new Error('保存失败：' + response.status)
+      const payload = await response.json() as { snapshot?: SavedSnapshot }
+      if (payload.snapshot) setSavedSnapshots(previous => [payload.snapshot!, ...previous].slice(0, 50))
+      setMessage('Java 白盒分析快照已保存到当前项目，并已纳入统一报告中心。原始源码、class 字节和归档内容未上传。')
+    } catch (error) {
+      setMessage('保存白盒分析快照失败：' + readError(error))
+    } finally { setBusy(false) }
+  }
+
   const clearEvidence = () => {
     setReport(null); setArchive(null); setBytecode([]); setSources([])
     setMessage('当前会话的白盒分析数据已清空。')
@@ -139,7 +196,7 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
     <section className={css.apiToolbar}>
       <div><span className={css.sectionKicker}>JAVA WHITE-BOX</span><h2>Java 白盒分析工作台</h2><p>关联项目、接口用例、Spring 调用链与 JaCoCo 运行时覆盖率</p></div>
       <div className={css.apiActions}>
-        <button type="button" className={css.secondaryButton} onClick={clearEvidence}>清空本次分析</button>
+        <button type="button" className={css.secondaryButton} onClick={() => void saveSnapshot()} disabled={!projectId || busy || !(report || archive || bytecode.length || sources.length)}>保存分析快照</button><button type="button" className={css.secondaryButton} onClick={clearEvidence}>清空本次分析</button>
       </div>
     </section>
     <section className={css.panelCard}>
@@ -151,7 +208,18 @@ export function JavaCoverageWorkspace({ apiRequests }: { apiRequests: ApiRequest
         <div className={css.editorField}><label>Java 源码（多选）</label><label className={css.secondaryButton}>索引源码文件<input type="file" accept=".java,text/x-java-source" multiple onChange={event => void importSources(event)} /></label></div>
       </div>
       <p className={css.apiStatus} role="status">{busy ? '正在分析文件… ' : ''}{message}</p>
-      <p className={css.whiteboxNotice}>安全边界：文件在当前界面内存中解析，不上传到服务器；WAR/JAR 只读取中央目录元数据，不解压；class 文件只解析字节，不加载或执行 Java 类。项目选择和分析结果尚未持久化。</p>
+      <p className={css.whiteboxNotice}>安全边界：文件在当前界面内存中解析，不上传到服务器；WAR/JAR 只读取中央目录元数据，不解压；class 文件只解析字节，不加载或执行 Java 类。原始文件仍只在当前页面内存解析；可将受限的覆盖率与关联摘要保存到项目并在报告中心查看。</p>
+    </section>
+
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>已保存的白盒分析快照</h2><span>{savedSnapshots.length} SNAPSHOTS</span></div>
+      {!projectId ? <p className={css.apiStatus}>选择项目后查看该项目已保存的分析快照。</p> : savedSnapshots.length === 0 ? <p className={css.apiStatus}>当前项目尚无已保存的 Java 白盒快照。</p> :
+        <div className={css.performanceHistoryList}>{savedSnapshots.map(snapshot => {
+          const line = snapshot.counters.find(counter => counter.type === 'LINE')
+          const branch = snapshot.counters.find(counter => counter.type === 'BRANCH')
+          const method = snapshot.counters.find(counter => counter.type === 'METHOD')
+          return <article className={css.historyItem} key={snapshot.id}><span className={css.capabilityDot}/><span><strong>{snapshot.reportName}</strong><small>{new Date(snapshot.importedAt).toLocaleString()} · 未覆盖方法 {snapshot.uncoveredMethodCount}</small><small>行 {percent(line?.percentage)} · 分支 {percent(branch?.percentage)} · 方法 {percent(method?.percentage)}</small></span></article>
+        })}</div>}
     </section>
 
     <section className={css.performanceMetricGrid}>

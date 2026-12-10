@@ -9,6 +9,7 @@ import {
   scenarioRecordSchema,
   apiTestStudioDomain,
   secretMetadataSchema,
+  javaCoverageSnapshotSchema,
 } from '../src/domain-store.js'
 
 describe('AI Test Studio durable records', () => {
@@ -48,11 +49,26 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens v1-v5 workspaces while adding project-linked API execution history', () => {
-    expect(apiTestStudioDomain.version).toBe(6)
-    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5])
+  it('opens v1-v6 workspaces while adding Java evidence snapshots', () => {
+    expect(apiTestStudioDomain.version).toBe(7)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6])
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('javaCoverageSnapshots')
+  })
+
+  it('persists bounded Java white-box summaries without raw source or class content', () => {
+    const snapshot = {
+      id: 'java-snapshot-1', projectId: 'project-1', reportName: 'jacoco.xml', importedAt: new Date(0).toISOString(),
+      counters: [{ type: 'LINE', missed: 2, covered: 8, total: 10, percentage: 80 }],
+      uncoveredMethodCount: 1, uncoveredMethods: [{ className: 'com.example.Payments', methodName: 'create', descriptor: '()V' }],
+      sourceFileCount: 2, classFileCount: 3, archiveEntryCount: 20, endpointCount: 1, apiCaseCount: 1,
+      apiLinkStatusCounts: [{ status: 'matched', count: 1 }],
+    }
+    expect(javaCoverageSnapshotSchema.safeParse(snapshot).success).toBe(true)
+    expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, rawSource: 'class Secret {}' }).success).toBe(false)
+    expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, uncoveredMethods: Array.from({ length: 201 }, () => snapshot.uncoveredMethods[0]) }).success).toBe(false)
+    expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, apiLinkStatusCounts: [{ status: 'linked', count: 1 }] }).success).toBe(false)
   })
 
   it('accepts optional project and scenario links on API execution records while keeping legacy records valid', () => {
