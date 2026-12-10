@@ -12,6 +12,7 @@ import {
 } from '@ai-test-studio/java-coverage'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import type { JavaCoverageReport, JavaBytecodeAnalysis, JavaSourceAnalysis } from '@ai-test-studio/java-coverage'
+import type { JavaArchiveInventory } from '@ai-test-studio/java-coverage'
 import { validateImportedJaCoCoReport } from '@ai-test-studio/java-coverage'
 import { compareCoverageSnapshots } from './java-coverage-delta.js'
 import css from './TestStudioPage.module.css'
