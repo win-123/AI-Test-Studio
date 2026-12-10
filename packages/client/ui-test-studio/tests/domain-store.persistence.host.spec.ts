@@ -147,7 +147,12 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
 }
 
 
-async function verifyLegacyTableMigration(label: string, createBackend: BackendFactory, version: 5 | 6) {
+async function verifyLegacyTableMigration(
+  label: string,
+  createBackend: BackendFactory,
+  version: 5 | 6,
+  interruptAfterFirstCopy = false,
+) {
   const root = await mkdtemp(join(tmpdir(), `ai-test-studio-legacy-${version}-${label}-`))
   roots.push(root)
   const legacyDescriptor = {
@@ -207,6 +212,42 @@ async function verifyLegacyTableMigration(label: string, createBackend: BackendF
   })
   await currentUnit.close()
   await currentBackend.close()
+
+  if (interruptAfterFirstCopy) {
+    const failingBackend = createBackend(root)
+    const underlyingKv = failingBackend.kv!
+    let migrationWrites = 0
+    const interruptedBackend: StorageBackend = {
+      kv: {
+        open: async (descriptor) => {
+          const unit = await underlyingKv.open(descriptor)
+          return new Proxy(unit, {
+            get(target, property) {
+              if (property === 'putRecord') {
+                return async (table: string, key: string, value: unknown) => {
+                  if (['requirement_analyses', 'ui_automation_assets', 'ui_automation_runs'].includes(table)) {
+                    migrationWrites += 1
+                    if (migrationWrites === 2) throw new Error('injected migration write failure')
+                  }
+                  return target.putRecord(table, key, value)
+                }
+              }
+              const member = Reflect.get(target, property, target)
+              return typeof member === 'function' ? member.bind(target) : member
+            },
+          })
+        },
+      },
+      close: () => failingBackend.close(),
+    }
+    openedBackends.push(interruptedBackend)
+    const ctx = new Context()
+    await ctx.plugin(Storage)
+    ctx.storage.backend.register(label, interruptedBackend)
+    const facility = new DomainFacility(ctx, { backend: label, routes: {} })
+    await expect(facility.open(apiTestStudioDomain)).rejects.toThrow('injected migration write failure')
+    await interruptedBackend.close()
+  }
 
   const reopened = await openDomain(label, createBackend(root))
   try {
@@ -287,5 +328,23 @@ describe('AI Test Studio domain persistence across backend restart', () => {
 
   it('migrates v6 camelCase tables idempotently with the SQLite backend', async () => {
     await verifyLegacyTableMigration('sqlite-v6', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })), 6)
+  })
+
+  it('resumes an interrupted v6 camelCase migration with the JSON backend', async () => {
+    await verifyLegacyTableMigration(
+      'json-v6-interrupted',
+      root => new JsonStorageBackend(join(root, 'json')),
+      6,
+      true,
+    )
+  })
+
+  it('resumes an interrupted v6 camelCase migration with the SQLite backend', async () => {
+    await verifyLegacyTableMigration(
+      'sqlite-v6-interrupted',
+      root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })),
+      6,
+      true,
+    )
   })
 })
