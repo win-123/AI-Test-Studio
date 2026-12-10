@@ -20,9 +20,11 @@ const COUNTER_TYPES = new Set<JaCoCoCounterType>([
   'INSTRUCTION', 'BRANCH', 'LINE', 'COMPLEXITY', 'METHOD', 'CLASS',
 ]);
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+const MAX_XML_NODES = 500_000;
+const MAX_XML_DEPTH = 128;
 
 function decodeXml(value: string): string {
-  return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_entity, token: string) => {
+  const decoded = value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_entity, token: string) => {
     if (token === 'amp') return '&';
     if (token === 'lt') return '<';
     if (token === 'gt') return '>';
@@ -31,12 +33,19 @@ function decodeXml(value: string): string {
     const codePoint = token.startsWith('#x')
       ? Number.parseInt(token.slice(2), 16)
       : Number.parseInt(token.slice(1), 10);
-    if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff
-      || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+    const validXmlCharacter = codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
+      || (codePoint >= 0x20 && codePoint <= 0xd7ff)
+      || (codePoint >= 0xe000 && codePoint <= 0xfffd)
+      || (codePoint >= 0x10000 && codePoint <= 0x10ffff);
+    if (!Number.isInteger(codePoint) || !validXmlCharacter) {
       throw new Error(`Invalid XML character reference: &${token};`);
     }
     return String.fromCodePoint(codePoint);
   });
+  if (/&(?!(?:#x[\\da-f]+|#\\d+|amp|lt|gt|quot|apos);)/i.test(decoded)) {
+    throw new Error('Unknown or malformed XML entity reference');
+  }
+  return decoded;
 }
 
 function parseAttributes(source: string): Record<string, string> {
@@ -47,8 +56,12 @@ function parseAttributes(source: string): Record<string, string> {
   while ((match = pattern.exec(source)) !== null) {
     const gap = source.slice(consumed.length, match.index);
     if (gap.trim()) throw new Error('Malformed XML attribute list');
-    attributes[match[1]!] = decodeXml(match[3] ?? match[4] ?? '');
-    consumed = pattern.lastIndex.toString() ? source.slice(0, pattern.lastIndex) : '';
+    const name = match[1]!;
+    if (Object.prototype.hasOwnProperty.call(attributes, name)) {
+      throw new Error(`Duplicate XML attribute: ${name}`);
+    }
+    attributes[name] = decodeXml(match[3] ?? match[4] ?? '');
+    consumed = source.slice(0, pattern.lastIndex);
   }
   if (source.slice(consumed.length).trim()) throw new Error('Malformed XML attribute list');
   return attributes;
@@ -58,6 +71,7 @@ function parseXml(xml: string): XmlNode {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DOCTYPE and custom XML entities are not supported');
   const root: XmlNode = { name: '#document', attributes: {}, children: [] };
   const stack = [root];
+  let nodeCount = 0;
   const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<[^>]*>/g;
   let cursor = 0;
   let token: RegExpExecArray | null;
@@ -80,14 +94,19 @@ function parseXml(xml: string): XmlNode {
     if (!nameMatch) throw new Error('Malformed XML element');
     const name = nameMatch[1]!;
     const attrSource = inner.slice(nameMatch[0].length).trim();
+    if (stack.length > MAX_XML_DEPTH) throw new Error('JaCoCo XML exceeds the maximum nesting depth');
     const node: XmlNode = { name, attributes: parseAttributes(attrSource), children: [] };
     stack[stack.length - 1]!.children.push(node);
+    nodeCount += 1;
+    if (nodeCount > MAX_XML_NODES) throw new Error('JaCoCo XML exceeds the maximum element count');
     if (!selfClosing) stack.push(node);
   }
   if (xml.slice(cursor).trim()) throw new Error('Unexpected trailing content in JaCoCo XML');
   if (stack.length !== 1) throw new Error('Unclosed XML element in JaCoCo report');
   const reports = root.children.filter((node) => node.name === 'report');
-  if (reports.length !== 1) throw new Error('Expected exactly one JaCoCo <report> root element');
+  if (root.children.length !== 1 || reports.length !== 1) {
+    throw new Error('Expected exactly one JaCoCo <report> document root element');
+  }
   return reports[0]!;
 }
 
@@ -105,13 +124,24 @@ function numberAttribute(node: XmlNode, key: string, fallback = 0): number {
   return value;
 }
 
+function requiredCounterAttribute(node: XmlNode, key: 'missed' | 'covered'): number {
+  if (node.attributes[key] === undefined) {
+    throw new Error(`JaCoCo counter is missing required XML attribute \"${key}\"`);
+  }
+  return numberAttribute(node, key);
+}
+
 function counters(node: XmlNode): CoverageCounter[] {
+  const seen = new Set<JaCoCoCounterType>();
   return children(node, 'counter').map((counter) => {
     const type = counter.attributes.type as JaCoCoCounterType | undefined;
     if (!type || !COUNTER_TYPES.has(type)) throw new Error('Unknown JaCoCo counter type');
-    const missed = numberAttribute(counter, 'missed');
-    const covered = numberAttribute(counter, 'covered');
+    if (seen.has(type)) throw new Error(`Duplicate JaCoCo ${type} counter in the same report element`);
+    seen.add(type);
+    const missed = requiredCounterAttribute(counter, 'missed');
+    const covered = requiredCounterAttribute(counter, 'covered');
     const total = missed + covered;
+    if (!Number.isSafeInteger(total)) throw new Error(`JaCoCo ${type} counter total exceeds the safe integer range`);
     return { type, missed, covered, total, percentage: total === 0 ? null : covered / total * 100 };
   });
 }
