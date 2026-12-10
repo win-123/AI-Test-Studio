@@ -36,6 +36,8 @@ export interface JavaSyntaxNode {
   receiver?: string | null;
   /** Number of arguments, when the backend can determine it. */
   argumentCount?: number;
+  /** Conservative compile-time type hints for arguments; null means unknown. */
+  argumentTypes?: (string | null)[];
   range: JavaSourceRange;
   children?: JavaSyntaxNode[];
 }
@@ -90,6 +92,8 @@ export interface JavaCallSite {
   name: string;
   receiver: string | null;
   argumentCount: number | null;
+  /** Literal/cast/constructor type hints; unknown expressions are represented by null. */
+  argumentTypes?: (string | null)[];
   range: JavaSourceRange;
 }
 
@@ -196,6 +200,8 @@ export function parseJavaSource(
       value === undefined || typeof value === 'boolean';
     const validOptionalCount = (value: unknown): boolean =>
       value === undefined || (Number.isSafeInteger(value) && (value as number) >= 0);
+    const validOptionalTypeHints = (value: unknown): boolean =>
+      value === undefined || (Array.isArray(value) && value.every(item => item === null || typeof item === 'string'));
     if (!node || typeof node !== 'object' || !validRange(node.range, source.content.length)
       || (parentRange !== null && (node.range.startOffset < parentRange.startOffset || node.range.endOffset > parentRange.endOffset))
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
@@ -205,6 +211,7 @@ export function parseJavaSource(
       || !validOptionalString(node.type)
       || !validOptionalString(node.receiver)
       || !validOptionalCount(node.argumentCount)
+      || !validOptionalTypeHints(node.argumentTypes)
       || !validStringArray(node.parameterTypes)
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
@@ -273,6 +280,7 @@ export function parseJavaSource(
         name: node.name,
         receiver: node.receiver ?? null,
         argumentCount: node.argumentCount ?? null,
+        ...(node.argumentTypes === undefined ? {} : { argumentTypes: [...node.argumentTypes] }),
         range: node.range,
       });
     }

@@ -163,6 +163,37 @@ function argumentCount(node: TreeSitterJavaNode): number | undefined {
   return args ? namedChildrenOf(args).length : undefined;
 }
 
+function inferredArgumentType(node: TreeSitterJavaNode): string | null {
+  const text = node.text.trim();
+  switch (node.type) {
+    case 'string_literal': return 'java.lang.String';
+    case 'character_literal': return 'char';
+    case 'true':
+    case 'false':
+    case 'boolean_literal': return 'boolean';
+    case 'null_literal': return 'null';
+    case 'decimal_integer_literal':
+    case 'hex_integer_literal':
+    case 'octal_integer_literal':
+    case 'binary_integer_literal':
+      return /[lL]$/.test(text) ? 'long' : 'int';
+    case 'decimal_floating_point_literal':
+    case 'hex_floating_point_literal':
+      return /[fF]$/.test(text) ? 'float' : 'double';
+    case 'object_creation_expression':
+      return textOf(field(node, 'type')) ?? null;
+    case 'cast_expression':
+      return textOf(field(node, 'type')) ?? null;
+    default:
+      return null;
+  }
+}
+
+function argumentTypes(node: TreeSitterJavaNode): (string | null)[] | undefined {
+  const args = field(node, 'arguments');
+  return args ? namedChildrenOf(args).map(inferredArgumentType) : undefined;
+}
+
 function mapChildren(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxNode[] {
   const result: JavaSyntaxNode[] = [];
   for (const child of namedChildrenOf(node)) result.push(...mapNode(child, utf8Offsets));
@@ -242,6 +273,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       ...base, kind: 'methodInvocation', name,
       receiver: textOf(field(node, 'object')) ?? null,
       ...(count === undefined ? {} : { argumentCount: count }),
+      ...(argumentTypes(node) === undefined ? {} : { argumentTypes: argumentTypes(node) }),
       children: mapChildren(node, utf8Offsets),
     }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }
@@ -252,6 +284,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     return name ? [{
       ...base, kind: 'objectCreationExpression', name,
       ...(count === undefined ? {} : { argumentCount: count }),
+      ...(argumentTypes(node) === undefined ? {} : { argumentTypes: argumentTypes(node) }),
       children: mapChildren(node, utf8Offsets),
     }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }

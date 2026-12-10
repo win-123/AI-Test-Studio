@@ -41,6 +41,29 @@ function enclosingType(declaration: JavaDeclaration, byId: Map<string, JavaDecla
   return null;
 }
 
+function signatureParameterTypes(signature: string | null): string[] | null {
+  if (signature === null) return null;
+  const open = signature.indexOf('(');
+  const close = signature.lastIndexOf(')');
+  if (open < 0 || close < open) return null;
+  const parameters = signature.slice(open + 1, close).trim();
+  if (!parameters) return [];
+  const result: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < parameters.length; index += 1) {
+    const character = parameters[index];
+    if (character === '<') depth += 1;
+    else if (character === '>') depth = Math.max(0, depth - 1);
+    else if (character === ',' && depth === 0) {
+      result.push(parameters.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  result.push(parameters.slice(start).trim());
+  return result;
+}
+
 function signatureArity(signature: string | null): number | null {
   if (signature === null) return null;
   const open = signature.indexOf('(');
@@ -56,6 +79,66 @@ function signatureArity(signature: string | null): number | null {
     else if (character === ',' && depth === 0) count += 1;
   }
   return count;
+}
+
+function normalizeTypeName(type: string): string {
+  return type.trim().replace(/\\s+/g, '').replace(/<.*>$/, '').replace(/\\[\\]$/, '[]');
+}
+
+const PRIMITIVE_TYPES = new Set(['boolean', 'byte', 'short', 'char', 'int', 'long', 'float', 'double']);
+const BOXED_TYPES: Record<string, string> = {
+  'java.lang.Boolean': 'boolean', Boolean: 'boolean',
+  'java.lang.Byte': 'byte', Byte: 'byte,
+  'java.lang.Short': 'short', Short: 'short',
+  'java.lang.Character': 'char', Character: 'char',
+  'java.lang.Integer': 'int', Integer: 'int',
+  'java.lang.Long': 'long', Long: 'long',
+  'java.lang.Float': 'float', Float: 'float',
+  'java.lang.Double': 'double', Double: 'double',
+};
+const NUMERIC_WIDENING: Record<string, string[]> = {
+  byte: ['short', 'int', 'long', 'float', 'double'],
+  short: ['int', 'long', 'float', 'double'],
+  char: ['int', 'long', 'float', 'double'],
+  int: ['long', 'float', 'double'],
+  long: ['float', 'double'],
+  float: ['double'],
+};
+
+function definitelyIncompatibleArgument(actualValue: string, expectedValue: string): boolean {
+  const actual = normalizeTypeName(actualValue);
+  const expected = normalizeTypeName(expectedValue);
+  if (!actual || !expected) return false;
+  if (actual === 'null') return PRIMITIVE_TYPES.has(expected);
+  const actualPrimitive = BOXED_TYPES[actual] ?? actual;
+  const expectedPrimitive = BOXED_TYPES[expected] ?? expected;
+  const actualIsPrimitive = PRIMITIVE_TYPES.has(actualPrimitive);
+  const expectedIsPrimitive = PRIMITIVE_TYPES.has(expectedPrimitive);
+  if (actualIsPrimitive || expectedIsPrimitive) {
+    if (!actualIsPrimitive || !expectedIsPrimitive) return true;
+    return actualPrimitive !== expectedPrimitive
+      && !(NUMERIC_WIDENING[actualPrimitive] ?? []).includes(expectedPrimitive);
+  }
+  const finalBuiltins = new Set([
+    'String', 'java.lang.String', 'Boolean', 'java.lang.Boolean', 'Byte', 'java.lang.Byte',
+    'Short', 'java.lang.Short', 'Character', 'java.lang.Character', 'Integer', 'java.lang.Integer',
+    'Long', 'java.lang.Long', 'Float', 'java.lang.Float', 'Double', 'java.lang.Double',
+  ]);
+  const simpleActual = actual.split('.').at(-1) ?? actual;
+  const simpleExpected = expected.split('.').at(-1) ?? expected;
+  return actual !== expected && finalBuiltins.has(actual) && finalBuiltins.has(expected)
+    && simpleActual !== simpleExpected;
+}
+
+function argumentTypesAreCompatible(call: JavaCallSite, signature: string | null): boolean {
+  if (!call.argumentTypes) return true;
+  const parameters = signatureParameterTypes(signature);
+  if (!parameters || parameters.length !== call.argumentTypes.length) return true;
+  return call.argumentTypes.every((actual, index) => {
+    if (actual === null) return true;
+    const expected = parameters[index];
+    return expected === undefined || !definitelyIncompatibleArgument(actual, expected);
+  });
 }
 
 function resolveReceiverType(source: JavaParsedSource, receiver: string, sources: readonly JavaParsedSource[]): { type: JavaDeclaration | null; ambiguous: boolean } {
@@ -95,7 +178,8 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
     targetType = resolvedParent.type;
     const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
       candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetType?.id
-      && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)));
+      && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)
+      && argumentTypesAreCompatible(call, candidate.signature)));
     return {
       candidates,
       reason: candidates.length > 1 ? 'multiple-overloads'
@@ -114,7 +198,8 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
   const targetTypeId = targetType.id;
   const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
     candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetTypeId
-    && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)));
+    && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)
+    && argumentTypesAreCompatible(call, candidate.signature)));
   return { candidates, reason: candidates.length > 1 ? 'multiple-overloads' : candidates.length === 1 ? (crossFile ? 'cross-file-type-match' : 'same-type-match') : 'no-local-target' };
 }
 
@@ -161,7 +246,8 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           const targetType = resolved.type;
           candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
-            && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)));
+            && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
+            && argumentTypesAreCompatible(call, declaration.signature)));
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
             const crossFile = !source.declarations.some(declaration => declaration.id === targetType.id);

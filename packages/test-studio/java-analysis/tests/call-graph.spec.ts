@@ -37,6 +37,31 @@ describe('Java source-local call graph', () => {
     expect(graph.resolvedCount).toBe(1);
   });
 
+  it('rejects a same-arity overload when a known primitive argument cannot match a String parameter', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.argumentTypes = ['int'];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'no-local-target',
+    });
+    expect(graph.resolvedCount).toBe(0);
+  });
+
+  it('uses known literal types to select a compatible overload', () => {
+    const parsed = source();
+    const method = parsed.declarations.find(declaration => declaration.id === 'A#method:work:2');
+    const call = parsed.callSites[0];
+    if (!method || !call) throw new Error('Call graph fixture is incomplete');
+    parsed.declarations.push({ ...method, id: 'A#method:work:int', signature: 'work(int)' });
+    call.argumentTypes = ['int'];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: 'A#method:work:int',
+    });
+  });
+
   it('does not guess when overload arity is unavailable', () => {
     const parsed = source();
     const existingTarget = parsed.declarations.find(declaration => declaration.id === 'A#method:work:2');
