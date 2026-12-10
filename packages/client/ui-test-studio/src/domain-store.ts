@@ -79,6 +79,7 @@ export const scenarioRecordSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 }).strict()
+export type StoredScenario = z.infer<typeof scenarioRecordSchema>
 
 export const environmentRecordSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
