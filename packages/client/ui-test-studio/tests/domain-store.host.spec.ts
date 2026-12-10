@@ -67,7 +67,7 @@ describe('AI Test Studio durable records', () => {
     }
     expect(javaCoverageSnapshotSchema.safeParse(snapshot).success).toBe(true)
     expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, rawSource: 'class Secret {}' }).success).toBe(false)
-    expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, uncoveredMethods: Array.from({ length: 1001 }, () => snapshot.uncoveredMethods[0]) }).success).toBe(false)
+    expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, uncoveredMethods: Array.from({ length: 201 }, () => snapshot.uncoveredMethods[0]) }).success).toBe(false)
     expect(javaCoverageSnapshotSchema.safeParse({ ...snapshot, apiLinkStatusCounts: [{ status: 'linked', count: 1 }] }).success).toBe(false)
   })
 
