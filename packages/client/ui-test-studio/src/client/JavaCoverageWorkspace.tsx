@@ -20,7 +20,7 @@ type SavedSnapshot = {
   id: string
   reportName: string
   importedAt: string
-  counters: Array<{ type: string; percentage: number | null }>
+  counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }>
   uncoveredMethodCount: number
 }
 
