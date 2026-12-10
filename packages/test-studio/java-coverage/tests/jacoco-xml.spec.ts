@@ -105,4 +105,9 @@ describe('importJaCoCoXml', () => {
     expect(() => importJaCoCoXml('<report name="R&amP;D"/>')).toThrow(/entity reference/);
   });
 
+  it('accepts lowercase hexadecimal character references and rejects uppercase x', () => {
+    expect(importJaCoCoXml('<report name="&#x41;"/>').reportName).toBe('A');
+    expect(() => importJaCoCoXml('<report name="&#X41;"/>')).toThrow(/entity reference/);
+  });
+
 });
