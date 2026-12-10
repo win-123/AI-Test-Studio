@@ -146,7 +146,7 @@ export const javaCoverageSnapshotSchema = z.object({
 export type StoredJavaCoverageSnapshot = z.infer<typeof javaCoverageSnapshotSchema>
 
 /**
- * Version 7 adds durable, bounded Java white-box evidence summaries.
+ * Version 7 adds durable Java white-box summaries; version 8 links API executions to same-project snapshots.
  * Raw source, class bytes, archives, API URLs and credentials are never persisted here.
  */
 
