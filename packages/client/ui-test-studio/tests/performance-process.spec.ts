@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runPerformanceProcess } from '../src/process.js';
+import { runPerformanceProcess } from '../src/performance-process.js';
 
 const directories: string[] = [];
 function fixture() {
