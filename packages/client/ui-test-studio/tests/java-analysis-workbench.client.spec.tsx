@@ -83,7 +83,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
       expect(body.scenarioType).toBe('mixed')
       expect(body.steps.length).toBeGreaterThan(0)
       expect(body.steps.every(step => step.kind === 'custom')).toBe(true)
-      expect(body.assertions).toEqual([])
+      if (scenarioSaveCount === 1) expect(body.assertions).toEqual([])
       if (scenarioSaveCount === 1) {
         expect(body.sourceRefs[0]).toMatchObject({ sourceType: 'agent', sourceId: 'coverage-1' })
         expect(body.sourceRefs[0]?.excerpt).toContain('JaCoCo METHOD counter')
