@@ -21,6 +21,7 @@ export interface JavaSyntaxNode {
   type?: string;
   parameterTypes?: string[];
   parameterNames?: string[];
+  parameterAnnotations?: string[][];
   modifiers?: string[];
   annotations?: string[];
   isStatic?: boolean;
@@ -66,6 +67,8 @@ export interface JavaDeclaration {
   type: string | null;
   /** Parameter names from the concrete syntax tree; absent when grammar metadata is incomplete. */
   parameterNames?: string[];
+  /** Annotation text attached to each parameter, aligned with parameterNames. */
+  parameterAnnotations?: string[][];
   modifiers: string[];
   annotations: string[];
   isStatic: boolean;
@@ -217,7 +220,9 @@ export function parseJavaSource(
       || !validOptionalTypeHints(node.argumentTypes)
       || !validStringArray(node.parameterTypes)
       || !validStringArray(node.parameterNames)
+      || (node.parameterAnnotations !== undefined && (!Array.isArray(node.parameterAnnotations) || node.parameterAnnotations.some(items => !validStringArray(items))))
       || (node.parameterNames !== undefined && node.parameterTypes !== undefined && node.parameterNames.length !== node.parameterTypes.length)
+      || (node.parameterAnnotations !== undefined && node.parameterTypes !== undefined && node.parameterAnnotations.length !== node.parameterTypes.length)
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
       || !validStringArray(node.superTypes)
@@ -260,6 +265,7 @@ export function parseJavaSource(
         id, kind: node.kind as JavaDeclaration['kind'], name: node.name, ownerId,
         qualifiedName, signature, type: node.type ?? null,
         parameterNames: [...(node.parameterNames ?? [])],
+        ...(node.parameterAnnotations === undefined ? {} : { parameterAnnotations: node.parameterAnnotations.map(items => [...items]) }),
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
         isStatic: node.isStatic === true, isAbstract: node.isAbstract === true,
         isDefault: node.isDefault === true, isVarargs: node.isVarargs === true,
