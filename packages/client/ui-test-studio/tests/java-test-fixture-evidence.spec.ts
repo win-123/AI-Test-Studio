@@ -121,22 +121,21 @@ describe('Java injection fixture evidence extraction', () => {
       { ...owner, id: 'nested', kind: 'classDeclaration', name: 'Gateway', ownerId: 'owner',
         qualifiedName: 'com.example.Payments.Gateway' },
       { ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
-        signature: 'Payments(Gateway,String,Map<String,List<Gateway>>,Gateway[][],int[][])',
-        parameterNames: ['gateway', 'label', 'routes', 'matrix', 'counts'] },
+        signature: 'Payments(Gateway,Ledger,String,Map<String,List<Gateway>>,Gateway[][],int[][])',
+        parameterNames: ['gateway', 'ledger', 'label', 'routes', 'matrix', 'counts'] },
     ]);
     source.imports.push({
-      name: 'com.acme.shared.Gateway', isStatic: false, isWildcard: false,
+      name: 'com.acme.shared.Ledger', isStatic: false, isWildcard: false,
       range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
     });
+    source.imports.push({ name: 'java.util.Map', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } });
     const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
     expect(fixture?.parameters.map(item => item.javaType)).toEqual([
-      'com.example.Payments.Gateway',
-      'java.lang.String',
-      'Map',
-      'com.example.Payments.Gateway[][]',
-      'int[][]',
+      'com.example.Payments.Gateway', 'com.acme.shared.Ledger', 'java.lang.String',
+      'java.util.Map', 'com.example.Payments.Gateway[][]', 'int[][]',
     ]);
-    expect(fixture?.descriptor).toBe('(Lcom/example/Payments/Gateway;Ljava/lang/String;LMap;[[Lcom/example/Payments/Gateway;[[I)V');
+    expect(fixture?.descriptor).toBe('(Lcom/example/Payments/Gateway;Lcom/acme/shared/Ledger;Ljava/lang/String;Ljava/util/Map;[[Lcom/example/Payments/Gateway;[[I)V');
   });
 
   it('resolves a single explicit import and rejects ambiguous wildcard imports', () => {
