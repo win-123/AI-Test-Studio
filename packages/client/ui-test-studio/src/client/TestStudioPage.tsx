@@ -1623,6 +1623,7 @@ function JavaAnalysisWorkspace(): ReactNode {
         const reports = payload.reports ?? []
         setCoverageReports(reports)
         setSelectedCoverage(reports[0] ?? null)
+        setCoverageStatus(reports.length ? `已加载 ${reports.length} 份当前项目 JaCoCo 报告。` : '当前项目尚未导入 JaCoCo 运行时报告。')
       })
       .catch(error => { if (alive) setCoverageStatus(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
