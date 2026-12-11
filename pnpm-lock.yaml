@@ -7595,9 +7595,6 @@ importers:
       '@ai-test-studio/domain':
         specifier: workspace:~
         version: link:../../test-studio/domain
-      '@ai-test-studio/java-coverage':
-        specifier: workspace:~
-        version: link:../../test-studio/java-coverage
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -7623,6 +7620,9 @@ importers:
       '@ai-test-studio/java-analysis':
         specifier: workspace:~
         version: link:../../test-studio/java-analysis
+      '@ai-test-studio/java-coverage':
+        specifier: workspace:~
+        version: link:../../test-studio/java-coverage
       '@ai-test-studio/performance-engine':
         specifier: workspace:~
         version: link:../../test-studio/performance-engine
