@@ -111,8 +111,16 @@ function javaTypeDescriptor(type: string, parsedSources: JavaParsedSource[] = []
   return '['.repeat(dimensions) + 'L' + binaryName.replaceAll('.', '/') + ';';
 }
 
-function isAccessibleFromSamePackage(declaration: JavaDeclaration): boolean {
-  return !declaration.modifiers.includes('private');
+function isAccessibleFromTarget(
+  declaration: JavaDeclaration,
+  declaringSource: JavaParsedSource,
+  targetSource: JavaParsedSource,
+  inherited: boolean,
+): boolean {
+  if (declaration.modifiers.includes('private') || declaration.modifiers.includes('static')) return false;
+  if (!inherited) return true;
+  if (declaration.modifiers.includes('public') || declaration.modifiers.includes('protected')) return true;
+  return declaringSource.packageName === targetSource.packageName;
 }
 
 function parseSingleParameter(signature: string | null): string | null {
@@ -132,12 +140,14 @@ function findTypeDeclaration(parsedSources: JavaParsedSource[], qualifiedName: s
   return matches.length === 1 ? matches[0]! : null;
 }
 
-function inheritedDeclarations(parsedSources: JavaParsedSource[], parsed: JavaParsedSource, owner: JavaDeclaration): Array<{ parsed: JavaParsedSource; declaration: JavaDeclaration }> {
-  const collected: Array<{ parsed: JavaParsedSource; declaration: JavaDeclaration }> = [];
+type InheritedType = { parsed: JavaParsedSource; declaration: JavaDeclaration; depth: number };
+
+function inheritedDeclarations(parsedSources: JavaParsedSource[], parsed: JavaParsedSource, owner: JavaDeclaration): InheritedType[] {
+  const collected: InheritedType[] = [];
   const visited = new Set<string>([owner.qualifiedName]);
-  const queue: Array<{ parsed: JavaParsedSource; owner: JavaDeclaration; name: string }> = [
-    ...(owner.superClass ? [{ parsed, owner, name: owner.superClass }] : []),
-    ...(owner.interfaces ?? owner.superTypes ?? []).map(name => ({ parsed, owner, name })),
+  const queue: Array<{ parsed: JavaParsedSource; owner: JavaDeclaration; name: string; depth: number }> = [
+    ...(owner.superClass ? [{ parsed, owner, name: owner.superClass, depth: 1 }] : []),
+    ...(owner.interfaces ?? owner.superTypes ?? []).map(name => ({ parsed, owner, name, depth: 1 })),
   ];
   while (queue.length > 0 && visited.size <= 128) {
     const next = queue.shift()!;
@@ -146,13 +156,15 @@ function inheritedDeclarations(parsedSources: JavaParsedSource[], parsed: JavaPa
     visited.add(resolved);
     const parent = findTypeDeclaration(parsedSources, resolved);
     if (!parent) continue;
-    collected.push(parent);
-    if (parent.declaration.superClass) queue.push({ parsed: parent.parsed, owner: parent.declaration, name: parent.declaration.superClass });
+    if (parent.declaration.kind === 'classDeclaration' || parent.declaration.kind === 'recordDeclaration') {
+      collected.push({ ...parent, depth: next.depth });
+    }
+    if (parent.declaration.superClass) queue.push({ parsed: parent.parsed, owner: parent.declaration, name: parent.declaration.superClass, depth: next.depth + 1 });
     for (const name of parent.declaration.interfaces ?? parent.declaration.superTypes ?? []) {
-      queue.push({ parsed: parent.parsed, owner: parent.declaration, name });
+      queue.push({ parsed: parent.parsed, owner: parent.declaration, name, depth: next.depth + 1 });
     }
   }
-  return collected;
+  return collected.sort((left, right) => left.depth - right.depth);
 }
 
 /** Extract explicit DI evidence, including uniquely resolved inherited injection points. */
@@ -173,28 +185,53 @@ export function extractJavaInjectionFixtureEvidence(
   const { parsed, owner } = matches[0]!;
   const ancestry = inheritedDeclarations(parsedSources, parsed, owner);
   const members = [
-    ...parsed.declarations.filter(declaration => declaration.ownerId === owner.id).map(declaration => ({ parsed, declaration })),
+    ...parsed.declarations.filter(declaration => declaration.ownerId === owner.id)
+      .map(declaration => ({ parsed, declaration, declaringOwner: owner, inherited: false })),
     ...ancestry.flatMap(parent => parent.parsed.declarations
       .filter(declaration => declaration.ownerId === parent.declaration.id)
-      .map(declaration => ({ parsed: parent.parsed, declaration }))),
+      .map(declaration => ({ parsed: parent.parsed, declaration, declaringOwner: parent.declaration, inherited: true }))),
   ];
+  const seenFields = new Set<string>();
+  const seenMethods = new Set<string>();
+  const fieldCandidates = members.filter(item => item.declaration.kind === 'fieldDeclaration')
+    .filter(item => {
+      const hidden = seenFields.has(item.declaration.name);
+      seenFields.add(item.declaration.name);
+      return !hidden;
+    });
+  const methodKey = (item: typeof members[number]): string => {
+    const signature = item.declaration.signature ?? '';
+    const open = signature.indexOf('(');
+    const close = signature.lastIndexOf(')');
+    const parameters = open >= 0 && close > open
+      ? signature.slice(open + 1, close).replace(/\\s+/g, '') : '';
+    return item.declaration.name + '(' + parameters + ')';
+  };
+  const methodCandidates = members.filter(item => item.declaration.kind === 'methodDeclaration')
+    .filter(item => {
+      if (item.declaration.modifiers.includes('private')) return !item.inherited;
+      const key = methodKey(item);
+      const overridden = seenMethods.has(key);
+      seenMethods.add(key);
+      return !overridden;
+    });
   if (owner.modifiers.includes('abstract')) return [];
   const constructors = parsed.declarations.filter(item => item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
   const explicitNoArg = constructors.filter(item => item.signature === `${owner.name}()`);
   if (constructors.length > 0 && explicitNoArg.length !== 1) return [];
   const injectionPoints: JavaInjectionFixtureEvidence['injectionPoints'] = [];
-  for (const { parsed: memberSource, declaration: field } of members.filter(item => item.declaration.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.declaration.annotations))) {
-    if (!field.type || !isAccessibleFromSamePackage(field)) continue;
-    const resolvedType = resolveJavaType(field.type, memberSource, owner, parsedSources);
+  for (const { parsed: memberSource, declaration: field, declaringOwner, inherited } of fieldCandidates.filter(item => hasInjectionAnnotation(item.declaration.annotations))) {
+    if (!field.type || !isAccessibleFromTarget(field, memberSource, parsed, inherited)) continue;
+    const resolvedType = resolveJavaType(field.type, memberSource, declaringOwner, parsedSources);
     const descriptor = resolvedType ? javaTypeDescriptor(resolvedType, parsedSources) : null;
     if (!resolvedType || !descriptor || descriptor.startsWith('[') || /^[ZBCSIJFD]$/.test(descriptor)) continue;
     injectionPoints.push({ kind: 'field', name: field.name, javaType: resolvedType, accessible: true, mockable: true });
   }
-  for (const { parsed: memberSource, declaration: method } of members.filter(item => item.declaration.kind === 'methodDeclaration' && hasInjectionAnnotation(item.declaration.annotations))) {
-    if (!method.type || method.type !== 'void' || !isAccessibleFromSamePackage(method)) continue;
+  for (const { parsed: memberSource, declaration: method, declaringOwner, inherited } of methodCandidates.filter(item => hasInjectionAnnotation(item.declaration.annotations))) {
+    if (!method.type || method.type !== 'void' || !isAccessibleFromTarget(method, memberSource, parsed, inherited)) continue;
     const parameterType = parseSingleParameter(method.signature);
     if (!parameterType) continue;
-    const resolvedType = resolveJavaType(parameterType, memberSource, owner, parsedSources);
+    const resolvedType = resolveJavaType(parameterType, memberSource, declaringOwner, parsedSources);
     const descriptor = resolvedType ? javaTypeDescriptor(resolvedType, parsedSources) : null;
     if (!resolvedType || !descriptor || /^[ZBCSIJFD]$/.test(descriptor)) continue;
     injectionPoints.push({ kind: 'setter', name: method.name, javaType: resolvedType, accessible: true, mockable: true, setterDescriptor: `(${descriptor})V` });
