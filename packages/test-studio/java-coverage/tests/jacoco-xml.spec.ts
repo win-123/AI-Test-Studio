@@ -88,6 +88,38 @@ describe('importJaCoCoXml', () => {
     expect(() => importJaCoCoXml('<report name="&#0;"/>')).toThrow(/Invalid XML character reference/);
   });
 
+  it('rejects duplicate counter types instead of silently selecting the first value', () => {
+    const xml = '<report><counter type="LINE" missed="1" covered="0"/><counter type="LINE" missed="0" covered="1"/></report>';
+    expect(() => importJaCoCoXml(xml)).toThrow(/Duplicate JaCoCo counter type/);
+  });
+
+  it('requires both missed and covered values on every counter', () => {
+    expect(() => importJaCoCoXml('<report><counter type="LINE" missed="1"/></report>')).toThrow(/Missing required XML attribute "covered"/);
+  });
+
+  it('rejects counter totals that exceed the safe integer range', () => {
+    expect(() => importJaCoCoXml('<report><counter type="LINE" missed="9007199254740991" covered="1"/></report>')).toThrow(/safe integer range/);
+  });
+
+  it('rejects duplicate line numbers in one source file', () => {
+    const xml = '<report><package name="p"><sourcefile name="A.java"><line nr="4" mi="1" ci="0" mb="0" cb="0"/><line nr="4" mi="0" ci="1" mb="0" cb="0"/></sourcefile></package></report>';
+    expect(() => importJaCoCoXml(xml)).toThrow(/Duplicate JaCoCo source line/);
+  });
+
+  it('rejects duplicate method signatures and duplicate classes within a package', () => {
+    const duplicateMethod = '<report><package name="p"><class name="A"><method name="run" desc="()V"/><method name="run" desc="()V"/></class></package></report>';
+    const duplicateClass = '<report><package name="p"><class name="A"/><class name="A"/></package></report>';
+    expect(() => importJaCoCoXml(duplicateMethod)).toThrow(/Duplicate JaCoCo method signature/);
+    expect(() => importJaCoCoXml(duplicateClass)).toThrow(/Duplicate JaCoCo class name/);
+  });
+
+  it('rejects duplicate package and source-file records', () => {
+    const duplicatePackage = '<report><package name="p"/><package name="p"/></report>';
+    const duplicateSource = '<report><package name="p"><sourcefile name="A.java"/><sourcefile name="A.java"/></package></report>';
+    expect(() => importJaCoCoXml(duplicatePackage)).toThrow(/Duplicate JaCoCo package name/);
+    expect(() => importJaCoCoXml(duplicateSource)).toThrow(/Duplicate JaCoCo source file/);
+  });
+
   it('enforces the import size limit', () => {
     expect(() => importJaCoCoXml('<report/>', { maxBytes: 4 })).toThrow(/size limit/);
   });
