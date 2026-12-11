@@ -3,11 +3,66 @@ import type { JavaTestGapRecommendation, JavaTestScenario } from './java-test-ga
 export interface GeneratedJavaTestDraft {
   recommendationId: string
   target: string
+  methodDescriptor: string
+  invocation: { receiver: string; methodName: string; arguments: Array<{ name: string; javaType: string; placeholder: string }> }
   fileName: string
   source: string
   scenarioIds: string[]
   status: 'draft-needs-review'
   warnings: string[]
+}
+
+
+interface DescriptorMethod {
+  parameters: string[]
+  returnType: string
+}
+
+function descriptorType(descriptor: string, allowVoid = false): { type: string; next: number } | null {
+  let index = 0
+  let dimensions = ''
+  while (descriptor[index] === '[') { dimensions += '[]'; index += 1 }
+  const token = descriptor[index]
+  const primitives: Record<string, string> = { Z: 'boolean', B: 'byte', C: 'char', S: 'short', I: 'int', J: 'long', F: 'float', D: 'double', V: 'void' }
+  if (token === 'L') {
+    const end = descriptor.indexOf(';', index)
+    if (end <= index + 1) return null
+    const name = descriptor.slice(index + 1, end)
+    if (!/^[A-Za-z_$][\\w$]*(?:\\/[A-Za-z_$][\\w$]*)*$/.test(name)) return null
+    return { type: name.replaceAll('/', '.') + dimensions, next: end + 1 }
+  }
+  if (token && primitives[token] && (token !== 'V' || allowVoid && dimensions === '')) {
+    return { type: primitives[token] + dimensions, next: index + 1 }
+  }
+  return null
+}
+
+function parseMethodDescriptor(descriptor: string): DescriptorMethod | null {
+  if (!descriptor.startsWith('(')) return null
+  const parameters: string[] = []
+  let index = 1
+  while (index < descriptor.length && descriptor[index] !== ')') {
+    const parsed = descriptorType(descriptor.slice(index))
+    if (!parsed) return null
+    parameters.push(parsed.type)
+    index += parsed.next
+  }
+  if (descriptor[index] !== ')') return null
+  const result = descriptorType(descriptor.slice(index + 1), true)
+  if (!result || index + 1 + result.next !== descriptor.length) return null
+  return { parameters, returnType: result.type }
+}
+
+function placeholderFor(javaType: string): string {
+  const base = javaType.replace(/\\[\\]$/, '')
+  if (javaType.endsWith('[]')) return 'null'
+  if (base === 'boolean') return 'false'
+  if (base === 'char') return "'\\\\0'"
+  if (['byte', 'short', 'int'].includes(base)) return '0'
+  if (base === 'long') return '0L'
+  if (base === 'float') return '0.0f'
+  if (base === 'double') return '0.0d'
+  return 'null'
 }
 
 function javaIdentifier(value: string, fallback: string): string {
@@ -47,12 +102,18 @@ export function generateJavaJUnitTestDrafts(
   recommendations: JavaTestGapRecommendation[],
 ): GeneratedJavaTestDraft[] {
   return recommendations.flatMap(recommendation => {
-    if (!recommendation.id || !recommendation.target || !Array.isArray(recommendation.testScenarios)
-      || recommendation.testScenarios.length === 0) return []
+    if (!recommendation.id || !recommendation.target || !recommendation.methodName || !recommendation.methodDescriptor
+      || !Array.isArray(recommendation.testScenarios) || recommendation.testScenarios.length === 0) return []
     const { packageName, className, methodName } = splitTarget(recommendation.target)
     if (!className || !methodName) return []
     const safeClass = javaIdentifier(className, 'Target')
-    const safeMethod = javaIdentifier(methodName, 'targetMethod')
+    const safeMethod = javaIdentifier(recommendation.methodName || methodName, 'targetMethod')
+    const parsedMethod = parseMethodDescriptor(recommendation.methodDescriptor)
+    if (!parsedMethod) return []
+    const invocation = {
+      receiver: 'target', methodName: safeMethod,
+      arguments: parsedMethod.parameters.map((javaType, index) => ({ name: `arg${index}`, javaType, placeholder: placeholderFor(javaType) })),
+    }
     const testClassName = `${safeClass}${safeMethod[0]!.toUpperCase()}${safeMethod.slice(1)}GeneratedTest`
     const lines = [
       ...(packageName ? [`package ${packageName};`, ''] : []),
@@ -64,6 +125,8 @@ export function generateJavaJUnitTestDrafts(
       ` * Recommendation: ${recommendation.id.replace(/\*\//g, '* /')}`,
       ' */',
       `class ${testClassName} {`,
+      `    private ${safeClass} target;`,
+      '',
     ]
     for (const scenario of recommendation.testScenarios) {
       lines.push(
@@ -79,7 +142,10 @@ export function generateJavaJUnitTestDrafts(
         '    @Test',
         `    void ${scenarioMethodName(scenario)}() {`,
         '        // TODO: Arrange the target and its confirmed dependencies.',
-        '        // TODO: Invoke the target using the verified Java signature and inputs.',
+        ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
+        `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
+        `        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.`,
+        `        // Invocation template: target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`,
         '        // TODO: Add assertions only after expected behavior is confirmed.',
       )
       if (scenario.kind === 'dependency-contract') {
@@ -95,12 +161,14 @@ export function generateJavaJUnitTestDrafts(
     return [{
       recommendationId: recommendation.id,
       target: recommendation.target,
+      methodDescriptor: recommendation.methodDescriptor,
+      invocation,
       fileName: `${testClassName}.java`,
       source: lines.join('\n'),
       scenarioIds: recommendation.testScenarios.map(scenario => scenario.id),
       status: 'draft-needs-review' as const,
       warnings: [
-        'Generated code is a compile-shaped draft; target construction and invocation are intentionally left as TODOs.',
+        'Generated invocation arguments are derived from the JVM descriptor; target construction remains a TODO until constructor evidence is available.',
         'Expected results are not asserted until a business or interface contract is supplied.',
       ],
     }]
