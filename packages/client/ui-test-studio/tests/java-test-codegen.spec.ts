@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { generateJavaJUnitTestDrafts, type JavaConstructorFixtureEvidence, type JavaInjectionFixtureEvidence } from '../src/java-test-codegen.js'
+import { generateJavaJUnitTestDrafts, generateJavaJUnitTestDraftsFromParsedSources, type JavaConstructorFixtureEvidence, type JavaInjectionFixtureEvidence } from '../src/java-test-codegen.js'
 import type { JavaTestGapRecommendation } from '../src/java-test-gap-recommendations.js'
+import type { JavaParsedSource } from '../../../test-studio/java-analysis/src/parser.js'
 
 function recommendation(overrides: Partial<JavaTestGapRecommendation> = {}): JavaTestGapRecommendation {
   return {
@@ -274,6 +275,47 @@ describe('Java JUnit draft generation', () => {
     expect(draft?.source).toContain('target = new Payments();')
     expect(draft?.source).toContain('target.setGateway(org.mockito.Mockito.mock(com.example.Gateway.class));')
     expect(draft?.source).toContain('target.refund(arg0, arg1);')
+  })
+
+  it('wires inherited field and setter injection evidence into one executable fixture setup', () => {
+    const target: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [{
+        id: 'owner', kind: 'classDeclaration', name: 'Payments', ownerId: null,
+        qualifiedName: 'com.example.Payments', signature: null, type: null,
+        modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+        isDefault: false, isVarargs: false, superClass: 'BasePayments',
+        range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+      }],
+    }
+    const base: JavaParsedSource = {
+      path: 'src/main/java/com/example/BasePayments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [
+        {
+          id: 'base', kind: 'classDeclaration', name: 'BasePayments', ownerId: null,
+          qualifiedName: 'com.example.BasePayments', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+        },
+        {
+          id: 'gateway', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'base',
+          qualifiedName: 'com.example.BasePayments.gateway', signature: null,
+          type: 'com.example.Gateway', modifiers: ['protected'], annotations: ['Autowired'],
+          isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 20, endOffset: 30, startLine: 3, endLine: 3 },
+        },
+      ],
+    }
+    const [draft] = generateJavaJUnitTestDraftsFromParsedSources([recommendation()], [target, base])
+    expect(draft?.fixtureStatus).toBe('injection-generated')
+    expect(draft?.source).toContain('target = new Payments();')
+    expect(draft?.source).toContain('com.example.Gateway gatewayMock = org.mockito.Mockito.mock(com.example.Gateway.class);')
+    expect(draft?.source).toContain('target.gateway = gatewayMock;')
   })
 
   it('keeps manual setup when parsed Java has diagnostics', () => {
