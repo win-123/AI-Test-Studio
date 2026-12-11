@@ -34,6 +34,20 @@ function coverage(name: string, descriptor: string, firstLine: number | null = n
   }
 }
 
+function coverageWithCounters(counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }>) {
+  const base = coverage('pay', '(I)V')
+  return {
+    ...base,
+    packages: base.packages.map(pkg => ({
+      ...pkg,
+      classes: pkg.classes.map(coverageClass => ({
+        ...coverageClass,
+        methods: coverageClass.methods.map(method => ({ ...method, counters })),
+      })),
+    })),
+  }
+}
+
 describe('JaCoCo source declaration mapping', () => {
   it('uniquely maps a method using its JVM parameter descriptor and class owner', () => {
     const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file])
@@ -151,4 +165,36 @@ describe('JaCoCo source declaration mapping', () => {
     const [result] = mapJavaCoverageToDeclarations(report, [file, duplicateFile])
     expect(result).toMatchObject({ status: 'ambiguous', declaration: null })
   })
+  it('rejects inconsistent METHOD counter totals at the mapping boundary', () => {
+    const report = coverageWithCounters([
+      { type: 'METHOD', missed: 0, covered: 1, total: 2, percentage: 50 },
+    ])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'matched', methodCounter: null })
+  })
+
+  it.each([
+    { type: 'METHOD', missed: -1, covered: 2, total: 1, percentage: 100 },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: Number.NaN },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: Number.POSITIVE_INFINITY },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 101 },
+  ])('rejects invalid METHOD counter values %#', counter => {
+    const report = coverageWithCounters([counter])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result?.methodCounter).toBeNull()
+  })
+
+  it('rejects duplicate METHOD counters instead of silently selecting the first', () => {
+    const counter = { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 100 }
+    const report = coverageWithCounters([counter, counter])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result?.methodCounter).toBeNull()
+  })
+
+  it('keeps a missing METHOD counter unavailable', () => {
+    const report = coverageWithCounters([{ type: 'LINE', missed: 0, covered: 1, total: 1, percentage: 100 }])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result?.methodCounter).toBeNull()
+  })
+
 })
