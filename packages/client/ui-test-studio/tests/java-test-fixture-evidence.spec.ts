@@ -135,7 +135,7 @@ describe('Java injection fixture evidence extraction', () => {
       'com.example.Payments.Gateway', 'com.acme.shared.Ledger', 'java.lang.String',
       'java.util.Map', 'com.example.Payments.Gateway[][]', 'int[][]',
     ]);
-    expect(fixture?.descriptor).toBe('(Lcom/example/Payments/Gateway;Lcom/acme/shared/Ledger;Ljava/lang/String;Ljava/util/Map;[[Lcom/example/Payments/Gateway;[[I)V');
+    expect(fixture?.descriptor).toBe('(Lcom/example/Payments$Gateway;Lcom/acme/shared/Ledger;Ljava/lang/String;Ljava/util/Map;[[Lcom/example/Payments$Gateway;[[I)V');
   });
 
   it('resolves a single explicit import and rejects ambiguous wildcard imports', () => {
