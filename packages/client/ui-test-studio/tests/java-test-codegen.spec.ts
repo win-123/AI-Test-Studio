@@ -131,6 +131,47 @@ describe('Java JUnit draft generation', () => {
     expect(draft?.source).not.toContain('package com.example.Outer;')
   })
 
+  it('keeps non-static member-class targets on manual setup and rejects missing parser matches', () => {
+    const nestedSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Outer.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [
+        {
+          id: 'outer', kind: 'classDeclaration', name: 'Outer', ownerId: null,
+          qualifiedName: 'com.example.Outer', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 200, startLine: 1, endLine: 30 },
+        },
+        {
+          id: 'inner', kind: 'classDeclaration', name: 'Inner', ownerId: 'outer',
+          qualifiedName: 'com.example.Outer.Inner', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 20, endOffset: 180, startLine: 2, endLine: 25 },
+        },
+      ],
+    }
+    const nestedRecommendation = recommendation({ target: 'com.example.Outer.Inner.refund' })
+    const fixture: JavaConstructorFixtureEvidence = {
+      recommendationId: nestedRecommendation.id,
+      targetClass: 'com.example.Outer.Inner',
+      verified: true,
+      descriptor: '()V',
+      parameters: [],
+    }
+    const [draft] = generateJavaJUnitTestDrafts([nestedRecommendation], [fixture], [], [nestedSource])
+    expect(draft?.fixtureStatus).toBe('manual-setup-required')
+    expect(draft?.source).toContain('private Outer.Inner target;')
+    expect(draft?.source).not.toContain('new Outer.Inner()')
+    expect(generateJavaJUnitTestDrafts([nestedRecommendation], [fixture], [], [])).toHaveLength(1)
+    expect(generateJavaJUnitTestDrafts([nestedRecommendation], [fixture], [], [{
+      ...nestedSource,
+      declarations: nestedSource.declarations.filter(item => item.id === 'outer'),
+    }])).toEqual([])
+  })
+
   it('rejects malformed JVM descriptors rather than guessing Java parameter types', () => {
     expect(generateJavaJUnitTestDrafts([recommendation({ methodDescriptor: '(Q)Z' })])).toEqual([])
   })
