@@ -17,10 +17,17 @@ function jsonResponse(value: unknown, status = 200): Response {
 
 it('authorizes a Desktop workspace and displays Java call-site source locations from the Host result', async () => {
   const project = { id: 'payments', name: 'Payments', workspacePath: '/work/payments' }
+  let scenarioSaveCount = 0
+  const whiteBoxSourceRef = { sourceType: 'agent', sourceId: 'coverage-1', locator: 'com.example.PaymentService.refund · java-gap:refund', excerpt: 'JaCoCo METHOD counter: missed 1, covered 0, total 1' }
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input)
     if (url === '/api/test-studio/state') return jsonResponse({ projects: [] })
     if (url === '/api/test-studio/projects') return jsonResponse({ projects: [project] })
+    if (url === '/api/test-studio/assets?projectId=payments') return jsonResponse({ requirements: [], scenarios: [{
+      id: 'scenario-java-gap-1', projectId: 'payments', requirementIds: [], title: 'com.example.PaymentService.refund',
+      description: 'Java white-box gap', scenarioType: 'mixed', version: 1, reviewStatus: 'draft',
+      steps: [{ id: 'gap-1', kind: 'custom', title: '补充退款路径验证' }], sourceRefs: [whiteBoxSourceRef],
+    }] })
     if (url === '/api/test-studio/projects/java-coverage?projectId=payments') return jsonResponse({ reports: [] })
     if (url === '/api/test-studio/projects/java-coverage') {
       expect(init?.method).toBe('POST')
@@ -66,13 +73,17 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
       expect(init?.method).toBe('POST')
       const body = JSON.parse(String(init?.body)) as { projectId: string; title: string; scenarioType: string; reviewStatus?: string; steps: Array<{ kind: string; instruction: string }>; assertions: unknown[]; sourceRefs: Array<{ sourceType: string; sourceId: string; excerpt: string }> }
       expect(body.projectId).toBe('payments')
-      expect(body.title).toContain('com.example.PaymentService.refund')
+      scenarioSaveCount += 1
+      if (scenarioSaveCount === 1) expect(body.title).toContain('com.example.PaymentService.refund')
+      else expect(body.sourceRefs).toEqual([whiteBoxSourceRef])
       expect(body.scenarioType).toBe('mixed')
       expect(body.steps.length).toBeGreaterThan(0)
       expect(body.steps.every(step => step.kind === 'custom')).toBe(true)
       expect(body.assertions).toEqual([])
-      expect(body.sourceRefs[0]).toMatchObject({ sourceType: 'agent', sourceId: 'coverage-1' })
-      expect(body.sourceRefs[0]?.excerpt).toContain('JaCoCo METHOD counter')
+      if (scenarioSaveCount === 1) {
+        expect(body.sourceRefs[0]).toMatchObject({ sourceType: 'agent', sourceId: 'coverage-1' })
+        expect(body.sourceRefs[0]?.excerpt).toContain('JaCoCo METHOD counter')
+      }
       return jsonResponse({ scenario: { id: 'scenario-java-gap-1', title: body.title, reviewStatus: 'draft' } })
     }
     if (url === '/api/test-studio/projects/java-analysis') {
@@ -172,4 +183,12 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(await screen.findByText(/已保存为测试用例草稿/)).toBeTruthy()
   expect(screen.getByRole('button', { name: '已保存为测试用例草稿' })).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios', expect.any(Object))
+
+  fireEvent.click(screen.getByRole('button', { name: '测试用例' }))
+  expect(await screen.findByText(/来源证据：agent · coverage-1/)).toBeTruthy()
+  expect(screen.getByText(/白盒建议仍需人工补充业务断言并评审/)).toBeTruthy()
+  expect(screen.getByText(/JaCoCo METHOD counter: missed 1, covered 0, total 1/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存场景修改' }))
+  await waitFor(() => expect(scenarioSaveCount).toBe(2))
 })
