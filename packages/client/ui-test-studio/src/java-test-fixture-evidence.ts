@@ -119,7 +119,9 @@ function isAccessibleFromTarget(
 ): boolean {
   if (declaration.modifiers.includes('private') || declaration.modifiers.includes('static')) return false;
   if (!inherited) return true;
-  if (declaration.modifiers.includes('public') || declaration.modifiers.includes('protected')) return true;
+  if (declaration.modifiers.includes('public')) return true;
+  // Generated tests live in the target package; cross-package protected access
+  // through a target instance is not legal Java access from that test class.
   return declaringSource.packageName === targetSource.packageName;
 }
 
