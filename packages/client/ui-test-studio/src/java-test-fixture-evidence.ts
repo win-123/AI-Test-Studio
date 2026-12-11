@@ -13,16 +13,79 @@ function qualifierAnnotation(annotations: string[]): string | undefined {
   return values.length === 1 && /^[A-Za-z0-9_.:-]{1,128}$/.test(values[0]!) ? values[0] : undefined;
 }
 
+function splitJavaParameterTypes(value: string): string[] | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]!;
+    if (char === '<') depth += 1;
+    else if (char === '>') { depth -= 1; if (depth < 0) return null; }
+    else if (char === ',' && depth === 0) { parts.push(value.slice(start, index).trim()); start = index + 1; }
+  }
+  if (depth !== 0) return null;
+  const tail = value.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts.every(Boolean) ? parts : value.trim() === '' ? [] : null;
+}
+
+function eraseGenericArguments(value: string): string | null {
+  let depth = 0;
+  let output = '';
+  for (const char of value) {
+    if (char === '<') { if (depth === 0) output = output.trimEnd(); depth += 1; }
+    else if (char === '>') { depth -= 1; if (depth < 0) return null; }
+    else if (depth === 0) output += char;
+  }
+  return depth === 0 ? output.trim() : null;
+}
+
+function resolveJavaType(type: string, parsed: JavaParsedSource, owner: JavaDeclaration): string | null {
+  const normalized = type.replace(/\s+/g, '');
+  const varargs = normalized.endsWith('...');
+  let value = varargs ? normalized.slice(0, -3) + '[]' : normalized;
+  let dimensions = 0;
+  while (value.endsWith('[]')) { dimensions += 1; value = value.slice(0, -2); }
+  if (value.includes('?') || value.includes('&') || value.includes('|')) return null;
+  const raw = eraseGenericArguments(value);
+  if (!raw || raw.includes('<') || raw.includes('>')) return null;
+  const primitives = new Set(['boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double']);
+  if (primitives.has(raw)) return raw + '[]'.repeat(dimensions);
+  if (!/^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(raw)) return null;
+  if (raw.includes('.')) return raw + '[]'.repeat(dimensions);
+
+  const explicitImports = parsed.imports.filter(item => !item.isStatic && !item.isWildcard
+    && item.name.split('.').at(-1) === raw).map(item => item.name);
+  const nested = parsed.declarations.filter(item => item.kind === 'classDeclaration'
+    && item.name === raw && (item.ownerId === owner.id || item.qualifiedName.startsWith(owner.qualifiedName + '.')))
+    .map(item => item.qualifiedName);
+  const javaLang = new Set([
+    'Object', 'String', 'Boolean', 'Byte', 'Character', 'Short', 'Integer', 'Long',
+    'Float', 'Double', 'Number', 'Void', 'Class', 'Enum', 'Record', 'Throwable',
+    'Exception', 'RuntimeException', 'Iterable', 'Comparable', 'CharSequence',
+    'StringBuilder', 'StringBuffer', 'Math', 'System', 'Thread',
+  ]);
+  const wildcardPackages = parsed.imports.filter(item => !item.isStatic && item.isWildcard).map(item => item.name.slice(0, -2));
+  if (explicitImports.length > 1 || nested.length > 1 || (explicitImports.length && nested.length)) return null;
+  let resolved = explicitImports[0] ?? nested[0];
+  if (!resolved && javaLang.has(raw)) resolved = 'java.lang.' + raw;
+  if (!resolved && wildcardPackages.length === 1) resolved = wildcardPackages[0] + '.' + raw;
+  if (!resolved && wildcardPackages.length > 1) return null;
+  if (!resolved) resolved = parsed.packageName ? parsed.packageName + '.' + raw : raw;
+  return resolved + '[]'.repeat(dimensions);
+}
+
 function javaTypeDescriptor(type: string): string | null {
   const primitives: Record<string, string> = {
     boolean: 'Z', byte: 'B', char: 'C', short: 'S', int: 'I',
-    long: 'J', float: 'F', double: 'D', void: 'V',
+    long: 'J', float: 'F', double: 'D',
   };
-  const array = type.endsWith('[]');
-  const base = array ? type.slice(0, -2) : type;
+  let base = type;
+  let dimensions = 0;
+  while (base.endsWith('[]')) { dimensions += 1; base = base.slice(0, -2); }
   const primitive = primitives[base];
-  if (primitive === 'V' || (!primitive && !/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/.test(base))) return null;
-  return (array ? '[' : '') + (primitive ?? `L${base.replaceAll('.', '/')};`);
+  if (!primitive && !/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/.test(base)) return null;
+  return '['.repeat(dimensions) + (primitive ?? 'L' + base.replaceAll('.', '/') + ';');
 }
 
 function isAccessibleFromSamePackage(declaration: JavaDeclaration): boolean {
@@ -124,11 +187,14 @@ export function extractJavaConstructorFixtureEvidence(
   if (constructors.length === 0) return [];
   const candidates = constructors.flatMap(constructor => {
     const names = constructor.parameterNames;
-    const types = constructor.signature?.slice(constructor.name.length + 1, -1).split(',') ?? [];
+    const rawParameters = constructor.signature?.slice(constructor.name.length + 1, -1);
+    const types = rawParameters === undefined ? [] : splitJavaParameterTypes(rawParameters);
+    if (!types) return [];
     if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
     if (constructor.parameterAnnotations !== undefined && constructor.parameterAnnotations.length !== types.length) return [];
     const parameters = types.map((type, index) => {
-      const javaType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
+      const normalizedType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
+      const javaType = normalizedType ? resolveJavaType(normalizedType, parsed, owner) : null;
       const annotations = constructor.parameterAnnotations?.[index] ?? [];
       const dependency = hasInjectionAnnotation(annotations);
       const qualifier = qualifierAnnotation(annotations);
