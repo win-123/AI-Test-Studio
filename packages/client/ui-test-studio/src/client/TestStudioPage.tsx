@@ -1621,7 +1621,7 @@ function JavaAnalysisWorkspace(): ReactNode {
   }
 
   const analyze = async () => {
-    const paths = pathsText.split(/\\r?\\n/).map(path => path.trim()).filter(Boolean)
+    const paths = pathsText.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
     if (!projectId) { setMessage('请选择测试项目。'); return }
     if (!selectedProject?.workspacePath) { setMessage('请先通过 Desktop 原生目录选择器授权项目工作区。'); return }
     if (!paths.length) { setMessage('至少输入一个项目工作区内的 Java 相对路径。'); return }
@@ -1656,7 +1656,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <div className={css.editorGrid}>
         <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
         <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
-        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder={'src/main/java/com/example/OrderService.java\\nsrc/main/java/com/example/OrderController.java'} /></div>
+        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder={'src/main/java/com/example/OrderService.java\nsrc/main/java/com/example/OrderController.java'} /></div>
       </div>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
     </section>
