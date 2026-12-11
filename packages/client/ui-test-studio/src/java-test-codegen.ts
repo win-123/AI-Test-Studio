@@ -343,10 +343,11 @@ export function generateJavaJUnitTestDrafts(
         ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
         `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
         ...(!invocationVerified ? ['        // TODO: Confirm the target method declaration and overload before adding an invocation.']
-          : (validFixture || validInjection) ? [`        ${invocationReceiver}.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`]
+          : invocationReceiver !== 'target' ? [`        ${invocationReceiver}.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`]
+          : (validFixture || validInjection) ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`]
           : ['        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.',
             '        // Invocation is guarded until the generated fixture initializes target.',
-            `        if (target != null) { ${invocationReceiver}.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
+            `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
           ]),
         '        // TODO: Add assertions only after expected behavior is confirmed.',
       )
