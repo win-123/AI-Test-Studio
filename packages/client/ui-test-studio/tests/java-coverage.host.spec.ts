@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { handleJavaCoverageRequest } from '../src/java-coverage-host.js'
+import type { StoredJavaCoverageReport } from '../src/java-coverage-host.js'
+
+const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<report name="payments-runtime">
+  <package name="com/example">
+    <class name="com/example/PaymentService" sourcefilename="PaymentService.java">
+      <method name="pay" desc="()V" line="12"><counter type="METHOD" missed="0" covered="1"/></method>
+      <method name="refund" desc="()V" line="30"><counter type="METHOD" missed="1" covered="0"/></method>
+      <counter type="CLASS" missed="0" covered="1"/>
+    </class>
+    <sourcefile name="PaymentService.java">
+      <line nr="12" mi="0" ci="3" mb="0" cb="0"/>
+      <line nr="30" mi="2" ci="0" mb="0" cb="0"/>
+      <counter type="LINE" missed="1" covered="1"/>
+    </sourcefile>
+  </package>
+  <counter type="LINE" missed="1" covered="1"/>
+</report>`
+
+function dependencies() {
+  const saved: StoredJavaCoverageReport[] = []
+  return {
+    saved,
+    deps: {
+      getProject: (id: string) => id === 'payments' ? { id } : undefined,
+      listReports: (id: string) => saved.filter(item => item.projectId === id),
+      saveReport: async (record: StoredJavaCoverageReport) => { saved.push(record) },
+    },
+  }
+}
+
+function post(body: unknown): Request {
+  return new Request('http://localhost/api/test-studio/projects/java-coverage', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+describe('Java JaCoCo project coverage route', () => {
+  it('parses and durably associates imported runtime coverage with the selected project', async () => {
+    const { saved, deps } = dependencies()
+    const response = await handleJavaCoverageRequest(post({ projectId: 'payments', xml }), deps)
+    const payload = await response.json() as { report: StoredJavaCoverageReport }
+
+    expect(response.status).toBe(200)
+    expect(payload.report.projectId).toBe('payments')
+    expect(payload.report.reportName).toBe('payments-runtime')
+    expect(payload.report.report.totals.lines?.percentage).toBe(50)
+    expect(payload.report.report.uncovered.methods).toEqual([{
+      className: 'com/example/PaymentService', methodName: 'refund', descriptor: '()V',
+    }])
+    expect(saved).toHaveLength(1)
+
+    const listed = await handleJavaCoverageRequest(
+      new Request('http://localhost/api/test-studio/projects/java-coverage?projectId=payments'),
+      deps,
+    )
+    expect((await listed.json() as { reports: StoredJavaCoverageReport[] }).reports).toHaveLength(1)
+  })
+
+  it('rejects reports for unknown projects without persisting them', async () => {
+    const { saved, deps } = dependencies()
+    const response = await handleJavaCoverageRequest(post({ projectId: 'missing', xml }), deps)
+    expect(response.status).toBe(404)
+    expect(saved).toHaveLength(0)
+  })
+
+  it('rejects unsafe or malformed XML without persisting a coverage result', async () => {
+    const { saved, deps } = dependencies()
+    const response = await handleJavaCoverageRequest(
+      post({ projectId: 'payments', xml: '<!DOCTYPE report [<!ENTITY x "y">]><report/>' }),
+      deps,
+    )
+    expect(response.status).toBe(422)
+    expect(saved).toHaveLength(0)
+  })
+
+  it('requires a project id when listing reports', async () => {
+    const { deps } = dependencies()
+    const response = await handleJavaCoverageRequest(
+      new Request('http://localhost/api/test-studio/projects/java-coverage'),
+      deps,
+    )
+    expect(response.status).toBe(404)
+  })
+})
