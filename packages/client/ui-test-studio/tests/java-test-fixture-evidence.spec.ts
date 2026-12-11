@@ -277,14 +277,16 @@ describe('Java injection fixture evidence extraction', () => {
     const target = parsed([
       { ...owner, superClass: 'BasePayments' },
       { ...owner, id: 'child-setter', kind: 'methodDeclaration', name: 'setGateway', ownerId: 'owner',
-        type: 'void', signature: 'setGateway(com.example.Gateway)', modifiers: ['public'], annotations: [] },
+        type: 'void', signature: 'setGateway(Gateway)', modifiers: ['public'], annotations: [] },
     ]);
     const base = parsed([
       { ...owner, id: 'base', name: 'BasePayments', qualifiedName: 'com.example.BasePayments' },
       { ...owner, id: 'base-setter', kind: 'methodDeclaration', name: 'setGateway', ownerId: 'base',
         type: 'void', signature: 'setGateway(com.example.Gateway)', modifiers: ['public'], annotations: ['Inject'] },
     ]);
-    expect(extractJavaInjectionFixtureEvidence('gap-1', [target, base], 'com.example.Payments')).toEqual([]);
+    const gateway = parsed([{ ...owner, id: 'gateway', kind: 'interfaceDeclaration', name: 'Gateway',
+      qualifiedName: 'com.example.Gateway' }]);
+    expect(extractJavaInjectionFixtureEvidence('gap-1', [target, base, gateway], 'com.example.Payments')).toEqual([]);
   });
 
   it('resolves inherited field types using the declaring parent imports and nested type context', () => {
