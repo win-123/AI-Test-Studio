@@ -217,6 +217,73 @@ describe('Java JUnit draft generation', () => {
     expect(missing?.source).not.toContain('target.capture(arg0);')
   })
 
+  it('respects Java method visibility and emits static calls without requiring an instance', () => {
+    const parsedSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [
+        {
+          id: 'owner', kind: 'classDeclaration', name: 'Payments', ownerId: null,
+          qualifiedName: 'com.example.Payments', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+        },
+        {
+          id: 'private-method', kind: 'methodDeclaration', name: 'refund', ownerId: 'owner',
+          qualifiedName: 'com.example.Payments.refund', signature: 'refund(int)', type: 'boolean',
+          modifiers: ['private'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 20, endOffset: 50, startLine: 3, endLine: 5 },
+        },
+      ],
+    }
+    const [privateDraft] = generateJavaJUnitTestDrafts(
+      [recommendation({ methodDescriptor: '(I)Z' })], [], [], [parsedSource],
+    )
+    expect(privateDraft?.source).not.toContain('target.refund(arg0);')
+    expect(privateDraft?.warnings.join(' ')).toContain('accessibility')
+
+    const staticSource: JavaParsedSource = {
+      ...parsedSource,
+      declarations: [
+        parsedSource.declarations[0]!,
+        {
+          ...parsedSource.declarations[1]!,
+          id: 'static-method', modifiers: ['public', 'static'], isStatic: true,
+        },
+      ],
+    }
+    const [staticDraft] = generateJavaJUnitTestDrafts(
+      [recommendation({ methodDescriptor: '(I)Z' })], [], [], [staticSource],
+    )
+    expect(staticDraft?.invocation.receiver).toBe('Payments')
+    expect(staticDraft?.source).toContain('Payments.refund(arg0);')
+    expect(staticDraft?.source).not.toContain('if (target != null) { Payments.refund')
+  })
+
+  it('does not claim abstract, interface, enum, or non-static nested targets are directly instantiable', () => {
+    const abstractSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [{
+        id: 'owner', kind: 'classDeclaration', name: 'Payments', ownerId: null,
+        qualifiedName: 'com.example.Payments', signature: null, type: null,
+        modifiers: ['public', 'abstract'], annotations: [], isStatic: false, isAbstract: true,
+        isDefault: false, isVarargs: false,
+        range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+      }],
+    }
+    const [abstractDraft] = generateJavaJUnitTestDraftsFromParsedSources(
+      [recommendation({ methodDescriptor: '(Ljava/lang/String;I)Z' })], [abstractSource],
+    )
+    expect(abstractDraft?.fixtureStatus).toBe('manual-setup-required')
+    expect(abstractDraft?.source).toContain('TODO: Initialize target')
+    expect(abstractDraft?.source).not.toContain('target = new Payments(')
+  })
+
   it('rejects malformed JVM descriptors rather than guessing Java parameter types', () => {
     expect(generateJavaJUnitTestDrafts([recommendation({ methodDescriptor: '(Q)Z' })])).toEqual([])
   })
