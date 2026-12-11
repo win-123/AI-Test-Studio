@@ -67,7 +67,7 @@ describe('JaCoCo source declaration mapping', () => {
     expect(result).toMatchObject({ status: 'matched', declaration: { id: 'nested-run' } })
   })
 
-  it('maps constructors through <init> and preserves malformed descriptor as unmatched', () => {
+  it('maps constructors through <init> and treats malformed overloaded descriptors as ambiguous', () => {
     const constructor = {
       id: 'constructor', kind: 'constructorDeclaration', name: 'PaymentService',
       ownerId: owner.id, qualifiedName: 'com.example.PaymentService.PaymentService',
