@@ -152,8 +152,11 @@ function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaT
     if (['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(current.kind)) {
       names.unshift(current.name)
       if (current.ownerId !== null && current.modifiers.includes('private')) return null
-      if (current.ownerId !== null && current.kind === 'classDeclaration'
-        && !current.modifiers.includes('static')) canInstantiateDirectly = false
+      if (current.kind === 'interfaceDeclaration' || current.kind === 'annotationDeclaration'
+        || current.kind === 'enumDeclaration' || current.isAbstract
+        || (current.ownerId !== null && current.kind === 'classDeclaration' && !current.modifiers.includes('static'))) {
+        canInstantiateDirectly = false
+      }
     }
     current = current.ownerId ? byId.get(current.ownerId) : undefined
   }
@@ -172,24 +175,24 @@ function normalizeJavaType(value: string): string {
   return value.replaceAll('$', '.').replaceAll('/', '.').replace(/\s+/g, '').replace(/\.\.\.$/, '[]')
 }
 
-function matchesParsedMethod(
+function resolveParsedMethod(
   recommendation: JavaTestGapRecommendation,
   target: JavaTargetParts,
   parsedSources: JavaParsedSource[],
-): boolean {
+): JavaParsedSource['declarations'][number] | null {
   const descriptor = parseMethodDescriptor(recommendation.methodDescriptor)
-  if (!descriptor) return false
+  if (!descriptor) return null
   const owners = parsedSources.flatMap(source => source.diagnostics.length === 0
     ? source.declarations.filter(item => item.qualifiedName === target.ownerName
       && ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(item.kind))
       .map(item => ({ source, declaration: item }))
     : [])
-  if (owners.length !== 1) return false
+  if (owners.length !== 1) return null
   const { source, declaration } = owners[0]!
   const candidates = source.declarations.filter(item => item.ownerId === declaration.id
     && item.kind === 'methodDeclaration' && item.name === recommendation.methodName)
   const matches = candidates.filter(method => {
-    if (!method.signature || method.type === null) return false
+    if (!method.signature || method.type === null || method.modifiers.includes('private')) return false
     const open = method.signature.indexOf('(')
     const close = method.signature.lastIndexOf(')')
     if (open < 0 || close !== method.signature.length - 1) return false
@@ -199,7 +202,7 @@ function matchesParsedMethod(
       && parameterTypes.every((type, index) => type === normalizeJavaType(descriptor.parameters[index]!))
       && normalizeJavaType(method.type) === normalizeJavaType(descriptor.returnType)
   })
-  return matches.length === 1
+  return matches.length === 1 ? matches[0]! : null
 }
 
 function scenarioMethodName(scenario: JavaTestScenario): string {
@@ -233,9 +236,11 @@ export function generateJavaJUnitTestDrafts(
     const safeMethod = javaIdentifier(recommendation.methodName || methodName, 'targetMethod')
     const parsedMethod = parseMethodDescriptor(recommendation.methodDescriptor)
     if (!parsedMethod) return []
-    const invocationVerified = parsedSources.length === 0 || matchesParsedMethod(recommendation, targetParts, parsedSources)
+    const parsedDeclaration = parsedSources.length === 0 ? null : resolveParsedMethod(recommendation, targetParts, parsedSources)
+    const invocationVerified = parsedSources.length === 0 || parsedDeclaration !== null
+    const invocationReceiver = parsedDeclaration?.isStatic ? safeClass : 'target'
     const invocation = {
-      receiver: 'target', methodName: safeMethod,
+      receiver: invocationReceiver, methodName: safeMethod,
       arguments: parsedMethod.parameters.map((javaType, index) => ({ name: `arg${index}`, javaType, placeholder: placeholderFor(javaType) })),
     }
     const testClassName = `${javaIdentifier(testClassOwner, 'Target')}${safeMethod[0]!.toUpperCase()}${safeMethod.slice(1)}GeneratedTest`
@@ -338,10 +343,10 @@ export function generateJavaJUnitTestDrafts(
         ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
         `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
         ...(!invocationVerified ? ['        // TODO: Confirm the target method declaration and overload before adding an invocation.']
-          : (validFixture || validInjection) ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`]
+          : (validFixture || validInjection) ? [`        ${invocationReceiver}.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`]
           : ['        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.',
             '        // Invocation is guarded until the generated fixture initializes target.',
-            `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
+            `        if (target != null) { ${invocationReceiver}.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
           ]),
         '        // TODO: Add assertions only after expected behavior is confirmed.',
       )
@@ -366,7 +371,7 @@ export function generateJavaJUnitTestDrafts(
       status: 'draft-needs-review' as const,
       fixtureStatus: validFixture ? 'constructor-generated' as const : validInjection ? 'injection-generated' as const : 'manual-setup-required' as const,
       warnings: [
-        !invocationVerified ? 'Target method declaration or JVM descriptor could not be uniquely verified; invocation omitted.' : '',
+        ...(!invocationVerified ? ['Target method declaration, accessibility, or JVM descriptor could not be uniquely verified; invocation omitted.'] : []),
         validFixture ? 'Constructor fixture generated from verified descriptor and parameter evidence; review dependency behavior.' : validInjection ? 'Field/setter injection fixture generated from verified access and type evidence; review dependency behavior.' : 'Target construction remains a TODO because unique verified constructor or injection evidence was not supplied.',
         'Expected results are not asserted until a business or interface contract is supplied.',
       ],
