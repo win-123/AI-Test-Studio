@@ -1,3 +1,4 @@
+import { isValidJavaCoverageCounter } from './java-coverage-counter.js'
 import type { JavaCoverageMappingEntry } from './java-coverage-mapping.js'
 
 export interface CoverageCallGraphNode {
@@ -40,13 +41,7 @@ export function correlateJavaCoverageWithCallGraph(
   const sites = new Map(callSites.map(site => [site.id, site]))
   return mappings.map(mapping => {
     const counter = mapping.methodCounter
-    const validCounter = counter !== null
-      && Number.isSafeInteger(counter.missed) && counter.missed >= 0
-      && Number.isSafeInteger(counter.covered) && counter.covered >= 0
-      && Number.isSafeInteger(counter.total) && counter.total > 0
-      && counter.missed + counter.covered === counter.total
-      && (counter.percentage === null
-        || (Number.isFinite(counter.percentage) && counter.percentage >= 0 && counter.percentage <= 100))
+    const validCounter = isValidJavaCoverageCounter(counter)
     const coverageState: CorrelatedCoverageMethod['coverageState'] = !validCounter
       ? 'unknown'
       : counter.missed === counter.total ? 'uncovered'
