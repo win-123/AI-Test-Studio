@@ -80,6 +80,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
     '/api/test-studio/projects/workspace', expect.any(Object),
   ))
+  expect(await screen.findByText('工作区已由 Desktop 原生目录选择器授权。')).toBeTruthy()
 
   fireEvent.change(screen.getByRole('textbox'), {
     target: { value: 'src/main/java/PaymentService.java\nsrc/main/java/PaymentController.java' },
