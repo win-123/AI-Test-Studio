@@ -169,7 +169,7 @@ function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaT
 }
 
 function normalizeJavaType(value: string): string {
-  return value.replaceAll('$', '.').replaceAll('/', '.').replace(/\\s+/g, '').replace(/\\.\\.\\.$/, '[]')
+  return value.replaceAll('$', '.').replaceAll('/', '.').replace(/\s+/g, '').replace(/\.\.\.$/, '[]')
 }
 
 function matchesParsedMethod(
