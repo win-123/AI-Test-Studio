@@ -18,7 +18,8 @@
     "src/evidence-file.ts",
     "src/java-coverage-host.ts",
     "src/java-coverage-mapping.ts",
-    "src/java-coverage-callgraph.ts"
+    "src/java-coverage-callgraph.ts",
+    "src/java-test-gap-recommendations.ts"
   ],
   "references": [
     {
