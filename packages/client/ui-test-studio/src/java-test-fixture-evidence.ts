@@ -2,7 +2,7 @@ import type { JavaParsedSource, JavaDeclaration } from '../../../test-studio/jav
 import type { JavaInjectionFixtureEvidence } from './java-test-codegen.js';
 
 function hasInjectionAnnotation(annotations: string[]): boolean {
-  return annotations.some(annotation => /(?:^|[.@])(?:Autowired|Inject|Resource)(?:$|\\s|\\()/i.test(annotation));
+  return annotations.some(annotation => /(?:^|[.@])(?:Autowired|Inject|Resource)(?:$|\s|\\()/i.test(annotation));
 }
 
 function javaTypeDescriptor(type: string): string | null {
@@ -13,7 +13,7 @@ function javaTypeDescriptor(type: string): string | null {
   const array = type.endsWith('[]');
   const base = array ? type.slice(0, -2) : type;
   const primitive = primitives[base];
-  if (primitive === 'V' || (!primitive && !/^[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*$/.test(base))) return null;
+  if (primitive === 'V' || (!primitive && !/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/.test(base))) return null;
   return (array ? '[' : '') + (primitive ?? `L${base.replaceAll('.', '/')};`);
 }
 
