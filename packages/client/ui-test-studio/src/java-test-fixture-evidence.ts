@@ -135,17 +135,22 @@ function findTypeDeclaration(parsedSources: JavaParsedSource[], qualifiedName: s
 function inheritedDeclarations(parsedSources: JavaParsedSource[], parsed: JavaParsedSource, owner: JavaDeclaration): Array<{ parsed: JavaParsedSource; declaration: JavaDeclaration }> {
   const collected: Array<{ parsed: JavaParsedSource; declaration: JavaDeclaration }> = [];
   const visited = new Set<string>([owner.qualifiedName]);
-  const queue = [...(owner.superClass ? [owner.superClass] : []), ...(owner.interfaces ?? owner.superTypes ?? [])];
+  const queue: Array<{ parsed: JavaParsedSource; owner: JavaDeclaration; name: string }> = [
+    ...(owner.superClass ? [{ parsed, owner, name: owner.superClass }] : []),
+    ...(owner.interfaces ?? owner.superTypes ?? []).map(name => ({ parsed, owner, name })),
+  ];
   while (queue.length > 0 && visited.size <= 128) {
-    const parentName = queue.shift()!;
-    const resolved = resolveJavaType(parentName, parsed, owner, parsedSources);
+    const next = queue.shift()!;
+    const resolved = resolveJavaType(next.name, next.parsed, next.owner, parsedSources);
     if (!resolved || visited.has(resolved)) continue;
     visited.add(resolved);
     const parent = findTypeDeclaration(parsedSources, resolved);
     if (!parent) continue;
     collected.push(parent);
-    queue.push(...(parent.declaration.superClass ? [parent.declaration.superClass] : []),
-      ...(parent.declaration.interfaces ?? parent.declaration.superTypes ?? []));
+    if (parent.declaration.superClass) queue.push({ parsed: parent.parsed, owner: parent.declaration, name: parent.declaration.superClass });
+    for (const name of parent.declaration.interfaces ?? parent.declaration.superTypes ?? []) {
+      queue.push({ parsed: parent.parsed, owner: parent.declaration, name });
+    }
   }
   return collected;
 }
