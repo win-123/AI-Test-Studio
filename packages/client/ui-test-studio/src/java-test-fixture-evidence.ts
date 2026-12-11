@@ -163,7 +163,7 @@ export function extractJavaInjectionFixtureEvidence(
 function constructorParameterType(type: string, isVarargs: boolean): string | null {
   const normalized = type.replace(/\s+/g, '');
   const value = isVarargs && normalized.endsWith('...') ? normalized.slice(0, -3) + '[]' : normalized;
-  if (value.includes('<') || value.includes('>') || value.includes('?')) return null;
+  if (value.includes('?') || value.includes('&')) return null;
   const descriptor = javaTypeDescriptor(value);
   if (!descriptor) return null;
   return value;
