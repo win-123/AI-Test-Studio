@@ -3,6 +3,7 @@ import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { mapJavaCoverageToDeclarations } from '../java-coverage-mapping.js'
 import css from './TestStudioPage.module.css'
 
 declare global {
@@ -1565,7 +1566,7 @@ type JavaCoverageReportView = {
     methods: JavaCoverageCounterView | null
     classes: JavaCoverageCounterView | null
   }
-  packages: Array<{ name: string; classes: Array<{ name: string; methods: Array<{ name: string; descriptor: string; firstLine: number | null }> }> }>
+  packages: Array<{ name: string; classes: Array<{ name: string; sourceFile: string | null; methods: Array<{ name: string; descriptor: string; firstLine: number | null; counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }> }> }> }>
   uncovered: {
     methods: Array<{ className: string; methodName: string; descriptor: string }>
     lines: Array<{ className: string | null; sourceFile: string; line: number }>
@@ -1580,7 +1581,7 @@ type JavaAnalysisResult = {
   parser: { id: string; grammarVersion: string }
   files: Array<{
     path: string; packageName: string | null
-    declarations: Array<{ id: string; kind: string; name: string; qualifiedName: string; signature: string | null; range: { startLine: number; endLine: number }; annotations: string[] }>
+    declarations: Array<{ id: string; kind: string; name: string; ownerId: string | null; qualifiedName: string; signature: string | null; range: { startLine: number; endLine: number }; annotations: string[] }>
     callSites: Array<{ id: string; kind: string; name: string; receiver: string | null; range: { startLine: number; endLine: number } }>
     diagnostics: Array<{ code: string; message: string; range?: { startLine: number; endLine: number } }>
   }>
@@ -1757,6 +1758,23 @@ function JavaAnalysisWorkspace(): ReactNode {
         <div className={css.editorField}>
           <strong>未覆盖源码行（最多展示 20 项）</strong>
           {selectedCoverage.report.uncovered.lines.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖行记录。</p> : selectedCoverage.report.uncovered.lines.slice(0, 20).map((item, index) => <p key={`${item.sourceFile}:${item.line}:${index}`}>{item.className?.replaceAll('/', '.') ?? item.sourceFile} · 第 {item.line} 行</p>)}
+        </div>
+        <div className={css.editorField}>
+          <strong>静态方法关联</strong>
+          {!result ? <p className={css.apiStatus}>请先执行上方 Java 源码分析，再将 JaCoCo 类 / 方法与静态声明关联。</p> : (() => {
+            const mappings = mapJavaCoverageToDeclarations(selectedCoverage.report, result.files)
+            return mappings.length === 0
+              ? <p className={css.apiStatus}>当前 JaCoCo 报告没有可关联的方法记录。</p>
+              : mappings.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                <span className={css.capabilityDot} />
+                <span>
+                  <strong>{item.className}.{item.methodName}{item.descriptor} · {item.status === 'matched' ? '已匹配' : item.status === 'ambiguous' ? '存在歧义' : '未匹配'}</strong>
+                  <small>{item.status === 'matched' && item.declaration
+                    ? `${item.declaration.qualifiedName} · 源码第 ${item.declaration.range.startLine}–${item.declaration.range.endLine} 行 · ${item.methodCounter ? `方法覆盖 ${item.methodCounter.covered}/${item.methodCounter.total}` : 'JaCoCo 未提供方法计数器'}`
+                    : item.status === 'ambiguous' ? `候选声明 ${item.candidates.length} 个 · ${item.reason}` : item.reason}</small>
+                </span>
+              </article>)
+          })()}
         </div>
       </>}
     </section>
