@@ -90,7 +90,7 @@ export function extractJavaInjectionFixtureEvidence(
 }
 
 function constructorParameterType(type: string, isVarargs: boolean): string | null {
-  const normalized = type.replace(/\\s+/g, '');
+  const normalized = type.replace(/\s+/g, '');
   const value = isVarargs && !normalized.endsWith('[]') ? normalized + '[]' : normalized;
   if (value.includes('<') || value.includes('>') || value.includes('?')) return null;
   const descriptor = javaTypeDescriptor(value);
