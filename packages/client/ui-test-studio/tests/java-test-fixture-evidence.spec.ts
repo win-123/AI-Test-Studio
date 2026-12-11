@@ -54,6 +54,17 @@ describe('Java injection fixture evidence extraction', () => {
     expect(extractJavaConstructorFixtureEvidence('gap-1', [overloaded], 'com.example.Payments')).toEqual([]);
   });
 
+  it('converts only the final varargs parameter to an array type', () => {
+    const source = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(com.example.Gateway,int...)', parameterNames: ['gateway', 'retryCounts'],
+      isVarargs: true,
+    }]);
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
+    expect(fixture?.descriptor).toBe('(Lcom/example/Gateway;[I)V');
+    expect(fixture?.parameters.map(item => item.javaType)).toEqual(['com.example.Gateway', 'int[]']);
+  });
+
   it('extracts annotated fields and one-argument void injection methods', () => {
     const source = parsed([
       owner,
