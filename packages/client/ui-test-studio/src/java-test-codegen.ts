@@ -227,7 +227,7 @@ function resolveParsedMethod(
       const method = direct[0]!
       return method.modifiers.includes('private') ? null : method
     }
-    const superName = owner.superClass ?? owner.superTypes?.[0]
+    const superName = owner.kind === 'interfaceDeclaration' ? undefined : owner.superClass ?? owner.superTypes?.[0]
     if (superName) {
       const parent = findRelatedType(superName, ownerSource)
       if (parent) {
