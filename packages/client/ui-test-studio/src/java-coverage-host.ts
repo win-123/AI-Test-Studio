@@ -23,6 +23,39 @@ function errorResponse(message: string, status = 400): Response {
   return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } })
 }
 
+async function readBoundedRequestBody(request: Request, limit: number): Promise<string> {
+  const declaredLength = request.headers.get('content-length')
+  if (declaredLength !== null) {
+    if (!/^\\d+$/.test(declaredLength)) throw new Error('Invalid Content-Length header.')
+    if (Number(declaredLength) > limit) throw new RangeError('JaCoCo import request exceeds the 22 MiB request limit.')
+  }
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > limit) {
+        await reader.cancel('Request body limit exceeded.')
+        throw new RangeError('JaCoCo import request exceeds the 22 MiB request limit.')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+}
+
 /** Import and persist actual JaCoCo runtime coverage, scoped to an existing project. */
 export async function handleJavaCoverageRequest(request: Request, dependencies: Dependencies): Promise<Response> {
   if (request.method === 'GET') {
@@ -43,13 +76,13 @@ export async function handleJavaCoverageRequest(request: Request, dependencies: 
     if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
       return errorResponse('Expected application/json.')
     }
-    const declaredLength = Number(request.headers.get('content-length') ?? 0)
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BYTES) {
-      return errorResponse('JaCoCo import request exceeds the 22 MiB request limit.', 413)
-    }
-    const body = await request.text()
-    if (Buffer.byteLength(body, 'utf8') > MAX_JSON_BYTES) {
-      return errorResponse('JaCoCo import request exceeds the 22 MiB request limit.', 413)
+    let body: string
+    try {
+      body = await readBoundedRequestBody(request, MAX_JSON_BYTES)
+    } catch (error) {
+      if (error instanceof RangeError) return errorResponse(error.message, 413)
+      if (error instanceof TypeError) return errorResponse('JaCoCo import request must contain valid UTF-8.', 400)
+      throw error
     }
     const value: unknown = JSON.parse(body)
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
