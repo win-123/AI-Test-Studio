@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JavaParsedSource } from '../../../test-studio/java-analysis/src/parser.js';
-import { extractJavaInjectionFixtureEvidence } from '../src/java-test-fixture-evidence.js';
+import { extractJavaConstructorFixtureEvidence, extractJavaInjectionFixtureEvidence } from '../src/java-test-fixture-evidence.js';
 
 function parsed(declarations: JavaParsedSource['declarations']): JavaParsedSource {
   return {
@@ -17,6 +17,43 @@ const owner = {
   range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
 };
 describe('Java injection fixture evidence extraction', () => {
+  it('extracts constructor descriptors and real parameter names without guessing dependency roles', () => {
+    const source = parsed([
+      owner,
+      { ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+        signature: 'Payments(com.example.Gateway,int)', parameterNames: ['gateway', 'retryCount'] },
+    ]);
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
+    expect(fixture).toEqual({
+      recommendationId: 'gap-1', targetClass: 'com.example.Payments', verified: true,
+      descriptor: '(Lcom/example/Gateway;I)V',
+      parameters: [
+        { name: 'gateway', javaType: 'com.example.Gateway', role: 'value' },
+        { name: 'retryCount', javaType: 'int', role: 'value' },
+      ],
+    });
+  });
+
+  it('rejects constructors with missing names, unsupported generic types, or ambiguous overloads', () => {
+    const missingName = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(com.example.Gateway)', parameterNames: [],
+    }]);
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [missingName], 'com.example.Payments')).toEqual([]);
+    const generic = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(java.util.List<com.example.Gateway>)', parameterNames: ['gateways'],
+    }]);
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [generic], 'com.example.Payments')).toEqual([]);
+    const overloaded = parsed([owner,
+      { ...owner, id: 'ctor1', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+        signature: 'Payments(com.example.Gateway)', parameterNames: ['gateway'] },
+      { ...owner, id: 'ctor2', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+        signature: 'Payments(int)', parameterNames: ['count'] },
+    ]);
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [overloaded], 'com.example.Payments')).toEqual([]);
+  });
+
   it('extracts annotated fields and one-argument void injection methods', () => {
     const source = parsed([
       owner,
