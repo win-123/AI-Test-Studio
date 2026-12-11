@@ -131,7 +131,7 @@ describe('Java JUnit draft generation', () => {
     expect(draft?.fixtureStatus).toBe('injection-generated')
     expect(draft?.source).toContain('target = new Payments();')
     expect(draft?.source).toContain('target.gateway = org.mockito.Mockito.mock(com.example.Gateway.class);')
-    expect(draft?.source).toContain('target.setLedger(com.example.Ledger.class);')
+    expect(draft?.source).toContain('target.setLedger(org.mockito.Mockito.mock(com.example.Ledger.class));')
     expect(draft?.source).toContain('target.refund(arg0, arg1);')
   })
 
