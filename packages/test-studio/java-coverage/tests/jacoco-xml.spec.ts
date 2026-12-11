@@ -106,6 +106,18 @@ describe('importJaCoCoXml', () => {
     expect(() => importJaCoCoXml(xml)).toThrow(/Duplicate JaCoCo source line/);
   });
 
+  it('validates JVM method descriptors before accepting method records', () => {
+    const valid = '<report><package name="p"><class name="A"><method name="run" desc="([Ljava/lang/String;I)[[B"/></class></package></report>';
+    expect(() => importJaCoCoXml(valid)).not.toThrow();
+    for (const descriptor of ['run()V', '(V)V', '(Ljava/lang/String)V', '([)V', '()VV', '(I)']) {
+      const xml = `<report><package name="p"><class name="A"><method name="run" desc="${descriptor}"/></class></package></report>`;
+      expect(() => importJaCoCoXml(xml)).toThrow(/Invalid JVM method descriptor/);
+    }
+  });
+
+  it('rejects non-positive first executable line numbers on methods', () => {
+    expect(() => importJaCoCoXml('<report><package name="p"><class name="A"><method name="run" desc="()V" line="0"/></class></package></report>')).toThrow(/greater than zero/);
+  });
   it('rejects duplicate method signatures and duplicate classes within a package', () => {
     const duplicateMethod = '<report><package name="p"><class name="A"><method name="run" desc="()V"/><method name="run" desc="()V"/></class></package></report>';
     const duplicateClass = '<report><package name="p"><class name="A"/><class name="A"/></package></report>';
