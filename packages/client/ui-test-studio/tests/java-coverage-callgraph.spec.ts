@@ -6,7 +6,7 @@ function mapping(id: string, missed: number, covered: number, status: JavaCovera
   return {
     id, className: 'com.example.Payments', methodName: id, descriptor: '()V', firstLine: 10,
     status, reason: 'fixture', declaration: status === 'matched'
-      ? { id, kind: 'methodDeclaration', name: id, ownerId: 'type', qualifiedName: `com.example.Payments.${id}`, signature: `${id}()`, range: { startLine: 10, endLine: 20 } }
+      ? { id, kind: 'methodDeclaration', name: id, ownerId: 'type', qualifiedName: `com.example.Payments.${id}`, signature: `${id}()`, range: { startLine: 10, endLine: 30 } }
       : null,
     candidates: [], methodCounter: { missed, covered, total: missed + covered, percentage: missed + covered ? covered / (missed + covered) * 100 : null },
   }
@@ -14,8 +14,8 @@ function mapping(id: string, missed: number, covered: number, status: JavaCovera
 const graph = {
   nodes: [
     { id: 'controller', path: 'Controller.java', qualifiedName: 'Controller.refund', signature: 'refund()' },
-    { id: 'service', path: 'Service.java', qualifiedName: 'Service.refund', signature: 'refund()' },
-    { id: 'isolated', path: 'Service.java', qualifiedName: 'Service.cleanup', signature: 'cleanup()' },
+    { id: 'service', path: 'Service.java', qualifiedName: 'com.example.Payments.service', signature: 'service()' },
+    { id: 'isolated', path: 'Service.java', qualifiedName: 'com.example.Payments.isolated', signature: 'isolated()' },
   ],
   edges: [
     { id: 'edge-refund', sourceId: 'controller', callSiteId: 'call-refund', targetId: 'service', resolution: 'resolved' as const },
@@ -79,6 +79,30 @@ describe('JaCoCo and static call graph correlation', () => {
     for (const invalidSite of invalidSites) {
       const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], graph, [invalidSite, sites[1]!])
       expect(row).toMatchObject({ coverageState: 'uncovered', graphState: 'unmatched', callers: [], callees: [] })
+    }
+  })
+
+  it('requires graph node identity to match the mapped source declaration', () => {
+    const invalidGraphs = [
+      { ...graph, nodes: graph.nodes.map(node => node.id === 'service'
+        ? { ...node, qualifiedName: 'com.example.Payments.other' } : node) },
+      { ...graph, nodes: graph.nodes.map(node => node.id === 'service'
+        ? { ...node, signature: 'service(String)' } : node) },
+    ]
+    for (const invalidGraph of invalidGraphs) {
+      const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], invalidGraph, sites)
+      expect(row).toMatchObject({ graphState: 'unmatched', callers: [], callees: [] })
+    }
+  })
+
+  it('requires call-site paths and ranges to belong to the source declaration', () => {
+    const wrongPathSites = sites.map(site => site.id === 'call-external'
+      ? { ...site, path: 'Other.java' } : site)
+    const outsideRangeSites = sites.map(site => site.id === 'call-external'
+      ? { ...site, range: { startLine: 31, endLine: 31 } } : site)
+    for (const invalidSites of [wrongPathSites, outsideRangeSites]) {
+      const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], graph, invalidSites)
+      expect(row).toMatchObject({ graphState: 'unmatched', callers: [], callees: [] })
     }
   })
 
