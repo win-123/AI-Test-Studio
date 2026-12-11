@@ -45,6 +45,12 @@ describe('Java test gap recommendations', () => {
     ])).toEqual([])
   })
 
+  it('rejects a percentage that contradicts the METHOD counter ratio', () => {
+    expect(buildJavaTestGapRecommendations([
+      method({ methodCounter: { missed: 1, covered: 0, total: 1, percentage: 100 }, coverageState: 'uncovered' }),
+    ])).toEqual([])
+  })
+
   it('rejects stale coverage states that disagree with valid counters', () => {
     expect(buildJavaTestGapRecommendations([
       method({ methodCounter: { missed: 0, covered: 1, total: 1, percentage: 100 }, coverageState: 'uncovered' }),
