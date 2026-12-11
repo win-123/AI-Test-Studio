@@ -62,6 +62,19 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
       expect(JSON.parse(String(init?.body))).toEqual({ projectId: 'payments', workspacePath: '/work/payments' })
       return jsonResponse({ project })
     }
+    if (url === '/api/test-studio/scenarios') {
+      expect(init?.method).toBe('POST')
+      const body = JSON.parse(String(init?.body)) as { projectId: string; title: string; scenarioType: string; reviewStatus?: string; steps: Array<{ kind: string; instruction: string }>; assertions: unknown[]; sourceRefs: Array<{ sourceType: string; sourceId: string; excerpt: string }> }
+      expect(body.projectId).toBe('payments')
+      expect(body.title).toContain('com.example.PaymentService.refund')
+      expect(body.scenarioType).toBe('mixed')
+      expect(body.steps.length).toBeGreaterThan(0)
+      expect(body.steps.every(step => step.kind === 'custom')).toBe(true)
+      expect(body.assertions).toEqual([])
+      expect(body.sourceRefs[0]).toMatchObject({ sourceType: 'agent', sourceId: 'coverage-1' })
+      expect(body.sourceRefs[0]?.excerpt).toContain('JaCoCo METHOD counter')
+      return jsonResponse({ scenario: { id: 'scenario-java-gap-1', title: body.title, reviewStatus: 'draft' } })
+    }
     if (url === '/api/test-studio/projects/java-analysis') {
       expect(init?.method).toBe('POST')
       expect(JSON.parse(String(init?.body))).toEqual({
@@ -154,4 +167,9 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText(/process.*未覆盖.*源码匹配有歧义/)).toBeTruthy()
   expect(screen.getByText(/missing.*未覆盖.*源码未匹配/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-coverage', expect.any(Object))
+
+  fireEvent.click(screen.getByRole('button', { name: '保存为测试用例草稿' }))
+  expect(await screen.findByText(/已保存为测试用例草稿/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: '已保存为测试用例草稿' })).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios', expect.any(Object))
 })
