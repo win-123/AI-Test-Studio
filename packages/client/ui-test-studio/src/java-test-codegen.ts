@@ -233,6 +233,7 @@ export function generateJavaJUnitTestDrafts(
     const safeMethod = javaIdentifier(recommendation.methodName || methodName, 'targetMethod')
     const parsedMethod = parseMethodDescriptor(recommendation.methodDescriptor)
     if (!parsedMethod) return []
+    const invocationVerified = parsedSources.length === 0 || matchesParsedMethod(recommendation, targetParts, parsedSources)
     const invocation = {
       receiver: 'target', methodName: safeMethod,
       arguments: parsedMethod.parameters.map((javaType, index) => ({ name: `arg${index}`, javaType, placeholder: placeholderFor(javaType) })),
@@ -336,11 +337,12 @@ export function generateJavaJUnitTestDrafts(
         ...((validFixture || validInjection) ? [] : ['        // TODO: Arrange the target and its confirmed dependencies.']),
         ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
         `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
-        ...((validFixture || validInjection) ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`] : [
-          '        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.',
-          '        // Invocation is guarded until the generated fixture initializes target.',
-          `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
-        ]),
+        ...(!invocationVerified ? ['        // TODO: Confirm the target method declaration and overload before adding an invocation.']
+          : (validFixture || validInjection) ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`]
+          : ['        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.',
+            '        // Invocation is guarded until the generated fixture initializes target.',
+            `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
+          ]),
         '        // TODO: Add assertions only after expected behavior is confirmed.',
       )
       if (scenario.kind === 'dependency-contract') {
@@ -364,6 +366,7 @@ export function generateJavaJUnitTestDrafts(
       status: 'draft-needs-review' as const,
       fixtureStatus: validFixture ? 'constructor-generated' as const : validInjection ? 'injection-generated' as const : 'manual-setup-required' as const,
       warnings: [
+        !invocationVerified ? 'Target method declaration or JVM descriptor could not be uniquely verified; invocation omitted.' : '',
         validFixture ? 'Constructor fixture generated from verified descriptor and parameter evidence; review dependency behavior.' : validInjection ? 'Field/setter injection fixture generated from verified access and type evidence; review dependency behavior.' : 'Target construction remains a TODO because unique verified constructor or injection evidence was not supplied.',
         'Expected results are not asserted until a business or interface contract is supplied.',
       ],
@@ -388,9 +391,9 @@ export function generateJavaJUnitTestDraftsFromParsedSources(
   })
   const injectionFixtures = recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target) return []
-    const target = splitTarget(recommendation.target)
-    if (!target.className) return []
-    const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
+    const target = resolveTarget(recommendation.target, parsedSources)
+    if (!target) return []
+    const targetClass = target.ownerName
     return extractJavaInjectionFixtureEvidence(recommendation.id, parsedSources, targetClass)
   })
   return generateJavaJUnitTestDrafts(recommendations, constructorFixtures, injectionFixtures, parsedSources)
