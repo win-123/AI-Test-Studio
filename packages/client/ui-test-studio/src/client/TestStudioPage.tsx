@@ -5,6 +5,7 @@ import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
+import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
 
 declare global {
@@ -1795,6 +1796,30 @@ function JavaAnalysisWorkspace(): ReactNode {
                     <small>{item.declaration ? item.declaration.qualifiedName + ' · ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine + ' 行 · ' + (item.methodCounter ? '方法计数 ' + item.methodCounter.covered + '/' + item.methodCounter.total : '无运行时方法计数') : item.reason}</small>
                     <small>调用者：{item.callers.length ? item.callers.map(caller => caller.name + '（' + caller.callSite + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已解析入边（可能是入口 / 孤立方法）' : '无法建立可靠关联'}</small>
                     <small>被调用：{item.callees.length ? item.callees.map(callee => callee.name + '（' + callee.callSite + ' · ' + callee.resolution + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已识别出边' : '无法建立可靠关联'}</small>
+                  </span>
+                </article>)}
+              </>
+          })()}
+        </div>
+        <div className={css.editorField}>
+          <strong>测试缺口建议（草稿）</strong>
+          {!result ? <p className={css.apiStatus}>需要源码分析与真实 JaCoCo 方法计数，才会生成有证据的建议。</p> : (() => {
+            const mappings = mapJavaCoverageToDeclarations(selectedCoverage.report, result.files)
+            const correlated = correlateJavaCoverageWithCallGraph(mappings, result.callGraph,
+              result.files.flatMap(file => file.callSites.map(call => ({ ...call, path: file.path }))))
+            const recommendations = buildJavaTestGapRecommendations(correlated)
+            return recommendations.length === 0
+              ? <p className={css.apiStatus}>当前没有满足条件的测试缺口：需有未覆盖 / 部分覆盖的真实方法计数，且源码声明必须唯一匹配。歧义、未匹配或无运行时计数不会生成建议。</p>
+              : <>
+                <p className={css.apiStatus}>生成 {recommendations.length} 条待评审建议。它们是测试设计草稿，不是已生成或已执行的测试用例；业务预期需结合需求确认。</p>
+                {recommendations.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                  <span className={css.capabilityDot} />
+                  <span>
+                    <strong>{item.target} · 待评审草稿</strong>
+                    <small>{item.objective}</small>
+                    {item.suggestedChecks.map((check, index) => <small key={index}>{index + 1}. {check}</small>)}
+                    <small>证据：{item.evidence.join('；')}</small>
+                    <small>{item.rationale}</small>
                   </span>
                 </article>)}
               </>
