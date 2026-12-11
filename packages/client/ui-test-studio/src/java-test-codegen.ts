@@ -151,12 +151,14 @@ function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaT
     visited.add(current.id)
     if (['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(current.kind)) {
       names.unshift(current.name)
+      if (current.ownerId !== null && current.modifiers.includes('private')) return null
       if (current.ownerId !== null && current.kind === 'classDeclaration'
         && !current.modifiers.includes('static')) canInstantiateDirectly = false
     }
     current = current.ownerId ? byId.get(current.ownerId) : undefined
   }
-  if (names.length === 0 || !names.every(isJavaIdentifier)) return null
+  if (names.length === 0 || !names.every(isJavaIdentifier)
+    || (match.source.packageName !== null && !match.source.packageName.split('.').every(isJavaIdentifier))) return null
   return {
     packageName: match.source.packageName,
     className: names.join('.'),
