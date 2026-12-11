@@ -6,6 +6,8 @@ function recommendation(overrides: Partial<JavaTestGapRecommendation> = {}): Jav
   return {
     id: 'java-gap:com.example.Payments#refund()V',
     target: 'com.example.Payments.refund',
+    methodName: 'refund',
+    methodDescriptor: '(Ljava/lang/String;I)Z',
     objective: 'Add method coverage',
     suggestedChecks: [],
     rationale: 'JaCoCo-backed gap',
@@ -48,6 +50,11 @@ describe('Java JUnit draft generation', () => {
     expect(draft?.source).toContain('import org.junit.jupiter.api.Test;')
     expect(draft?.source).toContain('void shouldReview_unitBehavior_unit()')
     expect(draft?.source).toContain('void shouldReview_dependencyContract_dependency_contract()')
+    expect(draft?.invocation.arguments).toEqual([
+      { name: 'arg0', javaType: 'java.lang.String', placeholder: 'null' },
+      { name: 'arg1', javaType: 'int', placeholder: '0' },
+    ])
+    expect(draft?.source).toContain('int arg1 = 0;')
     expect(draft?.scenarioIds).toEqual(['java-scenario:refund:unit', 'java-scenario:refund:dependency-contract'])
     expect(draft?.source).toContain('java-scenario:refund:unit')
   })
@@ -64,6 +71,8 @@ describe('Java JUnit draft generation', () => {
   it('supports targets without a package and sanitizes Java identifiers', () => {
     const [draft] = generateJavaJUnitTestDrafts([recommendation({
       target: 'Odd-Class.do-work',
+      methodName: 'do-work',
+      methodDescriptor: '()V',
       testScenarios: [recommendation().testScenarios[0]!],
     })])
     expect(draft?.fileName).toBe('Odd_ClassDo_workGeneratedTest.java')
