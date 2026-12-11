@@ -33,6 +33,7 @@
     "src/requirement-import.ts",
     "src/java-coverage-mapping.ts",
     "src/java-coverage-callgraph.ts",
+    "src/java-test-gap-recommendations.ts",
     "src/css-modules.d.ts"
   ]
 }
