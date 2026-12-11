@@ -106,4 +106,43 @@ describe('Java test gap recommendations', () => {
     expect(item?.evidence.join(' ')).toContain('Static call-chain evidence unavailable')
   })
 
+
+  it('emits structured unit, integration, and dependency-contract scenarios with explicit pending expectations', async () => {
+    const { buildJavaTestGapRecommendationsWithCallChains } = await import('../src/java-test-gap-recommendations.js')
+    const target = method({ declaration: {
+      id: 'service', kind: 'methodDeclaration', name: 'refund', ownerId: 'Payments',
+      qualifiedName: 'com.example.Payments.refund', signature: 'refund()',
+      range: { startLine: 10, endLine: 30 },
+    } })
+    const graph = {
+      nodes: [
+        { id: 'api', path: 'Api.java', qualifiedName: 'Api.refund', signature: 'refund()' },
+        { id: 'service', path: 'Payments.java', qualifiedName: 'com.example.Payments.refund', signature: 'refund()' },
+      ],
+      edges: [
+        { id: 'entry-edge', sourceId: 'api', callSiteId: 'api-call', targetId: 'service', resolution: 'resolved' as const },
+        { id: 'dependency-edge', sourceId: 'service', callSiteId: 'dependency-call', targetId: null, resolution: 'unresolved' as const },
+      ],
+    }
+    const sites = [
+      { id: 'api-call', name: 'refund', path: 'Api.java', range: { startLine: 15, endLine: 15 } },
+      { id: 'dependency-call', name: 'paymentGateway.charge', path: 'Payments.java', range: { startLine: 20, endLine: 20 } },
+    ]
+    const [item] = buildJavaTestGapRecommendationsWithCallChains([target], graph, sites)
+    expect(item?.testScenarios.map(scenario => scenario.kind)).toEqual(['unit', 'integration', 'dependency-contract'])
+    expect(item?.testScenarios.every(scenario => scenario.expectedResults.status === 'needs-business-contract')).toBe(true)
+    expect(item?.testScenarios[0]?.evidenceRefs).toContain('JaCoCo METHOD:1/1 missed')
+    expect(item?.testScenarios[1]?.verificationPoints).toContain('验证参数传递')
+    expect(item?.testScenarios[2]?.inputs[0]).toContain('paymentGateway.charge')
+  })
+
+  it('keeps a unit scenario when static call-chain evidence is unavailable', async () => {
+    const { buildJavaTestGapRecommendationsWithCallChains } = await import('../src/java-test-gap-recommendations.js')
+    const [item] = buildJavaTestGapRecommendationsWithCallChains([method()], {
+      nodes: [], edges: [{ id: 'broken', sourceId: 'missing', callSiteId: 'missing', targetId: null, resolution: 'unresolved' }],
+    }, [])
+    expect(item?.testScenarios.map(scenario => scenario.kind)).toEqual(['unit'])
+    expect(item?.testScenarios[0]?.expectedResults.status).toBe('needs-business-contract')
+  })
+
 })
