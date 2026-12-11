@@ -55,6 +55,7 @@ describe('Java JUnit draft generation', () => {
       { name: 'arg1', javaType: 'int', placeholder: '0' },
     ])
     expect(draft?.source).toContain('int arg1 = 0;')
+    expect(draft?.source).toContain('target.refund(arg0, arg1);')
     expect(draft?.scenarioIds).toEqual(['java-scenario:refund:unit', 'java-scenario:refund:dependency-contract'])
     expect(draft?.source).toContain('java-scenario:refund:unit')
   })
@@ -77,6 +78,10 @@ describe('Java JUnit draft generation', () => {
     })])
     expect(draft?.fileName).toBe('Odd_ClassDo_workGeneratedTest.java')
     expect(draft?.source).not.toContain('package ')
+  })
+
+  it('rejects malformed JVM descriptors rather than guessing Java parameter types', () => {
+    expect(generateJavaJUnitTestDrafts([recommendation({ methodDescriptor: '(Q)Z' })])).toEqual([])
   })
 
   it('does not generate a file without structured scenarios', () => {
