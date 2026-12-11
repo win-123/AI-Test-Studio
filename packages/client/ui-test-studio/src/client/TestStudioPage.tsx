@@ -3,7 +3,7 @@ import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { mapJavaCoverageToDeclarations } from '../java-coverage-mapping.js'
+import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
 import css from './TestStudioPage.module.css'
 
@@ -1759,6 +1759,22 @@ function JavaAnalysisWorkspace(): ReactNode {
         <div className={css.editorField}>
           <strong>未覆盖源码行（最多展示 20 项）</strong>
           {selectedCoverage.report.uncovered.lines.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖行记录。</p> : selectedCoverage.report.uncovered.lines.slice(0, 20).map((item, index) => <p key={`${item.sourceFile}:${item.line}:${index}`}>{item.className?.replaceAll('/', '.') ?? item.sourceFile} · 第 {item.line} 行</p>)}
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖源码行定位</strong>
+          {!result ? <p className={css.apiStatus}>执行 Java 源码分析后，可将 JaCoCo 未覆盖行关联到具体方法声明。</p> : (() => {
+            const lineMappings = mapUncoveredJavaLinesToDeclarations(selectedCoverage.report.uncovered.lines, result.files)
+            return lineMappings.length === 0
+              ? <p className={css.apiStatus}>报告中没有未覆盖源码行。</p>
+              : lineMappings.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                <span className={css.capabilityDot} />
+                <span>
+                  <strong>{item.sourcePath ? item.sourcePath + ':' + item.line : selectedCoverage.report.uncovered.lines.find(line => line.line === item.line)?.sourceFile + ':' + item.line} · {item.status === 'matched' ? '方法已定位' : item.status === 'ambiguous' ? '定位有歧义' : '未定位到方法'}</strong>
+                  <small>{item.declaration ? item.declaration.qualifiedName + ' · 方法行 ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine : item.reason}</small>
+                  {item.status === 'ambiguous' && <small>候选方法：{item.candidates.map(candidate => candidate.qualifiedName).join('；') || '多个源码文件'}</small>}
+                </span>
+              </article>)
+          })()}
         </div>
         <div className={css.editorField}>
           <strong>未覆盖方法与静态调用链</strong>
