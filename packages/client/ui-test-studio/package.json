@@ -44,7 +44,8 @@
     "@ai-test-studio/api-replay",
     "@ai-test-studio/domain",
     "@ai-test-studio/performance-engine",
-    "@ai-test-studio/java-analysis"
+    "@ai-test-studio/java-analysis",
+    "@ai-test-studio/java-coverage"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -80,7 +81,8 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "playwright": "1.61.1",
     "web-tree-sitter": "0.26.11",
-    "@2h2d/tree-sitter-wasms": "0.2.1"
+    "@2h2d/tree-sitter-wasms": "0.2.1",
+    "@ai-test-studio/java-coverage": "workspace:~"
   },
   "files": [
     "lib/index.js",
