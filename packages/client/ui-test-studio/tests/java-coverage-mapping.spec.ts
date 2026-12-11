@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { mapJavaCoverageToDeclarations } from '../src/java-coverage-mapping.js'
+
+const owner = {
+  id: 'type-payment', kind: 'classDeclaration', name: 'PaymentService', ownerId: null,
+  qualifiedName: 'com.example.PaymentService', signature: null, range: { startLine: 1, endLine: 80 },
+}
+function method(id: string, name: string, signature: string, startLine: number) {
+  return {
+    id, kind: 'methodDeclaration', name, ownerId: owner.id,
+    qualifiedName: `${owner.qualifiedName}.${name}`, signature,
+    range: { startLine, endLine: startLine + 8 },
+  }
+}
+const file = {
+  path: 'src/main/java/com/example/PaymentService.java',
+  packageName: 'com.example',
+  declarations: [owner, method('pay-int', 'pay', 'pay(int)', 10), method('pay-string', 'pay', 'pay(java.lang.String)', 25), method('refund', 'refund', 'refund()', 45)],
+}
+function coverage(name: string, descriptor: string, firstLine: number | null = null) {
+  return {
+    reportName: 'unit',
+    packages: [{
+      name: 'com/example',
+      classes: [{
+        name: 'com/example/PaymentService',
+        sourceFile: 'PaymentService.java',
+        methods: [{
+          name, descriptor, firstLine,
+          counters: [{ type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 100 }],
+        }],
+      }],
+    }],
+  }
+}
+
+describe('JaCoCo source declaration mapping', () => {
+  it('uniquely maps a method using its JVM parameter descriptor and class owner', () => {
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file])
+    expect(result).toMatchObject({
+      status: 'matched',
+      declaration: { id: 'pay-int', range: { startLine: 10 } },
+      methodCounter: { covered: 1, total: 1 },
+    })
+  })
+
+  it('does not guess when overloaded methods cannot be matched to the descriptor', () => {
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(Q)V'), [file])
+    expect(result?.status).toBe('ambiguous')
+    expect(result?.candidates.map(item => item.id)).toEqual(['pay-int', 'pay-string'])
+  })
+
+  it('marks a missing declaration as unmatched', () => {
+    const [result] = mapJavaCoverageToDeclarations(coverage('cancel', '()V'), [file])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+
+  it('normalizes JaCoCo slash-separated package and nested binary class names', () => {
+    const nestedOwner = { ...owner, id: 'nested', qualifiedName: 'com.example.PaymentService.Inner' }
+    const nestedFile = { ...file, declarations: [nestedOwner, {
+      ...method('nested-run', 'run', 'run(java.lang.String[])', 60), ownerId: 'nested',
+      qualifiedName: 'com.example.PaymentService.Inner.run',
+    }] }
+    const report = coverage('run', '([Ljava/lang/String;)V')
+    report.packages[0]!.classes[0]!.name = 'com/example/PaymentService$Inner'
+    const [result] = mapJavaCoverageToDeclarations(report, [nestedFile])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'nested-run' } })
+  })
+
+  it('maps constructors through <init> and preserves malformed descriptor as unmatched', () => {
+    const constructor = {
+      id: 'constructor', kind: 'constructorDeclaration', name: 'PaymentService',
+      ownerId: owner.id, qualifiedName: 'com.example.PaymentService.PaymentService',
+      signature: 'PaymentService(int)', range: { startLine: 3, endLine: 5 },
+    }
+    const withConstructor = { ...file, declarations: [...file.declarations, constructor] }
+    const [matched] = mapJavaCoverageToDeclarations(coverage('<init>', '(I)V'), [withConstructor])
+    expect(matched).toMatchObject({ status: 'matched', declaration: { id: 'constructor' } })
+    const [malformed] = mapJavaCoverageToDeclarations(coverage('pay', 'broken'), [file])
+    expect(malformed?.status).toBe('ambiguous')
+  })
+
+  it('keeps unknown custom simple parameter types unmatched instead of inventing a JVM match', () => {
+    const custom = { ...file, declarations: [owner, method('custom', 'save', 'save(Customer)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/example/Customer;)V'), [custom])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+})
