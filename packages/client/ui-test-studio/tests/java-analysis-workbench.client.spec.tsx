@@ -120,7 +120,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
     value: { pick: vi.fn(async () => '/work/payments') },
   })
 
-  render(<TestStudioPage {...({} as never)} />)
+  render(<TestStudioPage {...({} as Parameters<typeof TestStudioPage>[0])} />)
   fireEvent.click(screen.getByRole('button', { name: 'Java 白盒' }))
 
   await screen.findByRole('option', { name: 'Payments' })
