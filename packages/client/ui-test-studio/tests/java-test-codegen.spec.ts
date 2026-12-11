@@ -375,6 +375,25 @@ describe('Java JUnit draft generation', () => {
     )
     expect(ambiguousDraft?.source).not.toContain('target.refund(arg0);')
     expect(ambiguousDraft?.warnings.join(' ')).toContain('JVM descriptor could not be uniquely verified')
+
+    const extendedContract: JavaParsedSource = {
+      ...contract,
+      path: 'src/main/java/com/example/ExtendedGateway.java',
+      declarations: [{
+        id: 'extended-gateway', kind: 'interfaceDeclaration', name: 'ExtendedGateway', ownerId: null,
+        qualifiedName: 'com.example.ExtendedGateway', signature: null, type: null,
+        modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+        isDefault: false, isVarargs: false, interfaces: ['Gateway'], range,
+      }],
+    }
+    const extendedChild: JavaParsedSource = {
+      ...child,
+      declarations: child.declarations.map(item => ({ ...item, interfaces: ['ExtendedGateway'] })),
+    }
+    const [extendedDefaultDraft] = generateJavaJUnitTestDrafts(
+      [inherited], [], [], [extendedChild, extendedContract, contract],
+    )
+    expect(extendedDefaultDraft?.source).toContain('target.refund(arg0);')
   })
 
   it('does not claim abstract, interface, enum, or non-static nested targets are directly instantiable', () => {
