@@ -72,13 +72,24 @@ describe('Java JUnit draft generation', () => {
 
   it('supports targets without a package and sanitizes Java identifiers', () => {
     const [draft] = generateJavaJUnitTestDrafts([recommendation({
-      target: 'Odd-Class.do-work',
+      target: 'OddClass.do-work',
       methodName: 'do-work',
       methodDescriptor: '()V',
       testScenarios: [recommendation().testScenarios[0]!],
     })])
-    expect(draft?.fileName).toBe('Odd_ClassDo_workGeneratedTest.java')
+    expect(draft?.fileName).toBe('OddClassDo_workGeneratedTest.java')
     expect(draft?.source).not.toContain('package ')
+  })
+
+  it('rejects invalid Java package and owner identifiers before emitting source', () => {
+    expect(generateJavaJUnitTestDrafts([recommendation({ target: 'com.example.class.Payments.refund' })])).toEqual([])
+    expect(generateJavaJUnitTestDrafts([recommendation({ target: 'com.example.Payments-Class.refund' })])).toEqual([])
+  })
+
+  it('sanitizes Java keyword method names into legal generated test identifiers', () => {
+    const [draft] = generateJavaJUnitTestDrafts([recommendation({ target: 'com.example.Payments.class', methodName: 'class' })])
+    expect(draft?.fileName).toBe('PaymentsClassGeneratedGeneratedTest.java')
+    expect(draft?.source).toContain('target.classGenerated(arg0, arg1);')
   })
 
   it('rejects malformed JVM descriptors rather than guessing Java parameter types', () => {
