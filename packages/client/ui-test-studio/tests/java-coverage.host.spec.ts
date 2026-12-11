@@ -78,6 +78,17 @@ describe('Java JaCoCo project coverage route', () => {
     expect(saved).toHaveLength(0)
   })
 
+  it('rejects unsupported HTTP methods without parsing or persisting a report', async () => {
+    const { saved, deps } = dependencies()
+    const response = await handleJavaCoverageRequest(new Request(
+      'http://localhost/api/test-studio/projects/java-coverage',
+      { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'payments', xml }) },
+    ), deps)
+    expect(response.status).toBe(405)
+    expect(response.headers.get('allow')).toBe('GET, POST')
+    expect(saved).toHaveLength(0)
+  })
+
   it('requires a project id when listing reports', async () => {
     const { deps } = dependencies()
     const response = await handleJavaCoverageRequest(
