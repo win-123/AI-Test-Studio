@@ -118,16 +118,25 @@ export function extractJavaConstructorFixtureEvidence(
     const names = constructor.parameterNames;
     const types = constructor.signature?.slice(constructor.name.length + 1, -1).split(',') ?? [];
     if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
+    if (constructor.parameterAnnotations !== undefined && constructor.parameterAnnotations.length !== types.length) return [];
     const parameters = types.map((type, index) => {
       const javaType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
-      return javaType ? { name: names[index]!, javaType, role: 'value' as const } : null;
+      const annotations = constructor.parameterAnnotations?.[index] ?? [];
+      const dependency = hasInjectionAnnotation(annotations);
+      const descriptor = javaType ? javaTypeDescriptor(javaType) : null;
+      const mockable = Boolean(descriptor && !descriptor.startsWith('[') && !/^[ZBCSIJFD]$/.test(descriptor));
+      return javaType ? {
+        name: names[index]!, javaType,
+        role: dependency && mockable ? 'dependency' as const : 'value' as const,
+        ...(dependency && mockable ? { mockable: true } : {}),
+      } : null;
     });
     if (parameters.some(item => item === null)) return [];
     const descriptor = `(${parameters.map(item => {
       const value = javaTypeDescriptor(item!.javaType);
       return value ?? '';
     }).join('')})V`;
-    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'value'}> }];
+    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean}> }];
   });
   return candidates.length === 1 ? candidates : [];
 }
