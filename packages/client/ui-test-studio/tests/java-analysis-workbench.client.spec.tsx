@@ -200,7 +200,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   fireEvent.click(screen.getByRole('button', { name: '测试用例' }))
   expect(await screen.findByText(/来源证据：agent · coverage-1/)).toBeTruthy()
   expect(screen.getByText(/白盒建议仍需人工补充业务断言并评审/)).toBeTruthy()
-  expect(screen.getByRole('button', { name: '待补充断言' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: '提交评审' }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByText(/JaCoCo METHOD counter: missed 1, covered 0, total 1/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '编辑' }))
   fireEvent.change(screen.getByLabelText('业务断言 JSON'), { target: { value: '[{"id":"assert-refund-status","subject":"response.status","operator":"equals","expected":200}]' } })
