@@ -80,6 +80,12 @@ describe('JaCoCo source declaration mapping', () => {
     expect(malformed?.status).toBe('ambiguous')
   })
 
+  it('resolves common implicitly imported java.lang parameter types', () => {
+    const withNumber = { ...file, declarations: [...file.declarations, method('number', 'total', 'total(Number)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(coverage('total', '(Ljava/lang/Number;)V'), [withNumber])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'number' } })
+  })
+
   it('keeps unknown custom simple parameter types unmatched instead of inventing a JVM match', () => {
     const custom = { ...file, declarations: [owner, method('custom', 'save', 'save(Customer)', 70)] }
     const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/example/Customer;)V'), [custom])
