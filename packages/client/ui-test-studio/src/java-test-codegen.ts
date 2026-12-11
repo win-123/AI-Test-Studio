@@ -118,7 +118,7 @@ function splitTarget(target: string): { packageName: string | null; className: s
   const ownerDot = owner.lastIndexOf('.')
   const packageName = ownerDot >= 0 ? owner.slice(0, ownerDot) : null
   const className = ownerDot >= 0 ? owner.slice(ownerDot + 1) : owner
-  if (!isJavaIdentifier(methodName) || !isJavaIdentifier(className)
+  if (!methodName || !isJavaIdentifier(className)
     || (packageName !== null && !packageName.split('.').every(isJavaIdentifier))) return null
   return { packageName, className, methodName }
 }
