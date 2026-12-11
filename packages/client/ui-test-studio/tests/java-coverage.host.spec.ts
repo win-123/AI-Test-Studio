@@ -123,6 +123,7 @@ describe('Java JaCoCo project coverage route', () => {
     })
     const response = await handleJavaCoverageRequest(request, deps)
     expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Invalid Content-Length header.' })
     expect(saved).toHaveLength(0)
   })
 
