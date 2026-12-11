@@ -40,6 +40,23 @@ describe('JaCoCo uncovered source line mapping', () => {
     expect(row?.candidates.map(candidate => candidate.id)).toEqual(['refund', 'bridge'])
   })
 
+  it('scopes same-file line candidates to the JaCoCo class owner', () => {
+    const secondOwner = {
+      id: 'refund-type', kind: 'classDeclaration', name: 'RefundService', ownerId: null,
+      qualifiedName: 'com.example.RefundService', signature: null, range: { startLine: 1, endLine: 90 },
+    }
+    const secondMethod = {
+      id: 'refund-run', kind: 'methodDeclaration', name: 'run', ownerId: secondOwner.id,
+      qualifiedName: 'com.example.RefundService.run', signature: 'run()', range: { startLine: 20, endLine: 30 },
+    }
+    const combined = { ...file, declarations: [...file.declarations, secondOwner, secondMethod] }
+    const [row] = mapUncoveredJavaLinesToDeclarations([
+      { className: 'com/example/PaymentService', sourceFile: 'PaymentService.java', line: 25 },
+    ], [combined])
+    expect(row).toMatchObject({ status: 'matched', declaration: { id: 'refund' } })
+    expect(row?.candidates).toEqual([])
+  })
+
   it('marks lines outside parsed methods as unmatched', () => {
     const [row] = mapUncoveredJavaLinesToDeclarations([
       { className: 'com/example/PaymentService', sourceFile: 'PaymentService.java', line: 40 },
