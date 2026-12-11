@@ -868,6 +868,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [scenarioType, setScenarioType] = useState<'api' | 'ui' | 'performance' | 'mixed'>('api')
   const [scenarioRequirementIds, setScenarioRequirementIds] = useState('')
   const [stepsJson, setStepsJson] = useState('[\\n  { "id": "step-1", "kind": "http_request", "title": "执行请求" }\\n]')
+  const [assertionsJson, setAssertionsJson] = useState('[]')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -1092,20 +1093,30 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     setBusy(true)
     try {
       const steps = JSON.parse(stepsJson) as unknown
+      const assertions = JSON.parse(assertionsJson) as unknown
       if (!Array.isArray(steps)) throw new Error('测试步骤必须是 JSON 数组')
+      if (!Array.isArray(assertions)) throw new Error('业务断言必须是 JSON 数组')
+      for (const [index, assertion] of assertions.entries()) {
+        if (!assertion || typeof assertion !== 'object' || Array.isArray(assertion)) throw new Error(`第 ${index + 1} 条断言必须是对象`)
+        const item = assertion as Record<string, unknown>
+        if (typeof item.id !== 'string' || !item.id.trim() || typeof item.subject !== 'string' || !item.subject.trim()
+          || !['equals', 'not_equals', 'contains', 'not_contains', 'matches', 'greater_than', 'less_than', 'exists', 'is_true', 'is_false'].includes(String(item.operator))) {
+          throw new Error(`第 ${index + 1} 条断言缺少有效的 id、subject 或 operator`)
+        }
+      }
       const response = await fetch('/api/test-studio/scenarios', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...(editingScenarioId ? { id: editingScenarioId } : {}), projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
           requirementIds: scenarioRequirementIds.split(',').map(value => value.trim()).filter(Boolean),
-          tags: [], preconditions: [], steps, inputs: {}, assertions: scenarios.find(item => item.id === editingScenarioId)?.assertions ?? [], testDataRefs: [], assetRefs: [],
+          tags: [], preconditions: [], steps, inputs: {}, assertions, testDataRefs: [], assetRefs: [],
           reviewStatus: 'draft', sourceRefs: scenarios.find(item => item.id === editingScenarioId)?.sourceRefs ?? [{ sourceType: 'manual' }],
         }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
       setScenarios(previous => [result.scenario, ...previous.filter(item => item.id !== result.scenario.id)])
-      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setEditingScenarioId('')
+      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setAssertionsJson('[]'); setEditingScenarioId('')
       setMessage('测试场景已保存为草稿；尚未生成或执行自动化脚本')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
@@ -1137,7 +1148,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const editScenario = (item: typeof scenarios[number]) => {
     setEditingScenarioId(item.id); setScenarioTitle(item.title); setScenarioDescription(item.description)
     setScenarioType(item.scenarioType as typeof scenarioType); setScenarioRequirementIds(item.requirementIds.join(', '))
-    setStepsJson(JSON.stringify(item.steps, null, 2)); setMessage(`正在编辑测试场景 ${item.title}`)
+    setStepsJson(JSON.stringify(item.steps, null, 2)); setAssertionsJson(JSON.stringify(item.assertions, null, 2)); setMessage(`正在编辑测试场景 ${item.title}`)
   }
 
   const deleteRequirement = async (id: string) => {
@@ -1150,7 +1161,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
   }
 
-  const reviewScenario = async (item: typeof scenarios[number], reviewStatus: 'approved' | 'rejected') => {
+  const reviewScenario = async (item: typeof scenarios[number], reviewStatus: 'in_review' | 'approved' | 'rejected') => {
     try {
       const response = await fetch('/api/test-studio/scenarios/review', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -1159,7 +1170,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '审核测试场景失败')
       setScenarios(previous => previous.map(scenario => scenario.id === item.id ? result.scenario : scenario))
-      setMessage(reviewStatus === 'approved' ? '测试场景已批准；可用于生成和审核 UI 自动化资产。' : '测试场景已驳回，关联的旧 UI 自动化资产将不能继续执行。')
+      setMessage(reviewStatus === 'approved' ? '测试场景已批准；可用于生成和审核 UI 自动化资产。' : reviewStatus === 'in_review' ? '测试场景已提交评审。' : '测试场景已驳回，关联的旧 UI 自动化资产将不能继续执行。')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
   }
 
@@ -1332,13 +1343,14 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
           <div className={css.editorField}><label>场景描述</label><textarea rows={3} value={scenarioDescription} onChange={event => setScenarioDescription(event.target.value)} /></div>
           <div className={css.editorField}><label>关联需求 ID（多个用逗号分隔）</label><input value={scenarioRequirementIds} onChange={event => setScenarioRequirementIds(event.target.value)} placeholder={requirements.map(item => item.id).slice(0, 2).join(', ')} /></div>
           <div className={css.editorField}><label>测试步骤 JSON</label><textarea rows={7} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <div className={css.editorField}><label>业务断言 JSON</label><textarea aria-label="业务断言 JSON" rows={6} spellCheck={false} value={assertionsJson} onChange={event => setAssertionsJson(event.target.value)} placeholder={'[{"id":"assert-1","subject":"response.status","operator":"equals","expected":200}]'} /></div>
           <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !scenarioTitle.trim()} onClick={() => void createScenario()}>{busy ? '保存中…' : editingScenarioId ? '保存场景修改' : '保存为草稿'}</button>
             {editingScenarioId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingScenarioId(''); setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds('') }}>取消编辑</button>}</div>
         </div>
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
-        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small>{item.sourceRefs.length > 0 && <small>来源证据：{item.sourceRefs.map(source => [source.sourceType, source.sourceId, source.locator].filter(Boolean).join(' · ')).join('；')}</small>}{item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.sourceRefs.some(source => source.sourceType === 'agent' && source.excerpt) && <small>白盒建议仍需人工补充业务断言并评审；当前不代表已具备可执行断言。</small>}{item.sourceRefs.filter(source => source.excerpt).map((source, index) => <small key={`${item.id}-source-${index}`}>证据摘要：{source.excerpt}</small>)}</span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button>{item.reviewStatus !== 'approved' ? <button className={css.secondaryButton} type="button" disabled={item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.assertions.length === 0} onClick={() => void reviewScenario(item, 'approved')}>{item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.assertions.length === 0 ? '待补充断言' : '审核通过'}</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步 · {item.assertions.length} 条断言</small>{item.sourceRefs.length > 0 && <small>来源证据：{item.sourceRefs.map(source => [source.sourceType, source.sourceId, source.locator].filter(Boolean).join(' · ')).join('；')}</small>}{item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.sourceRefs.some(source => source.sourceType === 'agent' && source.excerpt) && <small>白盒建议仍需人工补充业务断言并评审；当前不代表已具备可执行断言。</small>}{item.sourceRefs.filter(source => source.excerpt).map((source, index) => <small key={`${item.id}-source-${index}`}>证据摘要：{source.excerpt}</small>)}</span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button>{item.reviewStatus === 'draft' || item.reviewStatus === 'rejected' ? <button className={css.secondaryButton} type="button" disabled={item.assertions.length === 0} onClick={() => void reviewScenario(item, 'in_review')}>提交评审</button> : item.reviewStatus === 'in_review' ? <button className={css.secondaryButton} type="button" disabled={item.assertions.length === 0} onClick={() => void reviewScenario(item, 'approved')}>审核通过</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
       </section>
     </>}
     {analysisMessage && <p className={css.apiStatus}>{analysisMessage}</p>}
