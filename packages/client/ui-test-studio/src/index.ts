@@ -26,7 +26,7 @@ import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecr
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
-import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
+import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
 import { analyzePerformanceOutput, evaluatePerformanceQualityGate } from '@ai-test-studio/performance-engine'
 import type { PerformanceMetrics, PerformanceScenario } from '@ai-test-studio/performance-engine'
@@ -145,6 +145,11 @@ export async function apply(ctx: Context): Promise<void> {
   const projects = domain.table('projects')
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
+  const scenario_history = domain.table('scenario_history')
+  const recordScenarioHistory = async (scenario: StoredScenario, action: 'created' | 'updated' | 'submitted' | 'approved' | 'rejected') => {
+    const id = `sh-${randomUUID()}`
+    await scenario_history.put(id, { id, projectId: scenario.projectId, scenarioId: scenario.id, version: scenario.version, action, changedAt: scenario.updatedAt, snapshot: scenario })
+  }
   const ui_automation_assets = domain.table('ui_automation_assets')
   const ui_automation_runs = domain.table('ui_automation_runs')
   const requirement_analyses = domain.table('requirement_analyses')
@@ -654,6 +659,7 @@ export async function apply(ctx: Context): Promise<void> {
       const saved = await withSecretReferenceMutationLock(async () => {
         if (hasUnavailableSecretReference(parsed.data, secrets)) return false
         await scenarios.put(id, parsed.data)
+        await recordScenarioHistory(parsed.data, current ? 'updated' : 'created')
         return true
       })
       if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
@@ -661,6 +667,19 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
   }), 'ai-test-studio: scenario management')
 
+
+  ctx.effect(() => register('/api/test-studio/scenarios/history', ['GET'], async request => {
+    const url = new URL(request.url)
+    const scenarioId = url.searchParams.get('scenarioId')
+    const projectId = url.searchParams.get('projectId')
+    if (!scenarioId || !projectId) return jsonError('scenarioId and projectId are required.')
+    const scenario = scenarios.get(scenarioId)
+    if (!scenario || scenario.projectId !== projectId) return jsonError('Scenario was not found in this project.', 404)
+    const history = [...scenario_history.entries()].map(([, item]) => item)
+      .filter(item => item.scenarioId === scenarioId && item.projectId === projectId)
+      .sort((a, b) => b.version - a.version || b.changedAt.localeCompare(a.changedAt))
+    return Response.json({ history }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: scenario version history')
 
   ctx.effect(() => register('/api/test-studio/scenarios/review', ['POST'], async request => {
     try {
@@ -680,6 +699,7 @@ export async function apply(ctx: Context): Promise<void> {
       const saved = await withSecretReferenceMutationLock(async () => {
         if (hasUnavailableSecretReference(parsed.data, secrets)) return false
         await scenarios.put(parsed.data.id, parsed.data)
+        await recordScenarioHistory(parsed.data, value.reviewStatus === 'in_review' ? 'submitted' : value.reviewStatus)
         return true
       })
       if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
