@@ -40,11 +40,18 @@ export function correlateJavaCoverageWithCallGraph(
   const sites = new Map(callSites.map(site => [site.id, site]))
   return mappings.map(mapping => {
     const counter = mapping.methodCounter
-    const coverageState: CorrelatedCoverageMethod['coverageState'] = !counter
+    const validCounter = counter !== null
+      && Number.isSafeInteger(counter.missed) && counter.missed >= 0
+      && Number.isSafeInteger(counter.covered) && counter.covered >= 0
+      && Number.isSafeInteger(counter.total) && counter.total > 0
+      && counter.missed + counter.covered === counter.total
+      && (counter.percentage === null
+        || (Number.isFinite(counter.percentage) && counter.percentage >= 0 && counter.percentage <= 100))
+    const coverageState: CorrelatedCoverageMethod['coverageState'] = !validCounter
       ? 'unknown'
-      : counter.total > 0 && counter.missed === counter.total ? 'uncovered'
+      : counter.missed === counter.total ? 'uncovered'
         : counter.missed > 0 ? 'partial'
-          : counter.covered > 0 ? 'covered' : 'unknown'
+          : 'covered'
     const declarationId = mapping.status === 'matched' ? mapping.declaration?.id : undefined
     if (!declarationId || !nodes.has(declarationId)) {
       return { ...mapping, coverageState, callers: [], callees: [], graphState: 'unmatched' }
