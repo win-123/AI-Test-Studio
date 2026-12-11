@@ -172,6 +172,51 @@ describe('Java JUnit draft generation', () => {
     }])).toEqual([])
   })
 
+  it('only emits direct method calls for one parser declaration matching the full JVM descriptor', () => {
+    const parsedSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [
+        {
+          id: 'owner', kind: 'classDeclaration', name: 'Payments', ownerId: null,
+          qualifiedName: 'com.example.Payments', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+        },
+        {
+          id: 'refund-int', kind: 'methodDeclaration', name: 'refund', ownerId: 'owner',
+          qualifiedName: 'com.example.Payments.refund', signature: 'refund(int)', type: 'boolean',
+          parameterNames: ['amount'], modifiers: ['public'], annotations: [],
+          isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 20, endOffset: 50, startLine: 3, endLine: 5 },
+        },
+        {
+          id: 'refund-string', kind: 'methodDeclaration', name: 'refund', ownerId: 'owner',
+          qualifiedName: 'com.example.Payments.refund', signature: 'refund(java.lang.String)', type: 'boolean',
+          parameterNames: ['reference'], modifiers: ['public'], annotations: [],
+          isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 51, endOffset: 80, startLine: 6, endLine: 8 },
+        },
+      ],
+    }
+    const matching = recommendation({ methodName: 'refund', methodDescriptor: '(I)Z' })
+    const [verified] = generateJavaJUnitTestDrafts([matching], [], [], [parsedSource])
+    expect(verified?.source).toContain('target.refund(arg0);')
+    expect(verified?.warnings.join(' ')).not.toContain('Target method declaration')
+
+    const wrongReturn = recommendation({ methodName: 'refund', methodDescriptor: '(I)V' })
+    const [mismatched] = generateJavaJUnitTestDrafts([wrongReturn], [], [], [parsedSource])
+    expect(mismatched?.source).not.toContain('target.refund(arg0);')
+    expect(mismatched?.source).toContain('Confirm the target method declaration and overload')
+    expect(mismatched?.warnings.join(' ')).toContain('JVM descriptor could not be uniquely verified')
+
+    const missingMethod = recommendation({ methodName: 'capture', methodDescriptor: '(I)Z' })
+    const [missing] = generateJavaJUnitTestDrafts([missingMethod], [], [], [parsedSource])
+    expect(missing?.source).not.toContain('target.capture(arg0);')
+  })
+
   it('rejects malformed JVM descriptors rather than guessing Java parameter types', () => {
     expect(generateJavaJUnitTestDrafts([recommendation({ methodDescriptor: '(Q)Z' })])).toEqual([])
   })
