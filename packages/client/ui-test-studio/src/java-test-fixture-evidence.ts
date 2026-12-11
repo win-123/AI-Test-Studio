@@ -66,8 +66,8 @@ function resolveJavaType(type: string, parsed: JavaParsedSource, owner: JavaDecl
     'StringBuilder', 'StringBuffer', 'Math', 'System', 'Thread',
   ]);
   const wildcardPackages = parsed.imports.filter(item => !item.isStatic && item.isWildcard).map(item => item.name.slice(0, -2));
-  if (explicitImports.length > 1 || nested.length > 1 || (explicitImports.length && nested.length)) return null;
-  let resolved = explicitImports[0] ?? nested[0];
+  if (nested.length > 1 || explicitImports.length > 1) return null;
+  let resolved = nested[0] ?? explicitImports[0];
   if (!resolved && javaLang.has(raw)) resolved = 'java.lang.' + raw;
   if (!resolved && wildcardPackages.length === 1) resolved = wildcardPackages[0] + '.' + raw;
   if (!resolved && wildcardPackages.length > 1) return null;
@@ -164,8 +164,7 @@ function constructorParameterType(type: string, isVarargs: boolean): string | nu
   const normalized = type.replace(/\s+/g, '');
   const value = isVarargs && normalized.endsWith('...') ? normalized.slice(0, -3) + '[]' : normalized;
   if (value.includes('?') || value.includes('&')) return null;
-  const descriptor = javaTypeDescriptor(value);
-  if (!descriptor) return null;
+  if (!eraseGenericArguments(value)) return null;
   return value;
 }
 
