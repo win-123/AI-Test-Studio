@@ -124,7 +124,7 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     id: 'coverage-00000000-0000-4000-8000-000000000001',
     projectId: 'project-1', reportName: 'payments-runtime', importedAt: now,
     report: {
-      totals: { lines: { type: 'LINE', missed: 1, covered: 1, total: 2, percentage: 50 } },
+      totals: { classes: null, methods: null, lines: { type: 'LINE', missed: 1, covered: 1, total: 2, percentage: 50 }, branches: null, instructions: null, complexity: null },
       packages: [],
       uncovered: { classes: [], methods: [], lines: [], branches: [] },
     },
