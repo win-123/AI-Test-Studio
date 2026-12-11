@@ -178,6 +178,7 @@ describe('JaCoCo source declaration mapping', () => {
     { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: Number.NaN },
     { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: Number.POSITIVE_INFINITY },
     { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 101 },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 0 },
   ])('rejects invalid METHOD counter values %#', counter => {
     const report = coverageWithCounters([counter])
     const [result] = mapJavaCoverageToDeclarations(report, [file])
