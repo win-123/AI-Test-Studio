@@ -126,15 +126,19 @@ describe('JaCoCo source declaration mapping', () => {
   })
 
   it('allows a missing JaCoCo SourceFile only when the fully qualified class is unique', () => {
-    const report = coverage('pay', '(I)V')
-    report.packages[0]!.classes[0]!.sourceFile = null
+    const baseReport = coverage('pay', '(I)V')
+    const report = { ...baseReport, packages: baseReport.packages.map(pkg => ({
+      ...pkg, classes: pkg.classes.map(coverageClass => ({ ...coverageClass, sourceFile: null })),
+    })) }
     const [result] = mapJavaCoverageToDeclarations(report, [file])
     expect(result).toMatchObject({ status: 'matched', declaration: { id: 'pay-int' } })
   })
 
   it('keeps missing-SourceFile class matches ambiguous when the class exists in multiple analyzed files', () => {
-    const report = coverage('pay', '(I)V')
-    report.packages[0]!.classes[0]!.sourceFile = null
+    const baseReport = coverage('pay', '(I)V')
+    const report = { ...baseReport, packages: baseReport.packages.map(pkg => ({
+      ...pkg, classes: pkg.classes.map(coverageClass => ({ ...coverageClass, sourceFile: null })),
+    })) }
     const duplicateOwner = { ...owner, id: 'duplicate-payment-type' }
     const duplicateFile = {
       ...file,
