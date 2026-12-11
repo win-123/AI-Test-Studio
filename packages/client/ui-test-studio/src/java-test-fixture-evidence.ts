@@ -1,5 +1,5 @@
 import type { JavaParsedSource, JavaDeclaration } from '../../../test-studio/java-analysis/src/parser.js';
-import type { JavaInjectionFixtureEvidence } from './java-test-codegen.js';
+import type { JavaConstructorFixtureEvidence, JavaInjectionFixtureEvidence } from './java-test-codegen.js';
 
 function hasInjectionAnnotation(annotations: string[]): boolean {
   return annotations.some(annotation => /(?:^|[.@])(?:Autowired|Inject|Resource)(?:$|\s|\()/i.test(annotation));
@@ -87,4 +87,47 @@ export function extractJavaInjectionFixtureEvidence(
     recommendationId, targetClass, verified: true,
     noArgConstructorDescriptor: '()V', injectionPoints,
   }];
+}
+
+function constructorParameterType(type: string, isVarargs: boolean): string | null {
+  const normalized = type.replace(/\\s+/g, '');
+  const value = isVarargs && !normalized.endsWith('[]') ? normalized + '[]' : normalized;
+  if (value.includes('<') || value.includes('>') || value.includes('?')) return null;
+  const descriptor = javaTypeDescriptor(value);
+  if (!descriptor) return null;
+  return value;
+}
+
+/** Builds constructor evidence only when parser parameter names and types are complete. */
+export function extractJavaConstructorFixtureEvidence(
+  recommendationId: string,
+  parsedSources: JavaParsedSource[],
+  targetClass: string,
+): JavaConstructorFixtureEvidence[] {
+  if (!recommendationId || !targetClass || !Array.isArray(parsedSources)) return [];
+  const matches = parsedSources.flatMap(parsed => parsed.diagnostics.length > 0 ? [] : parsed.declarations
+    .filter(item => item.kind === 'classDeclaration' && item.qualifiedName === targetClass)
+    .map(owner => ({ parsed, owner })));
+  if (matches.length !== 1) return [];
+  const { parsed, owner } = matches[0]!;
+  if (owner.modifiers.includes('abstract')) return [];
+  const constructors = parsed.declarations.filter(item =>
+    item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
+  if (constructors.length === 0) return [];
+  const candidates = constructors.flatMap(constructor => {
+    const names = constructor.parameterNames;
+    const types = constructor.signature?.slice(constructor.name.length + 1, -1).split(',') ?? [];
+    if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
+    const parameters = types.map((type, index) => {
+      const javaType = constructorParameterType(type, constructor.isVarargs);
+      return javaType ? { name: names[index]!, javaType, role: 'value' as const } : null;
+    });
+    if (parameters.some(item => item === null)) return [];
+    const descriptor = `(${parameters.map(item => {
+      const value = javaTypeDescriptor(item!.javaType);
+      return value ?? '';
+    }).join('')})V`;
+    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'value'}> }];
+  });
+  return candidates.length === 1 ? candidates : [];
 }
