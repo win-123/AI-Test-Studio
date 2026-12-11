@@ -146,7 +146,7 @@ export async function apply(ctx: Context): Promise<void> {
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
   const scenario_history = domain.table('scenario_history')
-  const recordScenarioHistory = async (scenario: StoredScenario, action: 'created' | 'updated' | 'submitted' | 'approved' | 'rejected') => {
+  const recordScenarioHistory = async (scenario: StoredScenario, action: 'created' | 'updated' | 'submitted' | 'approved' | 'rejected' | 'restored') => {
     const exists = [...scenario_history.entries()].some(([, item]) => item.scenarioId === scenario.id && item.version === scenario.version)
     if (exists) return
     const id = `sh-${randomUUID()}`
@@ -683,6 +683,38 @@ export async function apply(ctx: Context): Promise<void> {
       .sort((a, b) => b.version - a.version || b.changedAt.localeCompare(a.changedAt))
     return Response.json({ history }, { headers: { 'cache-control': 'no-store' } })
   }), 'ai-test-studio: scenario version history')
+
+  ctx.effect(() => register('/api/test-studio/scenarios/restore', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string' || typeof value.projectId !== 'string'
+        || typeof value.expectedVersion !== 'number' || typeof value.targetVersion !== 'number') {
+        return jsonError('Scenario id, projectId, expectedVersion, and targetVersion are required.')
+      }
+      const current = scenarios.get(value.id)
+      if (!current || current.projectId !== value.projectId) return jsonError('Scenario was not found in this project.', 404)
+      if (current.version !== value.expectedVersion) return jsonError('Scenario version conflict. Reload before restoring.', 409)
+      const target = [...scenario_history.entries()].map(([, item]) => item)
+        .find(item => item.scenarioId === value.id && item.projectId === value.projectId && item.version === value.targetVersion)
+      if (!target) return jsonError('The requested historical scenario version was not found.', 404)
+      const restored = scenarioRecordSchema.safeParse({
+        ...target.snapshot, id: current.id, projectId: current.projectId, version: current.version + 1,
+        reviewStatus: 'draft', createdAt: current.createdAt, updatedAt: new Date().toISOString(),
+      })
+      if (!restored.success) return jsonError('Historical scenario snapshot failed validation.', 422)
+      const validation = validateScenario(restored.data as TestScenario)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '), 422)
+      const saved = await withSecretReferenceMutationLock(async () => {
+        if (hasUnavailableSecretReference(restored.data, secrets)) return false
+        await recordScenarioHistory(current, 'restored')
+        await scenarios.put(current.id, restored.data)
+        await recordScenarioHistory(restored.data, 'restored')
+        return true
+      })
+      if (!saved) return jsonError('Historical scenario references a secret that is not configured.', 422)
+      return Response.json({ scenario: restored.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore scenario revision.') }
+  }), 'ai-test-studio: scenario revision restore')
 
   ctx.effect(() => register('/api/test-studio/scenarios/review', ['POST'], async request => {
     try {
