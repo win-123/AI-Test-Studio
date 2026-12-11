@@ -1733,7 +1733,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <div className={css.panelTitle}><h2>JaCoCo 运行时覆盖率</h2><span>IMPORTED RUNTIME EVIDENCE</span></div>
       <p>导入测试执行后生成的 JaCoCo XML。报告会关联到当前测试项目并保存在本地项目数据中；静态源码分析不等于运行覆盖率。</p>
       <div className={css.editorGrid}>
-        <div className={css.editorField}><label>导入 JaCoCo XML（最大 20 MiB）</label><input type="file" accept=".xml,application/xml,text/xml" disabled={busy || !projectId} onChange={event => void importCoverage(event)} /></div>
+        <div className={css.editorField}><label>导入 JaCoCo XML（最大 20 MiB）</label><input type="file" aria-label="导入 JaCoCo XML（最大 20 MiB）" accept=".xml,application/xml,text/xml" disabled={busy || !projectId} onChange={event => void importCoverage(event)} /></div>
         <div className={css.editorField}><label>已关联报告</label><select value={selectedCoverage?.id ?? ''} onChange={event => setSelectedCoverage(coverageReports.find(item => item.id === event.target.value) ?? null)}><option value="">选择已导入报告</option>{coverageReports.map(item => <option key={item.id} value={item.id}>{item.reportName} · {new Date(item.importedAt).toLocaleString()}</option>)}</select></div>
       </div>
       <p className={css.apiStatus}>{coverageStatus}</p>
