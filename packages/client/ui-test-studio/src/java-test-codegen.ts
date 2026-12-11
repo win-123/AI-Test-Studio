@@ -36,7 +36,7 @@ function scenarioMethodName(scenario: JavaTestScenario): string {
 }
 
 function commentLines(values: string[]): string[] {
-  return values.flatMap(value => value.split(/\\r?\\n/).map(line => `    // ${line.replace(/\\*\\//g, '* /')}`))
+  return values.flatMap(value => value.split(/\r?\n/).map(line => `    // ${line.replace(/\*\//g, '* /')}`))
 }
 
 /**
@@ -60,8 +60,8 @@ export function generateJavaJUnitTestDrafts(
       '',
       '/**',
       ' * Generated review draft. Complete fixtures and assertions from confirmed contracts before execution.',
-      ` * Target: ${recommendation.target.replace(/\\*\\//g, '* /')}`,
-      ` * Recommendation: ${recommendation.id.replace(/\\*\\//g, '* /')}`,
+      ` * Target: ${recommendation.target.replace(/\*\//g, '* /')}`,
+      ` * Recommendation: ${recommendation.id.replace(/\*\//g, '* /')}`,
       ' */',
       `class ${testClassName} {`,
     ]
@@ -96,7 +96,7 @@ export function generateJavaJUnitTestDrafts(
       recommendationId: recommendation.id,
       target: recommendation.target,
       fileName: `${testClassName}.java`,
-      source: lines.join('\\n'),
+      source: lines.join('\n'),
       scenarioIds: recommendation.testScenarios.map(scenario => scenario.id),
       status: 'draft-needs-review' as const,
       warnings: [
