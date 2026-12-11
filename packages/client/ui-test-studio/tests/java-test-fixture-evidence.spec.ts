@@ -218,6 +218,30 @@ describe('Java injection fixture evidence extraction', () => {
     expect(fixture?.injectionPoints).toHaveLength(1);
   });
 
+  it('includes inherited injection fields across superclass and implemented interface source files', () => {
+    const target = parsed([{
+      ...owner, superClass: 'BasePayments', interfaces: ['AuditContract'],
+    }]);
+    const base = parsed([
+      { ...owner, id: 'base', kind: 'classDeclaration', name: 'BasePayments', ownerId: null,
+        qualifiedName: 'com.example.BasePayments', superClass: undefined, interfaces: ['AuditContract'] },
+      { ...owner, id: 'base-field', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'base',
+        type: 'Gateway', modifiers: ['protected'], annotations: ['Autowired'] },
+    ]);
+    const contract = parsed([{
+      ...owner, id: 'contract', kind: 'interfaceDeclaration', name: 'AuditContract', ownerId: null,
+      qualifiedName: 'com.example.AuditContract',
+    }]);
+    const gateway = parsed([{
+      ...owner, id: 'gateway', kind: 'interfaceDeclaration', name: 'Gateway', ownerId: null,
+      qualifiedName: 'com.example.Gateway',
+    }]);
+    const [fixture] = extractJavaInjectionFixtureEvidence('gap-1', [target, base, contract, gateway], 'com.example.Payments');
+    expect(fixture?.injectionPoints).toContainEqual({
+      kind: 'field', name: 'gateway', javaType: 'com.example.Gateway', accessible: true, mockable: true,
+    });
+  });
+
   it('supports public annotated field injection', () => {
     const source = parsed([owner, {
       ...owner, id: 'field', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'owner',
