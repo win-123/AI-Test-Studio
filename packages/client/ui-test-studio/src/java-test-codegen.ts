@@ -115,6 +115,7 @@ interface JavaTargetParts {
   className: string
   methodName: string
   ownerName: string
+  canInstantiateDirectly: boolean
 }
 
 function splitTarget(target: string): JavaTargetParts | null {
@@ -127,7 +128,7 @@ function splitTarget(target: string): JavaTargetParts | null {
   const className = ownerDot >= 0 ? ownerName.slice(ownerDot + 1) : ownerName
   if (!methodName || !className.split('.').every(isJavaIdentifier)
     || (packageName !== null && !packageName.split('.').every(isJavaIdentifier))) return null
-  return { packageName, className, methodName, ownerName }
+  return { packageName, className, methodName, ownerName, canInstantiateDirectly: true }
 }
 
 function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaTargetParts | null {
@@ -138,16 +139,21 @@ function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaT
       .map(item => ({ source, declaration: item }))
     : [])
   const matches = declarations.filter(({ declaration }) => declaration.qualifiedName === fallback.ownerName)
-  if (matches.length !== 1) return fallback
+  if (matches.length !== 1) return null
   const match = matches[0]!
   const byId = new Map(match.source.declarations.map(item => [item.id, item]))
   const names: string[] = []
+  let canInstantiateDirectly = true
   let current: typeof match.declaration | JavaParsedSource['declarations'][number] | undefined = match.declaration
   const visited = new Set<string>()
   while (current) {
     if (visited.has(current.id)) return null
     visited.add(current.id)
-    if (['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(current.kind)) names.unshift(current.name)
+    if (['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(current.kind)) {
+      names.unshift(current.name)
+      if (current.id !== match.declaration.id && current.kind === 'classDeclaration'
+        && !current.modifiers.includes('static')) canInstantiateDirectly = false
+    }
     current = current.ownerId ? byId.get(current.ownerId) : undefined
   }
   if (names.length === 0 || !names.every(isJavaIdentifier)) return null
@@ -156,6 +162,7 @@ function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaT
     className: names.join('.'),
     methodName: fallback.methodName,
     ownerName: match.declaration.qualifiedName,
+    canInstantiateDirectly,
   }
 }
 
@@ -198,7 +205,7 @@ export function generateJavaJUnitTestDrafts(
     const candidates = fixtures.filter(item => item.recommendationId === recommendation.id)
     const fixture = candidates.length === 1 ? candidates[0] : undefined
     const expectedOwner = (packageName ? packageName + '.' : '') + className.replaceAll('.', '.')
-    const constructor = fixture?.verified && fixture.targetClass === expectedOwner
+    const constructor = targetParts.canInstantiateDirectly && fixture?.verified && fixture.targetClass === expectedOwner
       ? parseMethodDescriptor(fixture.descriptor) : null
     const validFixture = Boolean(fixture && constructor && constructor.returnType === 'void'
       && constructor.parameters.length === fixture.parameters.length
@@ -213,7 +220,7 @@ export function generateJavaJUnitTestDrafts(
       }))
     const injectionCandidates = injectionFixtures.filter(item => item.recommendationId === recommendation.id)
     const injectionFixture = injectionCandidates.length === 1 ? injectionCandidates[0] : undefined
-    const noArg = injectionFixture?.verified && injectionFixture.targetClass === expectedOwner
+    const noArg = targetParts.canInstantiateDirectly && injectionFixture?.verified && injectionFixture.targetClass === expectedOwner
       ? parseMethodDescriptor(injectionFixture.noArgConstructorDescriptor) : null
     const validInjection = Boolean(!validFixture && injectionFixture && noArg && noArg.returnType === 'void'
       && noArg.parameters.length === 0 && injectionFixture.injectionPoints.length > 0
