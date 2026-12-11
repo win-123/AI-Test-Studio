@@ -1556,6 +1556,25 @@ function PerformanceWorkspace(): ReactNode {
 
 
 type JavaAnalysisProject = { id: string; name: string; workspacePath?: string }
+type JavaCoverageCounterView = { missed: number; covered: number; total: number; percentage: number | null }
+type JavaCoverageReportView = {
+  totals: {
+    lines: JavaCoverageCounterView | null
+    branches: JavaCoverageCounterView | null
+    instructions: JavaCoverageCounterView | null
+    methods: JavaCoverageCounterView | null
+    classes: JavaCoverageCounterView | null
+  }
+  packages: Array<{ name: string; classes: Array<{ name: string; methods: Array<{ name: string; descriptor: string; firstLine: number | null }> }> }>
+  uncovered: {
+    methods: Array<{ className: string; methodName: string; descriptor: string }>
+    lines: Array<{ className: string | null; sourceFile: string; line: number }>
+    branches: Array<{ className: string | null; sourceFile: string; line: number; missed: number }>
+  }
+}
+type JavaCoverageReportRecord = {
+  id: string; projectId: string; reportName: string; importedAt: string; report: JavaCoverageReportView
+}
 type JavaAnalysisResult = {
   projectId: string
   parser: { id: string; grammarVersion: string }
@@ -1581,8 +1600,30 @@ function JavaAnalysisWorkspace(): ReactNode {
   const [result, setResult] = useState<JavaAnalysisResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('选择项目并授权工作区，输入项目内 Java 源文件的相对路径后即可分析。')
+  const [coverageReports, setCoverageReports] = useState<JavaCoverageReportRecord[]>([])
+  const [selectedCoverage, setSelectedCoverage] = useState<JavaCoverageReportRecord | null>(null)
+  const [coverageStatus, setCoverageStatus] = useState('覆盖率来自真实 JaCoCo 运行时报告；静态分析不会生成覆盖率。')
 
   const selectedProject = projects.find(item => item.id === projectId)
+
+  useEffect(() => {
+    if (!projectId) { setCoverageReports([]); setSelectedCoverage(null); return }
+    let alive = true
+    void fetch(`/api/test-studio/projects/java-coverage?projectId=${encodeURIComponent(projectId)}`)
+      .then(async response => {
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.error ?? '读取 JaCoCo 报告失败')
+        return payload as { reports?: JavaCoverageReportRecord[] }
+      })
+      .then(payload => {
+        if (!alive) return
+        const reports = payload.reports ?? []
+        setCoverageReports(reports)
+        setSelectedCoverage(reports[0] ?? null)
+      })
+      .catch(error => { if (alive) setCoverageStatus(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
 
   useEffect(() => {
     let alive = true
@@ -1618,6 +1659,34 @@ function JavaAnalysisWorkspace(): ReactNode {
       setResult(null)
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
+  }
+
+  const importCoverage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    if (!projectId) { setCoverageStatus('请先选择测试项目。'); input.value = ''; return }
+    if (file.size > 20 * 1024 * 1024) { setCoverageStatus('JaCoCo XML 超过 20 MiB 导入上限。'); input.value = ''; return }
+    setBusy(true)
+    setCoverageStatus(`正在导入 ${file.name}…`)
+    try {
+      const xml = await file.text()
+      const response = await fetch('/api/test-studio/projects/java-coverage', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, xml }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? `JaCoCo 导入失败（HTTP ${response.status}）`)
+      const record = payload.report as JavaCoverageReportRecord
+      setCoverageReports(previous => [record, ...previous])
+      setSelectedCoverage(record)
+      setCoverageStatus(`已导入真实运行时报告：${record.reportName} · ${record.report.totals.lines?.covered ?? 0}/${record.report.totals.lines?.total ?? 0} 行覆盖`)
+    } catch (error) {
+      setCoverageStatus(`导入失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setBusy(false)
+      input.value = ''
+    }
   }
 
   const analyze = async () => {
@@ -1659,6 +1728,33 @@ function JavaAnalysisWorkspace(): ReactNode {
         <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder={'src/main/java/com/example/OrderService.java\nsrc/main/java/com/example/OrderController.java'} /></div>
       </div>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
+    </section>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>JaCoCo 运行时覆盖率</h2><span>IMPORTED RUNTIME EVIDENCE</span></div>
+      <p>导入测试执行后生成的 JaCoCo XML。报告会关联到当前测试项目并保存在本地项目数据中；静态源码分析不等于运行覆盖率。</p>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>导入 JaCoCo XML（最大 20 MiB）</label><input type="file" accept=".xml,application/xml,text/xml" disabled={busy || !projectId} onChange={event => void importCoverage(event)} /></div>
+        <div className={css.editorField}><label>已关联报告</label><select value={selectedCoverage?.id ?? ''} onChange={event => setSelectedCoverage(coverageReports.find(item => item.id === event.target.value) ?? null)}><option value="">选择已导入报告</option>{coverageReports.map(item => <option key={item.id} value={item.id}>{item.reportName} · {new Date(item.importedAt).toLocaleString()}</option>)}</select></div>
+      </div>
+      <p className={css.apiStatus}>{coverageStatus}</p>
+      {selectedCoverage && <>
+        <div className={css.performanceMetricGrid}>
+          <article><small>行覆盖率</small><strong>{selectedCoverage.report.totals.lines?.percentage == null ? (selectedCoverage.report.totals.lines ? '—' : '未提供') : `${selectedCoverage.report.totals.lines.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.lines ? `覆盖 ${selectedCoverage.report.totals.lines.covered} / ${selectedCoverage.report.totals.lines.total}` : '报告未包含行计数器'}</small></article>
+          <article><small>分支覆盖率</small><strong>{selectedCoverage.report.totals.branches?.percentage == null ? (selectedCoverage.report.totals.branches ? '—' : '未提供') : `${selectedCoverage.report.totals.branches.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.branches ? `覆盖 ${selectedCoverage.report.totals.branches.covered} / ${selectedCoverage.report.totals.branches.total}` : '报告未包含分支计数器'}</small></article>
+          <article><small>指令覆盖率</small><strong>{selectedCoverage.report.totals.instructions?.percentage == null ? (selectedCoverage.report.totals.instructions ? '—' : '未提供') : `${selectedCoverage.report.totals.instructions.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.instructions ? `覆盖 ${selectedCoverage.report.totals.instructions.covered} / ${selectedCoverage.report.totals.instructions.total}` : '报告未包含指令计数器'}</small></article>
+          <article><small>方法覆盖率</small><strong>{selectedCoverage.report.totals.methods?.percentage == null ? (selectedCoverage.report.totals.methods ? '—' : '未提供') : `${selectedCoverage.report.totals.methods.percentage.toFixed(1)}%`}</strong></article>
+          <article><small>类覆盖率</small><strong>{selectedCoverage.report.totals.classes?.percentage == null ? (selectedCoverage.report.totals.classes ? '—' : '未提供') : `${selectedCoverage.report.totals.classes.percentage.toFixed(1)}%`}</strong></article>
+          <article><small>未覆盖方法</small><strong>{selectedCoverage.report.uncovered.methods.length}</strong></article>
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖方法（最多展示 20 项）</strong>
+          {selectedCoverage.report.uncovered.methods.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖方法记录。</p> : selectedCoverage.report.uncovered.methods.slice(0, 20).map((item, index) => <p key={`${item.className}:${item.methodName}:${item.descriptor}:${index}`}><b>{item.className.replaceAll('/', '.')}</b> · {item.methodName}{item.descriptor}</p>)}
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖源码行（最多展示 20 项）</strong>
+          {selectedCoverage.report.uncovered.lines.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖行记录。</p> : selectedCoverage.report.uncovered.lines.slice(0, 20).map((item, index) => <p key={`${item.sourceFile}:${item.line}:${index}`}>{item.className?.replaceAll('/', '.') ?? item.sourceFile} · 第 {item.line} 行</p>)}
+        </div>
+      </>}
     </section>
     {result && <>
       <section className={css.panelCard}>
