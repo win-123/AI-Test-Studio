@@ -18,7 +18,7 @@ function javaTypeDescriptor(type: string): string | null {
 }
 
 function isAccessibleFromSamePackage(declaration: JavaDeclaration): boolean {
-  return !declaration.modifiers.includes('private') && !declaration.modifiers.includes('protected');
+  return !declaration.modifiers.includes('private');
 }
 
 function parseSingleParameter(signature: string | null): string | null {
