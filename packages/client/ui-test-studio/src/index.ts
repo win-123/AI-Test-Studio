@@ -147,6 +147,8 @@ export async function apply(ctx: Context): Promise<void> {
   const scenarios = domain.table('scenarios')
   const scenario_history = domain.table('scenario_history')
   const recordScenarioHistory = async (scenario: StoredScenario, action: 'created' | 'updated' | 'submitted' | 'approved' | 'rejected') => {
+    const exists = [...scenario_history.entries()].some(([, item]) => item.scenarioId === scenario.id && item.version === scenario.version)
+    if (exists) return
     const id = `sh-${randomUUID()}`
     await scenario_history.put(id, { id, projectId: scenario.projectId, scenarioId: scenario.id, version: scenario.version, action, changedAt: scenario.updatedAt, snapshot: scenario })
   }
@@ -658,6 +660,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       const saved = await withSecretReferenceMutationLock(async () => {
         if (hasUnavailableSecretReference(parsed.data, secrets)) return false
+        if (current) await recordScenarioHistory(current, 'updated')
         await scenarios.put(id, parsed.data)
         await recordScenarioHistory(parsed.data, current ? 'updated' : 'created')
         return true
@@ -698,8 +701,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       const saved = await withSecretReferenceMutationLock(async () => {
         if (hasUnavailableSecretReference(parsed.data, secrets)) return false
+        await recordScenarioHistory(current, value.reviewStatus === 'in_review' ? 'submitted' : value.reviewStatus as 'approved' | 'rejected')
         await scenarios.put(parsed.data.id, parsed.data)
-        await recordScenarioHistory(parsed.data, value.reviewStatus === 'in_review' ? 'submitted' : value.reviewStatus)
+        await recordScenarioHistory(parsed.data, value.reviewStatus === 'in_review' ? 'submitted' : value.reviewStatus as 'approved' | 'rejected')
         return true
       })
       if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
