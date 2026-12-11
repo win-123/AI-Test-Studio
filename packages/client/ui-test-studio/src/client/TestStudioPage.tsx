@@ -1606,6 +1606,9 @@ function JavaAnalysisWorkspace(): ReactNode {
   const [coverageReports, setCoverageReports] = useState<JavaCoverageReportRecord[]>([])
   const [selectedCoverage, setSelectedCoverage] = useState<JavaCoverageReportRecord | null>(null)
   const [coverageStatus, setCoverageStatus] = useState('覆盖率来自真实 JaCoCo 运行时报告；静态分析不会生成覆盖率。')
+  const [savingRecommendationId, setSavingRecommendationId] = useState('')
+  const [savedRecommendationIds, setSavedRecommendationIds] = useState<string[]>([])
+  const [recommendationSaveStatus, setRecommendationSaveStatus] = useState('')
 
   const selectedProject = projects.find(item => item.id === projectId)
 
@@ -1694,6 +1697,37 @@ function JavaAnalysisWorkspace(): ReactNode {
       setBusy(false)
       input.value = ''
     }
+  }
+
+  const saveRecommendationAsScenario = async (item: ReturnType<typeof buildJavaTestGapRecommendations>[number]) => {
+    if (!selectedProject || !selectedCoverage || savedRecommendationIds.includes(item.id)) return
+    setSavingRecommendationId(item.id)
+    setRecommendationSaveStatus('正在保存测试用例草稿…')
+    try {
+      const response = await fetch('/api/test-studio/scenarios', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId: selectedProject.id,
+          title: `Java 白盒缺口：${item.target}`,
+          description: item.objective + ' 本场景由白盒证据生成，需人工补充业务预期与可执行断言。',
+          scenarioType: 'mixed',
+          tags: ['java-whitebox', 'coverage-gap', 'review-required'],
+          preconditions: ['已导入关联的 JaCoCo 运行时报告；执行前需确认测试环境、输入数据及业务规则。'],
+          steps: item.suggestedChecks.map((instruction, index) => ({
+            id: `java-check-${index + 1}`, kind: 'custom', title: `验证建议 ${index + 1}`, instruction,
+          })),
+          inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
+          sourceRefs: [{ sourceType: 'agent', sourceId: selectedCoverage.id,
+            locator: `${item.target} · ${item.id}`, excerpt: [...item.evidence, item.rationale].join('；').slice(0, 4000) }],
+        }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '保存测试用例草稿失败')
+      setSavedRecommendationIds(previous => [...previous, item.id])
+      setRecommendationSaveStatus(`已保存为测试用例草稿：${payload.scenario?.title ?? item.target}（待人工评审）`)
+    } catch (error) {
+      setRecommendationSaveStatus(`保存失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally { setSavingRecommendationId('') }
   }
 
   const analyze = async () => {
@@ -1812,6 +1846,7 @@ function JavaAnalysisWorkspace(): ReactNode {
               ? <p className={css.apiStatus}>当前没有满足条件的测试缺口：需有未覆盖 / 部分覆盖的真实方法计数，且源码声明必须唯一匹配。歧义、未匹配或无运行时计数不会生成建议。</p>
               : <>
                 <p className={css.apiStatus}>生成 {recommendations.length} 条待评审建议。它们是测试设计草稿，不是已生成或已执行的测试用例；业务预期需结合需求确认。</p>
+                {recommendationSaveStatus && <p className={css.apiStatus} role="status">{recommendationSaveStatus}</p>}
                 {recommendations.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
                   <span className={css.capabilityDot} />
                   <span>
@@ -1820,6 +1855,7 @@ function JavaAnalysisWorkspace(): ReactNode {
                     {item.suggestedChecks.map((check, index) => <small key={index}>{index + 1}. {check}</small>)}
                     <small>证据：{item.evidence.join('；')}</small>
                     <small>{item.rationale}</small>
+                    <button className={css.secondaryButton} type="button" disabled={savingRecommendationId !== '' || savedRecommendationIds.includes(item.id)} onClick={() => void saveRecommendationAsScenario(item)}>{savedRecommendationIds.includes(item.id) ? '已保存为测试用例草稿' : savingRecommendationId === item.id ? '保存中…' : '保存为测试用例草稿'}</button>
                   </span>
                 </article>)}
               </>
