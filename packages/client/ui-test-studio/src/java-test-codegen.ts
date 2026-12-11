@@ -145,7 +145,8 @@ export function generateJavaJUnitTestDrafts(
         ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
         `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
         `        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.`,
-        `        // Invocation template: target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`,
+        `        // Invocation is guarded until the generated fixture initializes target.`,
+        `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
         '        // TODO: Add assertions only after expected behavior is confirmed.',
       )
       if (scenario.kind === 'dependency-contract') {
