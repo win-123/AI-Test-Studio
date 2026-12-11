@@ -182,7 +182,7 @@ export function generateJavaJUnitTestDrafts(
         `        target = new ${safeClass}();`,
         ...injectionFixture.injectionPoints.map(point => point.kind === 'field'
           ? `        target.${point.name} = org.mockito.Mockito.mock(${point.javaType}.class);`
-          : `        target.${point.name}(${point.javaType}.class);`),
+          : `        target.${point.name}(org.mockito.Mockito.mock(${point.javaType}.class));`),
         '    }', '')
     }
     const lines = [
