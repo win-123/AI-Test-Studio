@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TestStudioPage } from '../src/client/TestStudioPage.tsx'
 
 afterEach(() => {
@@ -81,7 +81,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
     '/api/test-studio/projects/workspace', expect.any(Object),
   ))
 
-  fireEvent.change(screen.getByLabelText('Java 文件相对路径（每行一个）'), {
+  fireEvent.change(screen.getByRole('textbox'), {
     target: { value: 'src/main/java/PaymentService.java\\nsrc/main/java/PaymentController.java' },
   })
   fireEvent.click(screen.getByRole('button', { name: '分析源码并生成调用图' }))
