@@ -11,7 +11,7 @@ declare global {
   }
 }
 
-type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'performance' | 'runs' | 'reports' | 'extensions'
+type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'java' | 'performance' | 'runs' | 'reports' | 'extensions'
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
@@ -19,6 +19,7 @@ const sections: readonly { id: SectionId; label: string; title: string; descript
   { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 用例生成基于已审核需求分析，结果先作为可追溯草稿，人工确认后保存。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
+  { id: 'java', label: 'Java 白盒', title: 'Java 白盒分析', description: '从已授权的本地 Java 源码提取类、方法与调用关系。', detail: '基于 Desktop Host 内置 Tree-sitter Java 解析器；只读取项目工作区内明确选择的相对路径，不执行项目代码。' },
   { id: 'performance', label: '性能测试', title: '性能测试', description: '将业务场景转换为 k6 或 JMeter 脚本，配置负载模型并执行。', detail: '支持本地 k6/JMeter 执行、目标白名单、负载限制、结果解析、历史报告与基线比较。' },
   { id: 'runs', label: '执行中心', title: '执行中心', description: '统一调度 UI、API 和性能任务，查看实时进度、日志与失败原因。', detail: '每次执行将关联测试资产版本、执行器版本、环境快照和原始结果。' },
   { id: 'reports', label: '测试报告', title: '测试报告', description: '汇总通过率、失败分布、需求覆盖和性能指标，形成质量结论。', detail: '没有真实执行数据时不展示虚构覆盖率或通过率。' },
@@ -175,6 +176,8 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
         />
       ) : active === 'requirements' || active === 'cases' ? (
         <PlanningWorkspace mode={active} />
+      ) : active === 'java' ? (
+        <JavaAnalysisWorkspace />
       ) : active === 'performance' ? (
         <PerformanceWorkspace />
       ) : active === 'ui' ? (
@@ -1548,5 +1551,152 @@ function PerformanceWorkspace(): ReactNode {
       <div className={css.editorField}><label>错误输出</label><pre className={css.performanceOutput}>{result.stderr || '（无错误输出）'}</pre></div>
       <div className={css.editorField}><label>结果产物路径</label><pre className={css.performanceOutput}>{JSON.stringify(result.artifacts, null, 2)}</pre></div>
     </section>}
+  </div>
+}
+
+
+type JavaAnalysisProject = { id: string; name: string; workspacePath?: string }
+type JavaAnalysisResult = {
+  projectId: string
+  parser: { id: string; grammarVersion: string }
+  files: Array<{
+    path: string; packageName: string | null
+    declarations: Array<{ id: string; kind: string; name: string; qualifiedName: string; signature: string | null; range: { startLine: number; endLine: number }; annotations: string[] }>
+    callSites: Array<{ id: string; kind: string; name: string; receiver: string | null; range: { startLine: number; endLine: number } }>
+    diagnostics: Array<{ code: string; message: string; range?: { startLine: number; endLine: number } }>
+  }>
+  diagnostics: Array<{ code: string; path: string | null; message: string }>
+  totalBytes: number
+  callGraph: {
+    nodes: Array<{ id: string; path: string; kind: string; name: string; qualifiedName: string; signature: string | null }>
+    edges: Array<{ id: string; sourceId: string; targetId: string | null; resolution: 'resolved' | 'unresolved' | 'ambiguous'; reason: string }>
+    resolvedCount: number; unresolvedCount: number; ambiguousCount: number
+  }
+}
+
+function JavaAnalysisWorkspace(): ReactNode {
+  const [projects, setProjects] = useState<JavaAnalysisProject[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [pathsText, setPathsText] = useState('src/main/java/com/example/Application.java')
+  const [result, setResult] = useState<JavaAnalysisResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('选择项目并授权工作区，输入项目内 Java 源文件的相对路径后即可分析。')
+
+  const selectedProject = projects.find(item => item.id === projectId)
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '读取测试项目失败')
+      return payload as { projects?: JavaAnalysisProject[] }
+    }).then(payload => {
+      if (!alive) return
+      const items = payload.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+
+  const chooseWorkspace = async () => {
+    if (!projectId) { setMessage('请先选择一个测试项目。'); return }
+    try {
+      const picker = window.__DSH_DIRECTORY_PICKER__
+      if (!picker) throw new Error('目录选择器仅在 AI-Test-Studio Desktop 版中可用。')
+      const workspacePath = await picker.pick()
+      if (!workspacePath) return
+      setBusy(true)
+      const response = await fetch('/api/test-studio/projects/workspace', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, workspacePath }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '授权项目工作区失败')
+      setProjects(previous => previous.map(item => item.id === projectId ? payload.project : item))
+      setMessage('工作区已由 Desktop 原生目录选择器授权。')
+      setResult(null)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const analyze = async () => {
+    const paths = pathsText.split(/\\r?\\n/).map(path => path.trim()).filter(Boolean)
+    if (!projectId) { setMessage('请选择测试项目。'); return }
+    if (!selectedProject?.workspacePath) { setMessage('请先通过 Desktop 原生目录选择器授权项目工作区。'); return }
+    if (!paths.length) { setMessage('至少输入一个项目工作区内的 Java 相对路径。'); return }
+    setBusy(true); setResult(null); setMessage('正在读取选定源码并构建调用图…')
+    try {
+      const response = await fetch('/api/test-studio/projects/java-analysis', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, paths }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? `Java 分析失败（HTTP ${response.status}）`)
+      setResult(payload as JavaAnalysisResult)
+      const graph = payload.callGraph as JavaAnalysisResult['callGraph']
+      setMessage(`分析完成：${payload.files?.length ?? 0} 个文件，${graph.nodes.length} 个声明，${graph.resolvedCount} 条已解析调用，${graph.unresolvedCount} 条未解析，${graph.ambiguousCount} 条存在歧义。`)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const declarations = result?.callGraph.nodes ?? []
+  const declarationById = new Map(declarations.map(node => [node.id, node]))
+  const callSiteById = new Map((result?.files ?? []).flatMap(file => file.callSites.map(call => [call.id, { ...call, path: file.path }] as const)))
+  const lineForCall = (edgeId: string) => {
+    const callSiteId = result?.callGraph.edges.find(edge => edge.id === edgeId)?.id
+    const call = callSiteId ? callSiteById.get(callSiteId) : undefined
+    return call ? `${call.path}:${call.range.startLine}` : ''
+  }
+
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>Java 源码分析</h2><span>STATIC ANALYSIS · LOCAL ONLY</span></div>
+      <p>分析器只读取授权工作区内指定的 .java 文件，不运行 Maven / Gradle，不执行项目代码。路径必须是工作区相对路径；单次最多 100 个文件。</p>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+        <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
+        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder={'src/main/java/com/example/OrderService.java\\nsrc/main/java/com/example/OrderController.java'} /></div>
+      </div>
+      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
+    </section>
+    {result && <>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>分析摘要</h2><span>{result.parser.id} · {result.parser.grammarVersion}</span></div>
+        <div className={css.performanceMetricGrid}>
+          <article><small>源码文件</small><strong>{result.files.length}</strong></article>
+          <article><small>类 / 方法 / 字段声明</small><strong>{result.callGraph.nodes.length}</strong></article>
+          <article><small>已解析调用</small><strong>{result.callGraph.resolvedCount}</strong></article>
+          <article><small>未解析 / 歧义</small><strong>{result.callGraph.unresolvedCount} / {result.callGraph.ambiguousCount}</strong></article>
+        </div>
+        <p className={css.apiStatus}>读取 {result.totalBytes.toLocaleString()} bytes。调用图采用保守静态解析，未解析或歧义调用不代表运行时一定失败。</p>
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>类、方法与字段</h2><span>{declarations.length} DECLARATIONS</span></div>
+        {result.files.map(file => <div className={css.editorField} key={file.path}>
+          <strong>{file.path}</strong><small>{file.packageName ? `package ${file.packageName}` : '未声明 package'}</small>
+          {file.declarations.map(declaration => <p key={declaration.id}><b>{declaration.kind}</b> · {declaration.qualifiedName}{declaration.signature ? ` · ${declaration.signature}` : ''} <small>行 {declaration.range.startLine}–{declaration.range.endLine}</small>{declaration.annotations.length ? ` · ${declaration.annotations.join(' ')}` : ''}</p>)}
+          {file.diagnostics.map((diagnostic, index) => <p key={index}>{diagnostic.code}：{diagnostic.message}</p>)}
+        </div>)}
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>方法调用关系</h2><span>{result.callGraph.edges.length} EDGES</span></div>
+        {result.callGraph.edges.length === 0 ? <p className={css.apiStatus}>所选文件中没有可识别的方法或构造器调用。</p> : <div className={css.capabilityList}>
+          {result.callGraph.edges.map(edge => {
+            const source = declarationById.get(edge.sourceId)
+            const target = edge.targetId ? declarationById.get(edge.targetId) : undefined
+            const call = callSiteById.get(edge.callSiteId)
+            return <article className={css.historyItem} key={edge.id}>
+              <span className={css.capabilityDot} />
+              <span><strong>{source?.qualifiedName ?? '未知调用方'} → {target?.qualifiedName ?? call?.name ?? '外部 / 未解析目标'}</strong><small>{lineForCall(edge.id)} · {edge.resolution} · {edge.reason}{call?.receiver ? ` · receiver: ${call.receiver}` : ''}</small></span>
+            </article>
+          })}
+        </div>}
+      </section>
+      {(result.diagnostics.length > 0 || result.files.some(file => file.diagnostics.length > 0)) && <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>解析与文件诊断</h2><span>WARNINGS</span></div>
+        {[...result.diagnostics.map(item => `${item.path ?? 'workspace'} · ${item.code}: ${item.message}`), ...result.files.flatMap(file => file.diagnostics.map(item => `${file.path} · ${item.code}: ${item.message}`))].map((item, index) => <p key={index}>{item}</p>)}
+      </section>}
+    </>}
   </div>
 }
