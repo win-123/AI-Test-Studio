@@ -32,6 +32,7 @@
     "src/client",
     "src/requirement-import.ts",
     "src/java-coverage-mapping.ts",
+    "src/java-coverage-callgraph.ts",
     "src/css-modules.d.ts"
   ]
 }
