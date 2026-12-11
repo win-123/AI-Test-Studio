@@ -165,7 +165,7 @@ describe('Java JUnit draft generation', () => {
         {
           id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
           qualifiedName: 'com.example.Payments.Payments', signature: 'Payments(com.example.Gateway,int)',
-          type: null, parameterNames: ['gateway', 'retries'],
+          type: null, parameterNames: ['gateway', 'retries'], parameterAnnotations: [['Inject'], []],
           modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
           isDefault: false, isVarargs: false,
           range: { startOffset: 20, endOffset: 50, startLine: 3, endLine: 5 },
@@ -174,7 +174,7 @@ describe('Java JUnit draft generation', () => {
     }
     const [draft] = generateJavaJUnitTestDraftsFromParsedSources([recommendation()], [parsedSource])
     expect(draft?.fixtureStatus).toBe('constructor-generated')
-    expect(draft?.source).toContain('target = new Payments(null, 0);')
+    expect(draft?.source).toContain('target = new Payments(org.mockito.Mockito.mock(com.example.Gateway.class), 0);')
   })
 
   it('connects parsed Java injection declarations to generated JUnit setup', () => {
