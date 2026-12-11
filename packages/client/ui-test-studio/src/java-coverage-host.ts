@@ -19,6 +19,8 @@ type Dependencies = {
   saveReport: (record: StoredJavaCoverageReport) => Promise<void>
 }
 
+class InvalidContentLengthError extends Error {}
+
 function errorResponse(message: string, status = 400): Response {
   return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } })
 }
@@ -26,7 +28,7 @@ function errorResponse(message: string, status = 400): Response {
 async function readBoundedRequestBody(request: Request, limit: number): Promise<string> {
   const declaredLength = request.headers.get('content-length')
   if (declaredLength !== null) {
-    if (!/^\d+$/.test(declaredLength)) throw new TypeError('Invalid Content-Length header.')
+    if (!/^\d+$/.test(declaredLength)) throw new InvalidContentLengthError('Invalid Content-Length header.')
     if (Number(declaredLength) > limit) throw new RangeError('JaCoCo import request exceeds the 22 MiB request limit.')
   }
   if (!request.body) return ''
@@ -81,6 +83,7 @@ export async function handleJavaCoverageRequest(request: Request, dependencies: 
       body = await readBoundedRequestBody(request, MAX_JSON_BYTES)
     } catch (error) {
       if (error instanceof RangeError) return errorResponse(error.message, 413)
+      if (error instanceof InvalidContentLengthError) return errorResponse(error.message, 400)
       if (error instanceof TypeError) return errorResponse('JaCoCo import request must contain valid UTF-8.', 400)
       throw error
     }
