@@ -203,9 +203,15 @@ export function extractJavaInjectionFixtureEvidence(
     const signature = item.declaration.signature ?? '';
     const open = signature.indexOf('(');
     const close = signature.lastIndexOf(')');
-    const parameters = open >= 0 && close > open
-      ? signature.slice(open + 1, close).replace(/\\s+/g, '') : '';
-    return item.declaration.name + '(' + parameters + ')';
+    if (open < 0 || close <= open) return item.declaration.name + '(' + signature + ')';
+    const rawParameters = splitJavaParameterTypes(signature.slice(open + 1, close));
+    const descriptors = rawParameters?.map(type => {
+      const resolved = resolveJavaType(type, item.parsed, item.declaringOwner, parsedSources);
+      return resolved ? javaTypeDescriptor(resolved, parsedSources) : null;
+    });
+    const canonical = descriptors && descriptors.every((value): value is string => value !== null)
+      ? descriptors.join('') : signature.slice(open + 1, close).replace(/\\s+/g, '');
+    return item.declaration.name + '(' + canonical + ')';
   };
   const methodCandidates = members.filter(item => item.declaration.kind === 'methodDeclaration')
     .filter(item => {
