@@ -106,6 +106,15 @@ export function containsSecretReference(value: unknown, secretId: string): boole
   return Object.values(record).some(item => containsSecretReference(item, secretId))
 }
 
+export const javaCoverageReportRecordSchema = z.object({
+  id: z.string().regex(/^coverage-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  reportName: z.string().min(1).max(240),
+  importedAt: z.string(),
+  report: z.json(),
+}).strict()
+export type StoredJavaCoverageReport = z.infer<typeof javaCoverageReportRecordSchema>
+
 export const executionRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
@@ -146,6 +155,6 @@ export const apiTestStudioDomain = defineDomain({
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
-    executions: domainTable<string, StoredRun>(executionRecordSchema),
+    executions: domainTable<string, StoredRun>(executionRecordSchema),\n    java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
   },
 })
