@@ -16,9 +16,20 @@ export function buildJavaTestGapRecommendations(
   methods: CorrelatedCoverageMethod[],
 ): JavaTestGapRecommendation[] {
   return methods.flatMap(method => {
+    const counter = method.methodCounter
+    const validCounter = counter !== null
+      && Number.isSafeInteger(counter.missed) && counter.missed >= 0
+      && Number.isSafeInteger(counter.covered) && counter.covered >= 0
+      && Number.isSafeInteger(counter.total) && counter.total > 0
+      && counter.missed + counter.covered === counter.total
+      && (counter.percentage === null
+        || (Number.isFinite(counter.percentage) && counter.percentage >= 0 && counter.percentage <= 100))
+    const evidenceState = !validCounter ? 'unknown'
+      : counter.missed === counter.total ? 'uncovered'
+        : counter.missed > 0 ? 'partial' : 'covered'
     if (method.status !== 'matched' || !method.declaration
-      || (method.coverageState !== 'uncovered' && method.coverageState !== 'partial')
-      || !method.methodCounter || method.methodCounter.total <= 0) return []
+      || !validCounter || method.coverageState !== evidenceState
+      || (evidenceState !== 'uncovered' && evidenceState !== 'partial')) return []
 
     const target = method.declaration.qualifiedName
     const evidence = [
