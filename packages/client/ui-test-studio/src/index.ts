@@ -21,6 +21,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
+import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
@@ -150,6 +151,7 @@ export async function apply(ctx: Context): Promise<void> {
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
+  const java_coverage_reports = domain.table('java_coverage_reports')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -199,6 +201,16 @@ export async function apply(ctx: Context): Promise<void> {
       isParserInitializationFailed: () => javaParserInitializationFailed,
     }),
   ), 'ai-test-studio: workspace-confined Java source analysis')
+
+  ctx.effect(() => register('/api/test-studio/projects/java-coverage', ['GET', 'POST'], request =>
+    handleJavaCoverageRequest(request, {
+      getProject: id => projects.get(id),
+      listReports: projectId => [...java_coverage_reports.entries()]
+        .map(([, record]) => record).filter(record => record.projectId === projectId)
+        .sort((a, b) => b.importedAt.localeCompare(a.importedAt)),
+      saveReport: async record => { await java_coverage_reports.put(record.id, record) },
+    }),
+  ), 'ai-test-studio: project-scoped JaCoCo runtime coverage import')
 
 
   ctx.effect(() => register('/api/test-studio/projects', ['GET', 'POST'], async request => {
