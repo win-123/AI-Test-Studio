@@ -125,7 +125,6 @@ export function mapJavaCoverageToDeclarations(
   files: JavaAnalysisFileInput[],
 ): JavaCoverageMappingEntry[] {
   const declarations = files.flatMap(file => file.declarations)
-  const declarationById = new Map(declarations.map(declaration => [declaration.id, declaration]))
   const typeDeclarations = declarations.filter(declaration =>
     ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(declaration.kind))
   const output: JavaCoverageMappingEntry[] = []
