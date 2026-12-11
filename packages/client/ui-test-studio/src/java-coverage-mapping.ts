@@ -224,7 +224,7 @@ export interface UncoveredLineMapping {
   reason: string
 }
 function sourceBasename(value: string): string {
-  return value.replaceAll('\\\\', '/').split('/').at(-1) ?? value
+  return value.replaceAll('\\', '/').split('/').at(-1) ?? value
 }
 
 /** Resolve JaCoCo uncovered source lines to a single method declaration only when evidence is unique. */
