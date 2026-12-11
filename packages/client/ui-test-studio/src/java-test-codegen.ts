@@ -240,13 +240,16 @@ function resolveParsedMethod(
         }
       }
     }
-    if (owner.kind === 'classDeclaration' || owner.kind === 'recordDeclaration') {
-      const interfaceNames = owner.interfaces ?? owner.superTypes?.slice(superName ? 1 : 0) ?? []
+    if (owner.kind === 'classDeclaration' || owner.kind === 'recordDeclaration'
+      || owner.kind === 'interfaceDeclaration') {
+      const interfaceNames = owner.interfaces ?? owner.superTypes?.slice(
+        owner.kind === 'interfaceDeclaration' ? 0 : superName ? 1 : 0,
+      ) ?? []
       const defaults: JavaParsedSource['declarations'][number][] = []
       for (const interfaceName of interfaceNames) {
         const parent = findRelatedType(interfaceName, ownerSource)
         if (!parent || parent.declaration.kind !== 'interfaceDeclaration') continue
-        const method = matchesInHierarchy(parent.source, parent.declaration, visited)
+        const method = matchesInHierarchy(parent.source, parent.declaration, new Set(visited))
         if (method?.isDefault && !method.isStatic && !method.modifiers.includes('private')) defaults.push(method)
       }
       if (defaults.length === 1) return defaults[0]!
