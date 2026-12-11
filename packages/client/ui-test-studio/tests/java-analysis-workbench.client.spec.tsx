@@ -26,7 +26,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
     if (url === '/api/test-studio/assets?projectId=payments') return jsonResponse({ requirements: [], scenarios: [{
       id: 'scenario-java-gap-1', projectId: 'payments', requirementIds: [], title: 'com.example.PaymentService.refund',
       description: 'Java white-box gap', scenarioType: 'mixed', version: 1, reviewStatus: 'draft',
-      steps: [{ id: 'gap-1', kind: 'custom', title: '补充退款路径验证' }], sourceRefs: [whiteBoxSourceRef],
+      steps: [{ id: 'gap-1', kind: 'custom', title: '补充退款路径验证' }], assertions: [], sourceRefs: [whiteBoxSourceRef],
     }] })
     if (url === '/api/test-studio/projects/java-coverage?projectId=payments') return jsonResponse({ reports: [] })
     if (url === '/api/test-studio/projects/java-coverage') {
@@ -187,6 +187,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   fireEvent.click(screen.getByRole('button', { name: '测试用例' }))
   expect(await screen.findByText(/来源证据：agent · coverage-1/)).toBeTruthy()
   expect(screen.getByText(/白盒建议仍需人工补充业务断言并评审/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: '待补充断言' }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByText(/JaCoCo METHOD counter: missed 1, covered 0, total 1/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '编辑' }))
   fireEvent.click(screen.getByRole('button', { name: '保存场景修改' }))
