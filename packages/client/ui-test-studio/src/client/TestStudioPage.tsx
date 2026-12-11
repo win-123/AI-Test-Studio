@@ -1718,7 +1718,7 @@ function JavaAnalysisWorkspace(): ReactNode {
   const declarationById = new Map(declarations.map(node => [node.id, node]))
   const callSiteById = new Map((result?.files ?? []).flatMap(file => file.callSites.map(call => [call.id, { ...call, path: file.path }] as const)))
   const lineForCall = (edgeId: string) => {
-    const callSiteId = result?.callGraph.edges.find(edge => edge.id === edgeId)?.id
+    const callSiteId = result?.callGraph.edges.find(edge => edge.id === edgeId)?.callSiteId
     const call = callSiteId ? callSiteById.get(callSiteId) : undefined
     return call ? `${call.path}:${call.range.startLine}` : ''
   }
