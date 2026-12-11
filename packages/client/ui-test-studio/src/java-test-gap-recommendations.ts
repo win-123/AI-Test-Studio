@@ -7,6 +7,17 @@ import {
   type JavaCallChain,
 } from './java-coverage-callgraph.js'
 
+export interface JavaTestScenario {
+  id: string
+  kind: 'unit' | 'integration' | 'dependency-contract'
+  title: string
+  preconditions: string[]
+  inputs: string[]
+  expectedResults: { status: 'needs-business-contract' | 'defined'; description: string }
+  verificationPoints: string[]
+  evidenceRefs: string[]
+}
+
 export interface JavaTestGapRecommendation {
   id: string
   target: string
@@ -16,6 +27,10 @@ export interface JavaTestGapRecommendation {
   evidence: string[]
   confidence: 'evidence-backed'
   status: 'draft'
+  callChains: JavaCallChain[]
+  entryPoints: string[]
+  unresolvedDependencies: string[]
+  testScenarios: JavaTestScenario[]
 }
 
 /** Create conservative test ideas only from uniquely mapped methods with real JaCoCo counters. */
@@ -55,6 +70,20 @@ export function buildJavaTestGapRecommendations(
       suggestedChecks, rationale: '建议由真实 JaCoCo 方法计数与唯一源码声明映射触发；静态调用关系仅用于补充测试切入点。业务断言需结合需求确认。',
       evidence, confidence: 'evidence-backed' as const, status: 'draft' as const,
       callChains: [], entryPoints: [], unresolvedDependencies: [],
+      testScenarios: [{
+        id: `java-scenario:${method.id}:unit`,
+        kind: 'unit',
+        title: `验证 ${target} 的方法行为`,
+        preconditions: ['准备该方法所需的依赖与测试数据；具体前置条件需结合业务契约确认。'],
+        inputs: ['覆盖正常输入、边界值、空值及非法输入；具体取值需由方法契约确定。'],
+        expectedResults: {
+          status: 'needs-business-contract',
+          description: '预期返回值、状态变化及异常行为尚需依据需求或现有契约确认。',
+        },
+        verificationPoints: ['验证返回结果', '验证可观察状态变化', '验证异常与边界行为'],
+        evidenceRefs: [`JaCoCo METHOD:${method.methodCounter.missed}/${method.methodCounter.total} missed`,
+          `Source:${method.declaration.path ?? method.declaration.qualifiedName}:${method.declaration.range.startLine}-${method.declaration.range.endLine}`],
+      }],
     }]
   })
 }
@@ -116,6 +145,35 @@ export function buildJavaTestGapRecommendationsWithCallChains(
       callChains,
       entryPoints,
       unresolvedDependencies,
+      testScenarios: [
+        ...recommendation.testScenarios,
+        ...(entryPoints.length ? [{
+          id: `java-scenario:${method.id}:integration`,
+          kind: 'integration' as const,
+          title: `从业务入口验证 ${recommendation.target}`,
+          preconditions: ['准备入口所需的认证、请求上下文和业务数据；具体要求需由接口契约确认。'],
+          inputs: [`从入口 ${entryPoints.join('; ')} 发起调用，输入数据需依据接口契约确定。`],
+          expectedResults: {
+            status: 'needs-business-contract' as const,
+            description: '端到端响应、持久化结果和副作用需依据业务契约确认。',
+          },
+          verificationPoints: ['验证入口到目标方法的调用链', '验证参数传递', '验证响应及可观察副作用'],
+          evidenceRefs: entryPoints,
+        }] : []),
+        ...(unresolvedDependencies.length ? [{
+          id: `java-scenario:${method.id}:dependency-contract`,
+          kind: 'dependency-contract' as const,
+          title: `核实 ${recommendation.target} 的外部依赖契约`,
+          preconditions: ['先确认未解析调用的真实目标、接口和依赖边界。'],
+          inputs: unresolvedDependencies,
+          expectedResults: {
+            status: 'needs-business-contract' as const,
+            description: '依赖成功、失败、超时及异常映射行为需在确认真实契约后定义。',
+          },
+          verificationPoints: ['核实依赖接口与参数', '确认成功和失败语义', '确认超时、重试及异常处理约定'],
+          evidenceRefs: unresolvedDependencies,
+        }] : []),
+      ],
     }
   })
 }
