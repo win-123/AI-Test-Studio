@@ -145,6 +145,7 @@ describe('Java JUnit draft generation', () => {
     }
     expect(generateJavaJUnitTestDrafts([recommendation()], [], [fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
     expect(generateJavaJUnitTestDrafts([recommendation()], [], [{ ...fixture, noArgConstructorDescriptor: '(I)V' }])[0]?.fixtureStatus).toBe('manual-setup-required')
+    expect(generateJavaJUnitTestDrafts([recommendation()], [], [{ ...fixture, injectionPoints: [{ kind: 'setter', name: 'setGateway', javaType: 'com.example.Gateway', accessible: true, mockable: true, setterDescriptor: '(I)V' }] }])[0]?.fixtureStatus).toBe('manual-setup-required')
     expect(generateJavaJUnitTestDrafts([recommendation()], [], [fixture, fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
   })
 
