@@ -111,17 +111,20 @@ describe('Tree-sitter Java backend mapping', () => {
   });
 
   it('maps constructor parameter names and types from formal parameter nodes', () => {
-    const sourceText = 'package com.acme; class Pay { Pay(Gateway gateway, int retries) {} }';
+    const sourceText = 'package com.acme; class Pay { Pay(@Inject Gateway gateway, int retries) {} }';
     const classStart = sourceText.indexOf('class Pay');
     const className = node('identifier', 'Pay', classStart + 6, classStart + 9);
     const ctorStart = sourceText.indexOf('Pay(', classStart + 9);
     const ctorName = node('identifier', 'Pay', ctorStart, ctorStart + 3);
+    const annotationStart = sourceText.indexOf('@Inject', ctorStart);
+    const annotation = node('marker_annotation', '@Inject', annotationStart, annotationStart + 7);
+    const modifiers = node('modifiers', '@Inject', annotationStart, annotationStart + 7, [annotation]);
     const gatewayTypeStart = sourceText.indexOf('Gateway', ctorStart);
     const gatewayType = node('type_identifier', 'Gateway', gatewayTypeStart, gatewayTypeStart + 7);
     const gatewayNameStart = sourceText.indexOf('gateway', gatewayTypeStart);
     const gatewayName = node('identifier', 'gateway', gatewayNameStart, gatewayNameStart + 7);
     const gatewayParam = node('formal_parameter', 'Gateway gateway', gatewayTypeStart, gatewayNameStart + 7,
-      [gatewayType, gatewayName], { type: gatewayType, name: gatewayName });
+      [modifiers, gatewayType, gatewayName], { type: gatewayType, name: gatewayName });
     const intStart = sourceText.indexOf('int retries', gatewayNameStart);
     const intType = node('integral_type', 'int', intStart, intStart + 3);
     const retriesStart = intStart + 4;
@@ -145,6 +148,7 @@ describe('Tree-sitter Java backend mapping', () => {
     }, createTreeSitterJavaBackend(parser(root)));
     expect(result.declarations.find(item => item.kind === 'constructorDeclaration')).toMatchObject({
       signature: 'Pay(Gateway,int)', parameterNames: ['gateway', 'retries'],
+      parameterAnnotations: [['@Inject'], []],
     });
     expect(result.diagnostics).toEqual([]);
   });
