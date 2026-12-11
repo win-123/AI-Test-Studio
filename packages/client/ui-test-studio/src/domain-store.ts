@@ -1,5 +1,6 @@
 /** Durable AI Test Studio records, stored outside Session history. */
 import { z } from 'zod'
+import type { JavaCoverageReport } from '@ai-test-studio/java-coverage'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { requirementAnalysisRecordSchema } from './requirement-analysis.js'
 import { uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
@@ -111,7 +112,7 @@ export const javaCoverageReportRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   reportName: z.string().min(1).max(240),
   importedAt: z.string(),
-  report: z.json(),
+  report: z.json().transform(value => value as unknown as JavaCoverageReport),
 }).strict()
 export type StoredJavaCoverageReport = z.infer<typeof javaCoverageReportRecordSchema>
 
