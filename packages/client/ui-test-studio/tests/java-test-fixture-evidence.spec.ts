@@ -156,6 +156,47 @@ describe('Java injection fixture evidence extraction', () => {
     expect(extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments')).toEqual([]);
   });
 
+  it('resolves a constructor dependency declared in another source file in the same package', () => {
+    const target = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(Gateway)', parameterNames: ['gateway'],
+    }]);
+    const dependency = parsed([{
+      ...owner, id: 'gateway', kind: 'interfaceDeclaration', name: 'Gateway', ownerId: null,
+      qualifiedName: 'com.example.Gateway', signature: null,
+    }]);
+    dependency.path = 'src/main/java/com/example/Gateway.java';
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [target, dependency], 'com.example.Payments');
+    expect(fixture?.parameters).toEqual([
+      { name: 'gateway', javaType: 'com.example.Gateway', role: 'value' },
+    ]);
+    expect(fixture?.descriptor).toBe('(Lcom/example/Gateway;)V');
+  });
+
+  it('rejects duplicate same-package declarations instead of choosing a source file', () => {
+    const target = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(Gateway)', parameterNames: ['gateway'],
+    }]);
+    const first = parsed([{ ...owner, id: 'gateway-a', kind: 'interfaceDeclaration', name: 'Gateway',
+      qualifiedName: 'com.example.Gateway' }]);
+    const second = parsed([{ ...owner, id: 'gateway-b', kind: 'classDeclaration', name: 'Gateway',
+      qualifiedName: 'com.example.Gateway' }]);
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [target, first, second], 'com.example.Payments')).toEqual([]);
+  });
+
+  it('uses JVM nested binary names for nested interface dependencies', () => {
+    const source = parsed([
+      owner,
+      { ...owner, id: 'nested-api', kind: 'interfaceDeclaration', name: 'Gateway', ownerId: 'owner',
+        qualifiedName: 'com.example.Payments.Gateway' },
+      { ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+        signature: 'Payments(Gateway)', parameterNames: ['gateway'] },
+    ]);
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
+    expect(fixture?.descriptor).toBe('(Lcom/example/Payments$Gateway;)V');
+  });
+
   it('extracts annotated fields and one-argument void injection methods', () => {
     const source = parsed([
       owner,
