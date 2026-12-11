@@ -121,6 +121,6 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   const jacocoFile = new File(['<report name="payments-runtime"></report>'], 'jacoco.xml', { type: 'application/xml' })
   fireEvent.change(screen.getByLabelText('导入 JaCoCo XML（最大 20 MiB）'), { target: { files: [jacocoFile] } })
   expect(await screen.findByText('50.0%')).toBeTruthy()
-  expect(screen.getByText(/com\.example\.PaymentService · refund/)).toBeTruthy()
+  expect(screen.getByText('refund()V')).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-coverage', expect.any(Object))
 })
