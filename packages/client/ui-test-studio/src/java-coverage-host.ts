@@ -26,7 +26,7 @@ function errorResponse(message: string, status = 400): Response {
 async function readBoundedRequestBody(request: Request, limit: number): Promise<string> {
   const declaredLength = request.headers.get('content-length')
   if (declaredLength !== null) {
-    if (!/^\\d+$/.test(declaredLength)) throw new Error('Invalid Content-Length header.')
+    if (!/^\d+$/.test(declaredLength)) throw new TypeError('Invalid Content-Length header.')
     if (Number(declaredLength) > limit) throw new RangeError('JaCoCo import request exceeds the 22 MiB request limit.')
   }
   if (!request.body) return ''
