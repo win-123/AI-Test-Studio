@@ -75,7 +75,7 @@ function resolveJavaType(type: string, parsed: JavaParsedSource, owner: JavaDecl
   return resolved + '[]'.repeat(dimensions);
 }
 
-function javaTypeDescriptor(type: string): string | null {
+function javaTypeDescriptor(type: string, parsed?: JavaParsedSource): string | null {
   const primitives: Record<string, string> = {
     boolean: 'Z', byte: 'B', char: 'C', short: 'S', int: 'I',
     long: 'J', float: 'F', double: 'D',
@@ -197,7 +197,7 @@ export function extractJavaConstructorFixtureEvidence(
       const annotations = constructor.parameterAnnotations?.[index] ?? [];
       const dependency = hasInjectionAnnotation(annotations);
       const qualifier = qualifierAnnotation(annotations);
-      const descriptor = javaType ? javaTypeDescriptor(javaType) : null;
+      const descriptor = javaType ? javaTypeDescriptor(javaType, parsed) : null;
       const mockable = Boolean(descriptor && !descriptor.startsWith('[') && !/^[ZBCSIJFD]$/.test(descriptor));
       return javaType ? {
         name: names[index]!, javaType,
