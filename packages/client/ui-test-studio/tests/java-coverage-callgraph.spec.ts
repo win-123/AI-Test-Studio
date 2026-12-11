@@ -52,4 +52,13 @@ describe('JaCoCo and static call graph correlation', () => {
     const [row] = correlateJavaCoverageWithCallGraph([item], graph, sites)
     expect(row?.coverageState).toBe('unknown')
   })
+
+  it('treats inconsistent or invalid counters as unknown instead of deriving coverage', () => {
+    const inconsistent = mapping('service', 1, 0)
+    inconsistent.methodCounter = { missed: 1, covered: 0, total: 3, percentage: 0 }
+    const negative = mapping('isolated', 1, 0)
+    negative.methodCounter = { missed: -1, covered: 2, total: 1, percentage: 200 }
+    const rows = correlateJavaCoverageWithCallGraph([inconsistent, negative], graph, sites)
+    expect(rows.map(row => row.coverageState)).toEqual(['unknown', 'unknown'])
+  })
 })
