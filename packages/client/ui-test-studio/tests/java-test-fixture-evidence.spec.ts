@@ -242,6 +242,80 @@ describe('Java injection fixture evidence extraction', () => {
     });
   });
 
+  it('does not inherit private or cross-package package-private fields, but permits protected fields', () => {
+    const target = parsed([{ ...owner, superClass: 'com.other.BasePayments' }]);
+    const baseOwner = { ...owner, id: 'base', name: 'BasePayments', qualifiedName: 'com.other.BasePayments', superClass: undefined };
+    const base = parsed([
+      baseOwner,
+      { ...owner, id: 'private-field', kind: 'fieldDeclaration', name: 'privateGateway', ownerId: 'base',
+        type: 'com.example.Gateway', modifiers: ['private'], annotations: ['Inject'] },
+      { ...owner, id: 'package-field', kind: 'fieldDeclaration', name: 'packageGateway', ownerId: 'base',
+        type: 'com.example.Gateway', modifiers: [], annotations: ['Inject'] },
+      { ...owner, id: 'protected-field', kind: 'fieldDeclaration', name: 'protectedGateway', ownerId: 'base',
+        type: 'com.example.Gateway', modifiers: ['protected'], annotations: ['Inject'] },
+    ]);
+    base.packageName = 'com.other';
+    const [fixture] = extractJavaInjectionFixtureEvidence('gap-1', [target, base], 'com.example.Payments');
+    expect(fixture?.injectionPoints.map(point => point.name)).toEqual(['protectedGateway']);
+  });
+
+  it('lets child fields hide annotated superclass fields even when the child field is not injected', () => {
+    const target = parsed([
+      { ...owner, superClass: 'BasePayments' },
+      { ...owner, id: 'shadow', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'owner',
+        type: 'com.example.Gateway', modifiers: ['private'], annotations: [] },
+    ]);
+    const base = parsed([
+      { ...owner, id: 'base', name: 'BasePayments', qualifiedName: 'com.example.BasePayments' },
+      { ...owner, id: 'base-field', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'base',
+        type: 'com.example.Gateway', modifiers: ['protected'], annotations: ['Inject'] },
+    ]);
+    expect(extractJavaInjectionFixtureEvidence('gap-1', [target, base], 'com.example.Payments')).toEqual([]);
+  });
+
+  it('suppresses an annotated parent setter overridden by an unannotated child setter', () => {
+    const target = parsed([
+      { ...owner, superClass: 'BasePayments' },
+      { ...owner, id: 'child-setter', kind: 'methodDeclaration', name: 'setGateway', ownerId: 'owner',
+        type: 'void', signature: 'setGateway(com.example.Gateway)', modifiers: ['public'], annotations: [] },
+    ]);
+    const base = parsed([
+      { ...owner, id: 'base', name: 'BasePayments', qualifiedName: 'com.example.BasePayments' },
+      { ...owner, id: 'base-setter', kind: 'methodDeclaration', name: 'setGateway', ownerId: 'base',
+        type: 'void', signature: 'setGateway(com.example.Gateway)', modifiers: ['public'], annotations: ['Inject'] },
+    ]);
+    expect(extractJavaInjectionFixtureEvidence('gap-1', [target, base], 'com.example.Payments')).toEqual([]);
+  });
+
+  it('resolves inherited field types using the declaring parent imports and nested type context', () => {
+    const target = parsed([{ ...owner, superClass: 'BasePayments' }]);
+    const baseOwner = { ...owner, id: 'base', name: 'BasePayments', qualifiedName: 'com.example.BasePayments' };
+    const base = parsed([
+      baseOwner,
+      { ...owner, id: 'nested-gateway', kind: 'interfaceDeclaration', name: 'Gateway', ownerId: 'base',
+        qualifiedName: 'com.example.BasePayments.Gateway' },
+      { ...owner, id: 'base-field', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'base',
+        type: 'Gateway', modifiers: ['protected'], annotations: ['Inject'] },
+    ]);
+    const [fixture] = extractJavaInjectionFixtureEvidence('gap-1', [target, base], 'com.example.Payments');
+    expect(fixture?.injectionPoints[0]?.javaType).toBe('com.example.BasePayments.Gateway');
+  });
+
+  it('traverses diamond interface ancestry once without treating interface members as class injection points', () => {
+    const target = parsed([{ ...owner, interfaces: ['LeftContract', 'RightContract'] }]);
+    const left = parsed([{ ...owner, id: 'left', kind: 'interfaceDeclaration', name: 'LeftContract',
+      qualifiedName: 'com.example.LeftContract', interfaces: ['SharedContract'] }]);
+    const right = parsed([{ ...owner, id: 'right', kind: 'interfaceDeclaration', name: 'RightContract',
+      qualifiedName: 'com.example.RightContract', interfaces: ['SharedContract'] }]);
+    const shared = parsed([
+      { ...owner, id: 'shared', kind: 'interfaceDeclaration', name: 'SharedContract',
+        qualifiedName: 'com.example.SharedContract' },
+      { ...owner, id: 'interface-field', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'shared',
+        type: 'com.example.Gateway', modifiers: ['public', 'static'], annotations: ['Inject'] },
+    ]);
+    expect(extractJavaInjectionFixtureEvidence('gap-1', [target, left, right, shared], 'com.example.Payments')).toEqual([]);
+  });
+
   it('supports public annotated field injection', () => {
     const source = parsed([owner, {
       ...owner, id: 'field', kind: 'fieldDeclaration', name: 'gateway', ownerId: 'owner',
