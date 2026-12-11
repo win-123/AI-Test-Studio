@@ -42,7 +42,7 @@ export interface JavaCoverageMappingEntry {
 const PRIMITIVES: Record<string, string> = {
   boolean: 'Z', byte: 'B', char: 'C', short: 'S', int: 'I', long: 'J', float: 'F', double: 'D', void: 'V',
 }
-const JAVA_LANG = new Set(['String', 'Object', 'Boolean', 'Byte', 'Character', 'Short', 'Integer', 'Long', 'Float', 'Double', 'Void', 'Class', 'Throwable', 'Exception', 'RuntimeException'])
+const JAVA_LANG = new Set(['String', 'StringBuilder', 'StringBuffer', 'Object', 'Boolean', 'Byte', 'Character', 'Short', 'Integer', 'Long', 'Float', 'Double', 'Number', 'Void', 'Class', 'ClassLoader', 'Throwable', 'Exception', 'RuntimeException', 'Error', 'AssertionError', 'IllegalArgumentException', 'IllegalStateException', 'NullPointerException', 'IndexOutOfBoundsException', 'UnsupportedOperationException', 'ArithmeticException', 'Enum', 'Record', 'Thread', 'Runnable', 'ThreadLocal', 'InheritableThreadLocal', 'Process', 'Runtime', 'System', 'Math', 'StrictMath', 'Package', 'Module', 'StackTraceElement', 'CharSequence', 'Comparable', 'Iterable', 'Appendable', 'Readable', 'AutoCloseable', 'Cloneable', 'Deprecated', 'Override', 'SuppressWarnings', 'FunctionalInterface', 'SafeVarargs'])
 
 function normalizeClassName(value: string): string {
   return value.replaceAll('/', '.').replaceAll('$', '.')
