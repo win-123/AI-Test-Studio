@@ -26,8 +26,15 @@ The Java white-box workbench now accepts a user-selected JaCoCo XML file and imp
 - Switching projects clears the previous report selection before loading that project's reports.
 - A missing counter is shown as unavailable; a counter with zero executable elements remains null/— rather than being fabricated as 0%.
 
-## Boundaries and next increments
+## Source declaration correlation
 
-Current association is project-level. Source-level correlation between JaCoCo classes/methods and Tree-sitter declarations, call-chain impact, risk scoring, AI-generated gap tests, coverage trends and project quality gates remain follow-up work.
+The Java white-box workbench now performs a conservative source-level correlation for each JaCoCo class/method record:
+
+- JaCoCo internal class names are normalized and matched to parsed Java type declarations by fully qualified name, including nested binary class names.
+- Methods and constructors are matched by owner type, method identity and JVM parameter descriptor. Return types are validated as part of the descriptor, but Java source overload resolution is based on the parameter list.
+- A unique exact match displays the source declaration and line range with the JaCoCo method counter. Multiple plausible overloads are marked ambiguous; missing declarations or unverifiable custom simple parameter types remain unmatched rather than being guessed.
+- The UI distinguishes matched, ambiguous and unmatched records and asks the user to run source analysis before attempting correlation.
+
+The current mapper deliberately does not infer imports or resolve arbitrary custom simple type names into JVM descriptors. It does not yet attach coverage to call-graph edges, compute impact/risk, navigate uncovered lines in a source viewer, suggest gap tests, track coverage trends or enforce project quality gates. These remain follow-up work.
 
 Coverage values must come from imported runtime instrumentation. Static source/WAR analysis alone must never be presented as execution coverage.
