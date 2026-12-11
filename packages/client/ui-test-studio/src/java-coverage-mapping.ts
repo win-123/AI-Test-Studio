@@ -216,6 +216,7 @@ export interface UncoveredLineInput {
 export interface UncoveredLineMapping {
   id: string
   sourcePath: string | null
+  sourceFile?: string
   line: number
   status: 'matched' | 'ambiguous' | 'unmatched'
   declaration: JavaDeclarationInput | null
