@@ -71,11 +71,15 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
     }
     if (url === '/api/test-studio/scenarios') {
       expect(init?.method).toBe('POST')
-      const body = JSON.parse(String(init?.body)) as { projectId: string; title: string; scenarioType: string; reviewStatus?: string; steps: Array<{ kind: string; instruction: string }>; assertions: unknown[]; sourceRefs: Array<{ sourceType: string; sourceId: string; excerpt: string }> }
+      const body = JSON.parse(String(init?.body)) as { id?: string; projectId: string; title: string; scenarioType: string; reviewStatus?: string; steps: Array<{ kind: string; instruction: string }>; assertions: Array<{ id: string; subject: string; operator: string; expected?: unknown }>; sourceRefs: Array<{ sourceType: string; sourceId: string; excerpt: string }> }
       expect(body.projectId).toBe('payments')
       scenarioSaveCount += 1
       if (scenarioSaveCount === 1) expect(body.title).toContain('com.example.PaymentService.refund')
-      else expect(body.sourceRefs).toEqual([whiteBoxSourceRef])
+      else {
+        expect(body.id).toBe('scenario-java-gap-1')
+        expect(body.sourceRefs).toEqual([whiteBoxSourceRef])
+        expect(body.assertions).toEqual([{ id: 'assert-refund-status', subject: 'response.status', operator: 'equals', expected: 200 }])
+      }
       expect(body.scenarioType).toBe('mixed')
       expect(body.steps.length).toBeGreaterThan(0)
       expect(body.steps.every(step => step.kind === 'custom')).toBe(true)
@@ -84,7 +88,16 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
         expect(body.sourceRefs[0]).toMatchObject({ sourceType: 'agent', sourceId: 'coverage-1' })
         expect(body.sourceRefs[0]?.excerpt).toContain('JaCoCo METHOD counter')
       }
-      return jsonResponse({ scenario: { id: 'scenario-java-gap-1', title: body.title, reviewStatus: 'draft' } })
+      return jsonResponse({ scenario: {
+        id: 'scenario-java-gap-1', projectId: 'payments', requirementIds: [], title: body.title,
+        description: 'Java white-box gap', scenarioType: 'mixed', version: scenarioSaveCount + 1,
+        reviewStatus: 'draft', steps: body.steps, assertions: body.assertions, sourceRefs: body.sourceRefs,
+      } })
+    }
+    if (url === '/api/test-studio/scenarios/review') {
+      const body = JSON.parse(String(init?.body)) as { id: string; expectedVersion: number; reviewStatus: string }
+      expect(body).toEqual({ id: 'scenario-java-gap-1', expectedVersion: 3, reviewStatus: 'in_review' })
+      return jsonResponse({ scenario: { id: body.id, reviewStatus: 'in_review', version: 4 } })
     }
     if (url === '/api/test-studio/projects/java-analysis') {
       expect(init?.method).toBe('POST')
@@ -190,6 +203,10 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByRole('button', { name: '待补充断言' }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByText(/JaCoCo METHOD counter: missed 1, covered 0, total 1/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+  fireEvent.change(screen.getByLabelText('业务断言 JSON'), { target: { value: '[{"id":"assert-refund-status","subject":"response.status","operator":"equals","expected":200}]' } })
   fireEvent.click(screen.getByRole('button', { name: '保存场景修改' }))
   await waitFor(() => expect(scenarioSaveCount).toBe(2))
+  expect(await screen.findByText(/1 条断言/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '提交评审' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios/review', expect.any(Object)))
 })
