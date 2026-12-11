@@ -21,6 +21,8 @@ export interface JavaTestScenario {
 export interface JavaTestGapRecommendation {
   id: string
   target: string
+  methodName: string
+  methodDescriptor: string
   objective: string
   suggestedChecks: string[]
   rationale: string
@@ -65,7 +67,7 @@ export function buildJavaTestGapRecommendations(
       evidence.push(`Static callees: ${method.callees.map(callee => `${callee.name} [${callee.resolution}]`).join(', ')}`)
     }
     return [{
-      id: `java-gap:${method.id}`, target,
+      id: `java-gap:${method.id}`, target, methodName: method.methodName, methodDescriptor: method.descriptor,
       objective: method.coverageState === 'uncovered' ? '为尚无 JaCoCo 方法覆盖的声明补充可执行验证。' : '针对 JaCoCo 部分覆盖的方法补齐未覆盖路径。',
       suggestedChecks, rationale: '建议由真实 JaCoCo 方法计数与唯一源码声明映射触发；静态调用关系仅用于补充测试切入点。业务断言需结合需求确认。',
       evidence, confidence: 'evidence-backed' as const, status: 'draft' as const,
