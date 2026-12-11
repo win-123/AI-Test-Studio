@@ -37,4 +37,18 @@ describe('Java test gap recommendations', () => {
   it('does not invent recommendations when counters have no executable total', () => {
     expect(buildJavaTestGapRecommendations([method({ methodCounter: { missed: 0, covered: 0, total: 0, percentage: null }, coverageState: 'unknown' })])).toEqual([])
   })
+
+  it('rejects inconsistent counters even when the supplied coverage state claims a gap', () => {
+    expect(buildJavaTestGapRecommendations([
+      method({ methodCounter: { missed: 1, covered: 0, total: 2, percentage: 0 }, coverageState: 'uncovered' }),
+      method({ methodCounter: { missed: -1, covered: 2, total: 1, percentage: 200 }, coverageState: 'partial' }),
+    ])).toEqual([])
+  })
+
+  it('rejects stale coverage states that disagree with valid counters', () => {
+    expect(buildJavaTestGapRecommendations([
+      method({ methodCounter: { missed: 0, covered: 1, total: 1, percentage: 100 }, coverageState: 'uncovered' }),
+      method({ methodCounter: { missed: 1, covered: 0, total: 1, percentage: 0 }, coverageState: 'partial' }),
+    ])).toEqual([])
+  })
 })
