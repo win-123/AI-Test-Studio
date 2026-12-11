@@ -180,7 +180,7 @@ export function extractJavaInjectionFixtureEvidence(
   ];
   if (owner.modifiers.includes('abstract')) return [];
   const constructors = parsed.declarations.filter(item => item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
-  const explicitNoArg = constructors.filter(item => item.signature === \`\${owner.name}()\`);
+  const explicitNoArg = constructors.filter(item => item.signature === `${owner.name}()`);
   if (constructors.length > 0 && explicitNoArg.length !== 1) return [];
   const injectionPoints: JavaInjectionFixtureEvidence['injectionPoints'] = [];
   for (const { parsed: memberSource, declaration: field } of members.filter(item => item.declaration.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.declaration.annotations))) {
@@ -197,7 +197,7 @@ export function extractJavaInjectionFixtureEvidence(
     const resolvedType = resolveJavaType(parameterType, memberSource, owner, parsedSources);
     const descriptor = resolvedType ? javaTypeDescriptor(resolvedType, parsedSources) : null;
     if (!resolvedType || !descriptor || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({ kind: 'setter', name: method.name, javaType: resolvedType, accessible: true, mockable: true, setterDescriptor: \`(\${descriptor})V\` });
+    injectionPoints.push({ kind: 'setter', name: method.name, javaType: resolvedType, accessible: true, mockable: true, setterDescriptor: `(${descriptor})V` });
   }
   if (injectionPoints.length === 0) return [];
   return [{ recommendationId, targetClass, verified: true, noArgConstructorDescriptor: '()V', injectionPoints }];
@@ -250,7 +250,7 @@ export function extractJavaConstructorFixtureEvidence(
     if (parameters.some(item => item === null)) return [];
     const qualifiedDependencies = parameters.filter(item => item?.role === 'dependency' && item.qualifier);
     if (qualifiedDependencies.some((item, index) => qualifiedDependencies.findIndex(other => other!.qualifier === item!.qualifier && other!.javaType === item!.javaType) !== index)) return [];
-    const descriptor = \`(\${parameters.map(item => javaTypeDescriptor(item!.javaType, parsedSources) ?? '').join('')})V\`;
+    const descriptor = `(${parameters.map(item => javaTypeDescriptor(item!.javaType, parsedSources) ?? '').join('')})V`;
     return [{ recommendationId, targetClass, verified: true, descriptor,
       parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean;qualifier?:string}> }];
   });
