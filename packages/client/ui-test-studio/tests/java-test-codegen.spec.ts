@@ -149,6 +149,50 @@ describe('Java JUnit draft generation', () => {
     expect(generateJavaJUnitTestDrafts([recommendation()], [], [fixture, fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
   })
 
+  it('connects parsed Java injection declarations to generated JUnit setup', () => {
+    const parsedSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example',
+      imports: [],
+      callSites: [],
+      diagnostics: [],
+      declarations: [
+        {
+          id: 'owner', kind: 'classDeclaration', name: 'Payments', ownerId: null,
+          qualifiedName: 'com.example.Payments', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+        },
+        {
+          id: 'setter', kind: 'methodDeclaration', name: 'setGateway', ownerId: 'owner',
+          qualifiedName: 'com.example.Payments.setGateway', signature: 'setGateway(com.example.Gateway)',
+          type: 'void', modifiers: ['public'], annotations: ['Autowired'],
+          isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 20, endOffset: 50, startLine: 3, endLine: 5 },
+        },
+      ],
+    }
+    const [draft] = generateJavaJUnitTestDraftsFromParsedSources([recommendation()], [parsedSource])
+    expect(draft?.fixtureStatus).toBe('injection-generated')
+    expect(draft?.source).toContain('target = new Payments();')
+    expect(draft?.source).toContain('target.setGateway(org.mockito.Mockito.mock(com.example.Gateway.class));')
+    expect(draft?.source).toContain('target.refund(arg0, arg1);')
+  })
+
+  it('keeps manual setup when parsed Java has diagnostics', () => {
+    const parsedSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [],
+      diagnostics: [{ code: 'PARSE_FAILED', path: 'src/main/java/com/example/Payments.java', message: 'parse failed' }],
+      declarations: [],
+    }
+    const [draft] = generateJavaJUnitTestDraftsFromParsedSources([recommendation()], [parsedSource])
+    expect(draft?.fixtureStatus).toBe('manual-setup-required')
+  })
+
   it('does not generate a file without structured scenarios', () => {
     expect(generateJavaJUnitTestDrafts([recommendation({ testScenarios: [] })])).toEqual([])
   })
