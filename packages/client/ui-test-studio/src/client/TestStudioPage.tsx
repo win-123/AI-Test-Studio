@@ -1569,7 +1569,7 @@ type JavaAnalysisResult = {
   totalBytes: number
   callGraph: {
     nodes: Array<{ id: string; path: string; kind: string; name: string; qualifiedName: string; signature: string | null }>
-    edges: Array<{ id: string; sourceId: string; targetId: string | null; resolution: 'resolved' | 'unresolved' | 'ambiguous'; reason: string }>
+    edges: Array<{ id: string; sourceId: string; callSiteId: string; targetId: string | null; resolution: 'resolved' | 'unresolved' | 'ambiguous'; reason: string }>
     resolvedCount: number; unresolvedCount: number; ambiguousCount: number
   }
 }
@@ -1688,7 +1688,7 @@ function JavaAnalysisWorkspace(): ReactNode {
             const call = callSiteById.get(edge.callSiteId)
             return <article className={css.historyItem} key={edge.id}>
               <span className={css.capabilityDot} />
-              <span><strong>{source?.qualifiedName ?? '未知调用方'} → {target?.qualifiedName ?? call?.name ?? '外部 / 未解析目标'}</strong><small>{lineForCall(edge.id)} · {edge.resolution} · {edge.reason}{call?.receiver ? ` · receiver: ${call.receiver}` : ''}</small></span>
+              <span><strong>{source?.qualifiedName ?? '未知调用方'} → {target?.qualifiedName ?? call?.name ?? '外部 / 未解析目标'}</strong><small>{lineForCall(edge.callSiteId)} · {edge.resolution} · {edge.reason}{call?.receiver ? ` · receiver: ${call.receiver}` : ''}</small></span>
             </article>
           })}
         </div>}
