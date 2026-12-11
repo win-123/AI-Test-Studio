@@ -243,10 +243,18 @@ export function mapUncoveredJavaLinesToDeclarations(
         && normalizeClassName(declaration.qualifiedName) === expected)
     })
     const sourcePath = matchingFiles.length === 1 ? matchingFiles[0]!.path : null
-    const declarations = matchingFiles.flatMap(file => file.declarations.filter(declaration =>
-      methodKinds.has(declaration.kind)
-      && declaration.range.startLine <= item.line
-      && declaration.range.endLine >= item.line))
+    const declarations = matchingFiles.flatMap(file => {
+      const matchedTypeIds = item.className
+        ? file.declarations.filter(declaration => typeKinds.has(declaration.kind)
+          && normalizeClassName(declaration.qualifiedName) === normalizeClassName(item.className!))
+          .map(declaration => declaration.id)
+        : null
+      return file.declarations.filter(declaration =>
+        methodKinds.has(declaration.kind)
+        && (matchedTypeIds === null || matchedTypeIds.includes(declaration.ownerId ?? ''))
+        && declaration.range.startLine <= item.line
+        && declaration.range.endLine >= item.line)
+    })
     if (matchingFiles.length > 1) {
       return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath: null, line: item.line,
         status: 'ambiguous', sourceFile: item.sourceFile, declaration: null, candidates: declarations,
