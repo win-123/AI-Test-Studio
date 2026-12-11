@@ -388,7 +388,7 @@ describe('Java JUnit draft generation', () => {
     }
     const extendedChild: JavaParsedSource = {
       ...child,
-      declarations: child.declarations.map(item => ({ ...item, interfaces: ['ExtendedGateway'] })),
+      declarations: child.declarations.map(item => ({ ...item, interfaces: ['Gateway', 'ExtendedGateway'] })),
     }
     const [extendedDefaultDraft] = generateJavaJUnitTestDrafts(
       [inherited], [], [], [extendedChild, extendedContract, contract],
