@@ -38,7 +38,7 @@ describe('Tree-sitter Java backend mapping', () => {
     const classStart = at('class Pay');
     const methodStart = at('void run');
     const bodyStart = at('{', methodStart);
-    const callStart = at('svc.charge(id)');
+    const callStart = at('svc.charge(/* note */ id)');
     const creationStart = at('new Request(id)');
     const classEnd = sourceText.length;
     const pkg = node('package_declaration', 'package com.acme;', packageStart, packageStart + 'package com.acme;'.length);
@@ -57,7 +57,8 @@ describe('Tree-sitter Java backend mapping', () => {
       node('block_comment', '/* note */', commentStart, commentStart + '/* note */'.length),
       node('identifier', 'id', argumentStart, argsEnd),
     ]);
-    const call = node('method_invocation', 'svc.charge(id)', callStart, callStart + 'svc.charge(id)'.length,
+    const callText = 'svc.charge(/* note */ id)';
+    const call = node('method_invocation', callText, callStart, callStart + callText.length,
       [receiver, callName, args], { object: receiver, name: callName, arguments: args });
     const createdTypeStart = creationStart + 'new '.length;
     const createdType = node('type_identifier', 'Request', createdTypeStart, createdTypeStart + 7);
