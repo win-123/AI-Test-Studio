@@ -91,7 +91,7 @@ export function extractJavaInjectionFixtureEvidence(
 
 function constructorParameterType(type: string, isVarargs: boolean): string | null {
   const normalized = type.replace(/\s+/g, '');
-  const value = isVarargs && !normalized.endsWith('[]') ? normalized + '[]' : normalized;
+  const value = isVarargs && normalized.endsWith('...') ? normalized.slice(0, -3) + '[]' : normalized;
   if (value.includes('<') || value.includes('>') || value.includes('?')) return null;
   const descriptor = javaTypeDescriptor(value);
   if (!descriptor) return null;
@@ -119,7 +119,7 @@ export function extractJavaConstructorFixtureEvidence(
     const types = constructor.signature?.slice(constructor.name.length + 1, -1).split(',') ?? [];
     if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
     const parameters = types.map((type, index) => {
-      const javaType = constructorParameterType(type, constructor.isVarargs);
+      const javaType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
       return javaType ? { name: names[index]!, javaType, role: 'value' as const } : null;
     });
     if (parameters.some(item => item === null)) return [];
