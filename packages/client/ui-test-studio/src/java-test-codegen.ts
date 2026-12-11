@@ -164,7 +164,7 @@ export function generateJavaJUnitTestDrafts(
       && noArg.parameters.length === 0 && injectionFixture.injectionPoints.length > 0
       && injectionFixture.injectionPoints.every(point => {
         if (!point.accessible || !point.mockable || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(point.name)
-          || !point.javaType || /^(boolean|byte|char|short|int|long|float|double|void)(\\[\\])?$/.test(point.javaType)) return false
+          || !/^[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*(?:\\[\\])?$/.test(point.javaType)) return false
         if (point.kind === 'field') return true
         if (point.kind !== 'setter' || !point.setterDescriptor) return false
         const setter = parseMethodDescriptor(point.setterDescriptor)
