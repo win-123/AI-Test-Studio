@@ -263,6 +263,84 @@ describe('Java JUnit draft generation', () => {
     expect(staticDraft?.source).not.toContain('if (target != null) { Payments.refund')
   })
 
+  it('resolves inherited class methods and interface defaults without crossing protected package boundaries', () => {
+    const range = { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 }
+    const child: JavaParsedSource = {
+      path: 'src/main/java/com/example/Child.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [{
+        id: 'child', kind: 'classDeclaration', name: 'Child', ownerId: null,
+        qualifiedName: 'com.example.Child', signature: null, type: null,
+        modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+        isDefault: false, isVarargs: false, superClass: 'Base', interfaces: [],
+        range,
+      }],
+    }
+    const base: JavaParsedSource = {
+      path: 'src/main/java/com/example/Base.java',
+      parser: child.parser, packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [
+        {
+          id: 'base', kind: 'classDeclaration', name: 'Base', ownerId: null,
+          qualifiedName: 'com.example.Base', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false, range,
+        },
+        {
+          id: 'base-refund', kind: 'methodDeclaration', name: 'refund', ownerId: 'base',
+          qualifiedName: 'com.example.Base.refund', signature: 'refund(int)', type: 'boolean',
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false, range,
+        },
+      ],
+    }
+    const inherited = recommendation({
+      target: 'com.example.Child.refund', methodDescriptor: '(I)Z',
+      testScenarios: [recommendation().testScenarios[0]!],
+    })
+    const [inheritedDraft] = generateJavaJUnitTestDrafts([inherited], [], [], [child, base])
+    expect(inheritedDraft?.source).toContain('target.refund(arg0);')
+    expect(inheritedDraft?.warnings.join(' ')).not.toContain('JVM descriptor could not be uniquely verified')
+
+    const crossPackageBase: JavaParsedSource = {
+      ...base, packageName: 'com.base', path: 'src/main/java/com/base/Base.java',
+      declarations: base.declarations.map(item => ({
+        ...item, qualifiedName: item.qualifiedName.replace('com.example', 'com.base'),
+        ...(item.id === 'base-refund' ? { modifiers: ['protected'] } : {}),
+      })),
+    }
+    const crossPackageChild: JavaParsedSource = {
+      ...child, declarations: child.declarations.map(item => ({ ...item, superClass: 'com.base.Base' })),
+    }
+    const [protectedDraft] = generateJavaJUnitTestDrafts([inherited], [], [], [crossPackageChild, crossPackageBase])
+    expect(protectedDraft?.source).not.toContain('target.refund(arg0);')
+    expect(protectedDraft?.warnings.join(' ')).toContain('accessibility')
+
+    const contract: JavaParsedSource = {
+      ...base, path: 'src/main/java/com/example/Gateway.java',
+      declarations: [
+        {
+          id: 'gateway', kind: 'interfaceDeclaration', name: 'Gateway', ownerId: null,
+          qualifiedName: 'com.example.Gateway', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false, range,
+        },
+        {
+          id: 'gateway-default', kind: 'methodDeclaration', name: 'refund', ownerId: 'gateway',
+          qualifiedName: 'com.example.Gateway.refund', signature: 'refund(int)', type: 'boolean',
+          modifiers: ['public', 'default'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: true, isVarargs: false, range,
+        },
+      ],
+    }
+    const implementingChild: JavaParsedSource = {
+      ...child, declarations: child.declarations.map(item => ({ ...item, interfaces: ['Gateway'] })),
+    }
+    const [defaultDraft] = generateJavaJUnitTestDrafts([inherited], [], [], [implementingChild, contract])
+    expect(defaultDraft?.source).toContain('target.refund(arg0);')
+  })
+
   it('does not claim abstract, interface, enum, or non-static nested targets are directly instantiable', () => {
     const abstractSource: JavaParsedSource = {
       path: 'src/main/java/com/example/Payments.java',
