@@ -242,7 +242,7 @@ describe('Java injection fixture evidence extraction', () => {
     });
   });
 
-  it('does not inherit private or cross-package package-private fields, but permits protected fields', () => {
+  it('does not expose private, package-private, or protected members across packages', () => {
     const target = parsed([{ ...owner, superClass: 'com.other.BasePayments' }]);
     const baseOwner = { ...owner, id: 'base', name: 'BasePayments', qualifiedName: 'com.other.BasePayments', superClass: undefined };
     const base = parsed([
@@ -256,7 +256,7 @@ describe('Java injection fixture evidence extraction', () => {
     ]);
     base.packageName = 'com.other';
     const [fixture] = extractJavaInjectionFixtureEvidence('gap-1', [target, base], 'com.example.Payments');
-    expect(fixture?.injectionPoints.map(point => point.name)).toEqual(['protectedGateway']);
+    expect(fixture?.injectionPoints.map(point => point.name)).toEqual([]);
   });
 
   it('lets child fields hide annotated superclass fields even when the child field is not injected', () => {
