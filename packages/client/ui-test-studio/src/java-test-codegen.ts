@@ -1,6 +1,6 @@
 import type { JavaTestGapRecommendation, JavaTestScenario } from './java-test-gap-recommendations.js'
 import type { JavaParsedSource } from '../../../test-studio/java-analysis/src/parser.js'
-import { extractJavaInjectionFixtureEvidence } from './java-test-fixture-evidence.js'
+import { extractJavaConstructorFixtureEvidence, extractJavaInjectionFixtureEvidence } from './java-test-fixture-evidence.js'
 
 export interface JavaConstructorFixtureEvidence {
   recommendationId: string
@@ -260,6 +260,13 @@ export function generateJavaJUnitTestDraftsFromParsedSources(
   recommendations: JavaTestGapRecommendation[],
   parsedSources: JavaParsedSource[],
 ): GeneratedJavaTestDraft[] {
+  const constructorFixtures = recommendations.flatMap(recommendation => {
+    if (!recommendation.id || !recommendation.target) return []
+    const target = splitTarget(recommendation.target)
+    if (!target.className) return []
+    const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
+    return extractJavaConstructorFixtureEvidence(recommendation.id, parsedSources, targetClass)
+  })
   const injectionFixtures = recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target) return []
     const target = splitTarget(recommendation.target)
@@ -267,5 +274,5 @@ export function generateJavaJUnitTestDraftsFromParsedSources(
     const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
     return extractJavaInjectionFixtureEvidence(recommendation.id, parsedSources, targetClass)
   })
-  return generateJavaJUnitTestDrafts(recommendations, [], injectionFixtures)
+  return generateJavaJUnitTestDrafts(recommendations, constructorFixtures, injectionFixtures)
 }
