@@ -8,6 +8,21 @@ export interface JavaConstructorFixtureEvidence {
   parameters: Array<{ name: string; javaType: string; role: 'dependency' | 'value'; mockable?: boolean }>
 }
 
+export interface JavaInjectionFixtureEvidence {
+  recommendationId: string
+  targetClass: string
+  verified: boolean
+  noArgConstructorDescriptor: string
+  injectionPoints: Array<{
+    kind: 'field' | 'setter'
+    name: string
+    javaType: string
+    accessible: boolean
+    mockable: boolean
+    setterDescriptor?: string
+  }>
+}
+
 export interface GeneratedJavaTestDraft {
   recommendationId: string
   target: string
@@ -18,7 +33,7 @@ export interface GeneratedJavaTestDraft {
   scenarioIds: string[]
   status: 'draft-needs-review'
   warnings: string[]
-  fixtureStatus: 'constructor-generated' | 'manual-setup-required'
+  fixtureStatus: 'constructor-generated' | 'injection-generated' | 'manual-setup-required'
 }
 
 
@@ -110,6 +125,7 @@ function commentLines(values: string[]): string[] {
 export function generateJavaJUnitTestDrafts(
   recommendations: JavaTestGapRecommendation[],
   fixtures: JavaConstructorFixtureEvidence[] = [],
+  injectionFixtures: JavaInjectionFixtureEvidence[] = [],
 ): GeneratedJavaTestDraft[] {
   return recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target || !recommendation.methodName || !recommendation.methodDescriptor
@@ -140,17 +156,39 @@ export function generateJavaJUnitTestDrafts(
         }
         return parameter.role === 'value'
       }))
+    const injectionCandidates = injectionFixtures.filter(item => item.recommendationId === recommendation.id)
+    const injectionFixture = injectionCandidates.length === 1 ? injectionCandidates[0] : undefined
+    const noArg = injectionFixture?.verified && injectionFixture.targetClass === expectedOwner
+      ? parseMethodDescriptor(injectionFixture.noArgConstructorDescriptor) : null
+    const validInjection = Boolean(!validFixture && injectionFixture && noArg && noArg.returnType === 'void'
+      && noArg.parameters.length === 0 && injectionFixture.injectionPoints.length > 0
+      && injectionFixture.injectionPoints.every(point => {
+        if (!point.accessible || !point.mockable || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(point.name)
+          || !point.javaType || /^(boolean|byte|char|short|int|long|float|double|void)(\\[\\])?$/.test(point.javaType)) return false
+        if (point.kind === 'field') return true
+        if (point.kind !== 'setter' || !point.setterDescriptor) return false
+        const setter = parseMethodDescriptor(point.setterDescriptor)
+        return Boolean(setter && setter.returnType === 'void' && setter.parameters.length === 1
+          && setter.parameters[0] === point.javaType)
+      }))
     const fixtureLines: string[] = []
     if (validFixture && fixture) {
       const args = fixture.parameters.map(parameter => parameter.role === 'dependency'
         ? `org.mockito.Mockito.mock(${parameter.javaType}.class)` : placeholderFor(parameter.javaType))
       fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
         `        target = new ${safeClass}(${args.join(', ')});`, '    }', '')
+    } else if (validInjection && injectionFixture) {
+      fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
+        `        target = new ${safeClass}();`,
+        ...injectionFixture.injectionPoints.map(point => point.kind === 'field'
+          ? `        target.${point.name} = org.mockito.Mockito.mock(${point.javaType}.class);`
+          : `        target.${point.name}(${point.javaType}.class);`),
+        '    }', '')
     }
     const lines = [
       ...(packageName ? [`package ${packageName};`, ''] : []),
       'import org.junit.jupiter.api.Test;',
-      ...(validFixture ? ['import org.junit.jupiter.api.BeforeEach;', 'import org.mockito.Mockito;'] : []),
+      ...((validFixture || validInjection) ? ['import org.junit.jupiter.api.BeforeEach;', 'import org.mockito.Mockito;'] : []),
       '',
       '/**',
       ' * Generated review draft. Complete fixtures and assertions from confirmed contracts before execution.',
@@ -174,10 +212,10 @@ export function generateJavaJUnitTestDrafts(
         ]),
         '    @Test',
         `    void ${scenarioMethodName(scenario)}() {`,
-        ...(validFixture ? [] : ['        // TODO: Arrange the target and its confirmed dependencies.']),
+        ...((validFixture || validInjection) ? [] : ['        // TODO: Arrange the target and its confirmed dependencies.']),
         ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
         `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
-        ...(validFixture ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`] : [
+        ...((validFixture || validInjection) ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`] : [
           '        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.',
           '        // Invocation is guarded until the generated fixture initializes target.',
           `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
@@ -203,9 +241,9 @@ export function generateJavaJUnitTestDrafts(
       source: lines.join('\n'),
       scenarioIds: recommendation.testScenarios.map(scenario => scenario.id),
       status: 'draft-needs-review' as const,
-      fixtureStatus: validFixture ? 'constructor-generated' as const : 'manual-setup-required' as const,
+      fixtureStatus: validFixture ? 'constructor-generated' as const : validInjection ? 'injection-generated' as const : 'manual-setup-required' as const,
       warnings: [
-        validFixture ? 'Constructor fixture generated from verified descriptor and parameter evidence; review dependency behavior.' : 'Target construction remains a TODO because unique verified constructor evidence was not supplied.',
+        validFixture ? 'Constructor fixture generated from verified descriptor and parameter evidence; review dependency behavior.' : validInjection ? 'Field/setter injection fixture generated from verified access and type evidence; review dependency behavior.' : 'Target construction remains a TODO because unique verified constructor or injection evidence was not supplied.',
         'Expected results are not asserted until a business or interface contract is supplied.',
       ],
     }]
