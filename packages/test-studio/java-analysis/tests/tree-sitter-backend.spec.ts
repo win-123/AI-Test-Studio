@@ -110,6 +110,45 @@ describe('Tree-sitter Java backend mapping', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('maps constructor parameter names and types from formal parameter nodes', () => {
+    const sourceText = 'package com.acme; class Pay { Pay(Gateway gateway, int retries) {} }';
+    const classStart = sourceText.indexOf('class Pay');
+    const className = node('identifier', 'Pay', classStart + 6, classStart + 9);
+    const ctorStart = sourceText.indexOf('Pay(', classStart + 9);
+    const ctorName = node('identifier', 'Pay', ctorStart, ctorStart + 3);
+    const gatewayTypeStart = sourceText.indexOf('Gateway', ctorStart);
+    const gatewayType = node('type_identifier', 'Gateway', gatewayTypeStart, gatewayTypeStart + 7);
+    const gatewayNameStart = sourceText.indexOf('gateway', gatewayTypeStart);
+    const gatewayName = node('identifier', 'gateway', gatewayNameStart, gatewayNameStart + 7);
+    const gatewayParam = node('formal_parameter', 'Gateway gateway', gatewayTypeStart, gatewayNameStart + 7,
+      [gatewayType, gatewayName], { type: gatewayType, name: gatewayName });
+    const intStart = sourceText.indexOf('int retries', gatewayNameStart);
+    const intType = node('integral_type', 'int', intStart, intStart + 3);
+    const retriesStart = intStart + 4;
+    const retriesName = node('identifier', 'retries', retriesStart, retriesStart + 7);
+    const retriesParam = node('formal_parameter', 'int retries', intStart, retriesStart + 7,
+      [intType, retriesName], { type: intType, name: retriesName });
+    const parameters = node('formal_parameters', '(Gateway gateway, int retries)',
+      ctorStart + 3, retriesStart + 8, [gatewayParam, retriesParam]);
+    const bodyStart = sourceText.indexOf('{}', retriesStart);
+    const body = node('constructor_body', '{}', bodyStart, bodyStart + 2);
+    const constructor = node('constructor_declaration', sourceText.slice(ctorStart, bodyStart + 2),
+      ctorStart, bodyStart + 2, [ctorName, parameters, body], { name: ctorName, parameters });
+    const classBodyStart = sourceText.indexOf('{', classStart);
+    const classBody = node('class_body', sourceText.slice(classBodyStart), classBodyStart, sourceText.length, [constructor]);
+    const klass = node('class_declaration', sourceText.slice(classStart), classStart, sourceText.length,
+      [className, classBody], { name: className, body: classBody });
+    const packageNode = node('package_declaration', 'package com.acme;', 0, 17);
+    const root = node('program', sourceText, 0, sourceText.length, [packageNode, klass]);
+    const result = parseJavaSource({
+      path: 'src/Pay.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(root)));
+    expect(result.declarations.find(item => item.kind === 'constructorDeclaration')).toMatchObject({
+      signature: 'Pay(Gateway,int)', parameterNames: ['gateway', 'retries'],
+    });
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('maps interface extends clauses to interface relations, not superclass', () => {
     const sourceText = 'interface Combined extends Readable, Writable {}';
     const name = node('identifier', 'Combined', 10, 18);
