@@ -192,7 +192,7 @@ function isValidMethodDescriptor(descriptor: string): boolean {
     if (end < 0) return false;
     const internalName = descriptor.slice(index, end);
     if (!internalName || internalName.startsWith('/') || internalName.endsWith('/')
-      || internalName.includes('//') || /[.;[\\]<>]/.test(internalName)) return false;
+      || internalName.includes('//') || ['.', ';', '[', ']', '<', '>', '\\\\'].some((part) => internalName.includes(part))) return false;
     index = end + 1;
     return true;
   };
@@ -208,10 +208,12 @@ function parseMethod(node: XmlNode): JavaCoverageMethod {
   const descriptor = node.attributes.desc;
   if (!name || !descriptor) throw new Error('JaCoCo method requires name and desc attributes');
   if (!isValidMethodDescriptor(descriptor)) throw new Error(`Invalid JVM method descriptor for ${name}: ${descriptor}`);
+  const firstLine = node.attributes.line === undefined ? null : numberAttribute(node, 'line', true);
+  if (firstLine !== null && firstLine < 1) throw new Error('JaCoCo method first line must be greater than zero');
   return {
     name,
     descriptor,
-    firstLine: node.attributes.line === undefined ? null : numberAttribute(node, 'line', true),
+    firstLine,
     counters: counters(node),
   };
 }
