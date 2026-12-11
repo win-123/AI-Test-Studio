@@ -192,7 +192,7 @@ function isValidMethodDescriptor(descriptor: string): boolean {
     if (end < 0) return false;
     const internalName = descriptor.slice(index, end);
     if (!internalName || internalName.startsWith('/') || internalName.endsWith('/')
-      || internalName.includes('//') || ['.', ';', '[', ']', '<', '>', '\\\\'].some((part) => internalName.includes(part))) return false;
+      || internalName.includes('//') || ['.', ';', '['].some((part) => internalName.includes(part))) return false;
     index = end + 1;
     return true;
   };
