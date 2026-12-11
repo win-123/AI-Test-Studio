@@ -115,6 +115,48 @@ describe('Java injection fixture evidence extraction', () => {
     expect(fixture?.parameters.map(item => item.javaType)).toEqual(['com.example.Gateway', 'int[]']);
   });
 
+  it('resolves imported, java.lang, nested, generic, and multidimensional parameter types', () => {
+    const source = parsed([
+      owner,
+      { ...owner, id: 'nested', kind: 'classDeclaration', name: 'Gateway', ownerId: 'owner',
+        qualifiedName: 'com.example.Payments.Gateway' },
+      { ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+        signature: 'Payments(Gateway,String,Map<String,List<Gateway>>,Gateway[][],int[][])',
+        parameterNames: ['gateway', 'label', 'routes', 'matrix', 'counts'] },
+    ]);
+    source.imports.push({
+      name: 'com.acme.shared.Gateway', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
+    });
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
+    expect(fixture?.parameters.map(item => item.javaType)).toEqual([
+      'com.example.Payments.Gateway',
+      'java.lang.String',
+      'Map',
+      'com.example.Payments.Gateway[][]',
+      'int[][]',
+    ]);
+    expect(fixture?.descriptor).toBe('(Lcom/example/Payments/Gateway;Ljava/lang/String;LMap;[[Lcom/example/Payments/Gateway;[[I)V');
+  });
+
+  it('resolves a single explicit import and rejects ambiguous wildcard imports', () => {
+    const source = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(Gateway)', parameterNames: ['gateway'],
+    }]);
+    source.imports.push({
+      name: 'com.acme.Gateway', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
+    });
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments')[0]?.parameters[0]?.javaType)
+      .toBe('com.acme.Gateway');
+    source.imports = [
+      { name: 'com.one.*', isStatic: false, isWildcard: true, range: source.imports[0]!.range },
+      { name: 'com.two.*', isStatic: false, isWildcard: true, range: source.imports[0]!.range },
+    ];
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments')).toEqual([]);
+  });
+
   it('extracts annotated fields and one-argument void injection methods', () => {
     const source = parsed([
       owner,
