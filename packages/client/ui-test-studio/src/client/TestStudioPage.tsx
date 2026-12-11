@@ -1769,7 +1769,7 @@ function JavaAnalysisWorkspace(): ReactNode {
               : lineMappings.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
                 <span className={css.capabilityDot} />
                 <span>
-                  <strong>{item.sourcePath ? item.sourcePath + ':' + item.line : selectedCoverage.report.uncovered.lines.find(line => line.line === item.line)?.sourceFile + ':' + item.line} · {item.status === 'matched' ? '方法已定位' : item.status === 'ambiguous' ? '定位有歧义' : '未定位到方法'}</strong>
+                  <strong>{(item.sourcePath ?? item.sourceFile) + ':' + item.line} · {item.status === 'matched' ? '方法已定位' : item.status === 'ambiguous' ? '定位有歧义' : '未定位到方法'}</strong>
                   <small>{item.declaration ? item.declaration.qualifiedName + ' · 方法行 ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine : item.reason}</small>
                   {item.status === 'ambiguous' && <small>候选方法：{item.candidates.map(candidate => candidate.qualifiedName).join('；') || '多个源码文件'}</small>}
                 </span>
