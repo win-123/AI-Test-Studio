@@ -394,6 +394,37 @@ describe('Java JUnit draft generation', () => {
       [inherited], [], [], [extendedChild, extendedContract, contract],
     )
     expect(extendedDefaultDraft?.source).toContain('target.refund(arg0);')
+
+    const abstractExtendedContract: JavaParsedSource = {
+      ...extendedContract,
+      declarations: [
+        ...extendedContract.declarations,
+        {
+          id: 'extended-gateway-refund', kind: 'methodDeclaration', name: 'refund',
+          ownerId: 'extended-gateway', qualifiedName: 'com.example.ExtendedGateway.refund',
+          signature: 'refund(int)', type: 'boolean', modifiers: ['public', 'abstract'],
+          annotations: [], isStatic: false, isAbstract: true, isDefault: false,
+          isVarargs: false, range,
+        },
+      ],
+    }
+    const [suppressedDefaultDraft] = generateJavaJUnitTestDrafts(
+      [inherited], [], [], [extendedChild, abstractExtendedContract, contract],
+    )
+    expect(suppressedDefaultDraft?.source).not.toContain('target.refund(arg0);')
+    expect(suppressedDefaultDraft?.warnings.join(' ')).toContain('JVM descriptor could not be uniquely verified')
+
+    const classAndInterfaceChild: JavaParsedSource = {
+      ...implementingChild,
+      declarations: implementingChild.declarations.map(item => ({
+        ...item, superClass: 'Base', interfaces: ['Gateway'],
+      })),
+    }
+    const [classPrecedenceDraft] = generateJavaJUnitTestDrafts(
+      [inherited], [], [], [classAndInterfaceChild, base, contract],
+    )
+    expect(classPrecedenceDraft?.source).toContain('target.refund(arg0);')
+    expect(classPrecedenceDraft?.warnings.join(' ')).not.toContain('JVM descriptor could not be uniquely verified')
   })
 
   it('does not claim abstract, interface, enum, or non-static nested targets are directly instantiable', () => {
