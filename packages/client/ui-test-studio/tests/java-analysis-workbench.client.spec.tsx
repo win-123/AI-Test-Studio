@@ -94,6 +94,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
         reviewStatus: 'draft', steps: body.steps, assertions: body.assertions, sourceRefs: body.sourceRefs,
       } })
     }
+    if (url.startsWith('/api/test-studio/scenarios/history?')) return jsonResponse({ history: [{
+      id: 'history-v3', projectId: 'payments', scenarioId: 'scenario-java-gap-1', version: 3,
+      action: 'updated', changedAt: '2026-12-11T09:00:00.000Z',
+      snapshot: { title: 'com.example.PaymentService.refund', reviewStatus: 'draft', steps: [{ id: 'gap-1', title: '补充退款路径验证' }], assertions: [{ id: 'assert-refund-status', subject: 'response.status', operator: 'equals', expected: 200 }], sourceRefs: [whiteBoxSourceRef] },
+    }] })
     if (url === '/api/test-studio/scenarios/review') {
       const body = JSON.parse(String(init?.body)) as { id: string; expectedVersion: number; reviewStatus: string }
       expect(body).toEqual({ id: 'scenario-java-gap-1', expectedVersion: 3, reviewStatus: 'in_review' })
@@ -209,4 +214,8 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(await screen.findByText(/1 条断言/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '提交评审' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios/review', expect.any(Object)))
+  fireEvent.click(screen.getByRole('button', { name: '版本历史' }))
+  expect(await screen.findByText(/版本记录（1）/)).toBeTruthy()
+  expect(screen.getByText(/v3 · updated/)).toBeTruthy()
+  expect(screen.getByText(/JaCoCo METHOD counter: missed 1, covered 0, total 1/)).toBeTruthy()
 })
