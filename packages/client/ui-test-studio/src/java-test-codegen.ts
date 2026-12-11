@@ -185,11 +185,18 @@ export function generateJavaJUnitTestDrafts(
         `        target = new ${safeClass}(${args.join(', ')});`, '    }', '')
     } else if (validInjection && injectionFixture) {
       const mockByType = new Map<string, string>()
+      const usedMockNames = new Set<string>()
       const mockDeclarations: string[] = []
       for (const point of injectionFixture.injectionPoints) {
         if (mockByType.has(point.javaType)) continue
-        const variable = javaIdentifier(point.name, 'dependency') + 'Mock'
-        if ([...mockByType.values()].includes(variable)) continue
+        const baseName = javaIdentifier(point.name, 'dependency') + 'Mock'
+        let variable = baseName
+        let suffix = 2
+        while (usedMockNames.has(variable)) {
+          variable = baseName + suffix
+          suffix += 1
+        }
+        usedMockNames.add(variable)
         mockByType.set(point.javaType, variable)
         mockDeclarations.push(`        ${point.javaType} ${variable} = org.mockito.Mockito.mock(${point.javaType}.class);`)
       }
