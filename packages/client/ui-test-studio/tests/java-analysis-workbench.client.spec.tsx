@@ -82,7 +82,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   ))
 
   fireEvent.change(screen.getByRole('textbox'), {
-    target: { value: 'src/main/java/PaymentService.java\\nsrc/main/java/PaymentController.java' },
+    target: { value: 'src/main/java/PaymentService.java\nsrc/main/java/PaymentController.java' },
   })
   fireEvent.click(screen.getByRole('button', { name: '分析源码并生成调用图' }))
 
