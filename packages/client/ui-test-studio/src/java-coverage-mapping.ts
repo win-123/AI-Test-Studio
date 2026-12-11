@@ -249,7 +249,7 @@ export function mapUncoveredJavaLinesToDeclarations(
       && declaration.range.endLine >= item.line))
     if (matchingFiles.length > 1) {
       return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath: null, line: item.line,
-        status: 'ambiguous', declaration: null, candidates: declarations,
+        status: 'ambiguous', sourceFile: item.sourceFile, declaration: null, candidates: declarations,
         reason: '多个已分析源码文件符合 JaCoCo 类名 / 源文件证据，无法唯一定位。' }
     }
     if (declarations.length === 1) {
