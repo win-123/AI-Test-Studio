@@ -215,7 +215,6 @@ function resolveParsedMethod(
   const matchesInHierarchy = (
     ownerSource: JavaParsedSource,
     owner: JavaParsedSource['declarations'][number],
-    allowDefault: boolean,
     visited: Set<string>,
   ): JavaParsedSource['declarations'][number] | null => {
     if (visited.size >= 128 || visited.has(owner.id)) return null
@@ -232,7 +231,7 @@ function resolveParsedMethod(
     if (superName) {
       const parent = findRelatedType(superName, ownerSource)
       if (parent) {
-        const inherited = matchesInHierarchy(parent.source, parent.declaration, false, visited)
+        const inherited = matchesInHierarchy(parent.source, parent.declaration, visited)
         if (inherited && !inherited.modifiers.includes('private')) {
           const visibility = inherited.modifiers
           const samePackage = parent.source.packageName === source.packageName
@@ -247,7 +246,7 @@ function resolveParsedMethod(
       for (const interfaceName of interfaceNames) {
         const parent = findRelatedType(interfaceName, ownerSource)
         if (!parent || parent.declaration.kind !== 'interfaceDeclaration') continue
-        const method = matchesInHierarchy(parent.source, parent.declaration, true, visited)
+        const method = matchesInHierarchy(parent.source, parent.declaration, visited)
         if (method?.isDefault && !method.isStatic && !method.modifiers.includes('private')) defaults.push(method)
       }
       if (defaults.length === 1) return defaults[0]!
@@ -255,7 +254,7 @@ function resolveParsedMethod(
     }
     return null
   }
-  return matchesInHierarchy(source, declaration, true, new Set())
+  return matchesInHierarchy(source, declaration, new Set())
 }
 
 function scenarioMethodName(scenario: JavaTestScenario): string {
