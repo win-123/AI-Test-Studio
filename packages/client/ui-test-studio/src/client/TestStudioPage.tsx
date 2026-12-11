@@ -853,7 +853,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string; description?: string; createdAt: string; updatedAt: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [requirements, setRequirements] = useState<Array<{ id: string; projectId: string; key: string; title: string; description: string; priority: string; status: string; acceptanceCriteria: string[] }>>([])
-  const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }> }>>([])
+  const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }>; sourceRefs: Array<{ sourceType: string; sourceId?: string; locator?: string; excerpt?: string }> }>>([])
   const [projectName, setProjectName] = useState('')
   const [projectDescription, setProjectDescription] = useState('')
   const [editingProjectId, setEditingProjectId] = useState('')
@@ -1099,7 +1099,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
           ...(editingScenarioId ? { id: editingScenarioId } : {}), projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
           requirementIds: scenarioRequirementIds.split(',').map(value => value.trim()).filter(Boolean),
           tags: [], preconditions: [], steps, inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
-          reviewStatus: 'draft', sourceRefs: [{ sourceType: 'manual' }],
+          reviewStatus: 'draft', sourceRefs: scenarios.find(item => item.id === editingScenarioId)?.sourceRefs ?? [{ sourceType: 'manual' }],
         }),
       })
       const result = await response.json()
@@ -1338,7 +1338,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
-        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button>{item.reviewStatus !== 'approved' ? <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'approved')}>审核通过</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small>{item.sourceRefs.length > 0 && <small>来源证据：{item.sourceRefs.map(source => [source.sourceType, source.sourceId, source.locator].filter(Boolean).join(' · ')).join('；')}</small>}{item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.sourceRefs.some(source => source.sourceType === 'agent' && source.excerpt) && <small>白盒建议仍需人工补充业务断言并评审；当前不代表已具备可执行断言。</small>}{item.sourceRefs.filter(source => source.excerpt).map((source, index) => <small key={`${item.id}-source-${index}`}>证据摘要：{source.excerpt}</small>)}</span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button>{item.reviewStatus !== 'approved' ? <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'approved')}>审核通过</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
       </section>
     </>}
     {analysisMessage && <p className={css.apiStatus}>{analysisMessage}</p>}
