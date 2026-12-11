@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateJavaJUnitTestDrafts, type JavaConstructorFixtureEvidence } from '../src/java-test-codegen.js'
+import { generateJavaJUnitTestDrafts, type JavaConstructorFixtureEvidence, type JavaInjectionFixtureEvidence } from '../src/java-test-codegen.js'
 import type { JavaTestGapRecommendation } from '../src/java-test-gap-recommendations.js'
 
 function recommendation(overrides: Partial<JavaTestGapRecommendation> = {}): JavaTestGapRecommendation {
@@ -114,6 +114,38 @@ describe('Java JUnit draft generation', () => {
     expect(generateJavaJUnitTestDrafts([recommendation()], [{ ...fixture, verified: false }])[0]?.fixtureStatus).toBe('manual-setup-required')
     expect(generateJavaJUnitTestDrafts([recommendation()], [fixture, fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
     expect(generateJavaJUnitTestDrafts([recommendation()], [{ ...fixture, descriptor: '(I)V' }])[0]?.fixtureStatus).toBe('manual-setup-required')
+  })
+
+  it('generates verified no-arg field and setter injection fixtures', () => {
+    const fixture: JavaInjectionFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      noArgConstructorDescriptor: '()V',
+      injectionPoints: [
+        { kind: 'field', name: 'gateway', javaType: 'com.example.Gateway', accessible: true, mockable: true },
+        { kind: 'setter', name: 'setLedger', javaType: 'com.example.Ledger', accessible: true, mockable: true, setterDescriptor: '(Lcom/example/Ledger;)V' },
+      ],
+    }
+    const [draft] = generateJavaJUnitTestDrafts([recommendation()], [], [fixture])
+    expect(draft?.fixtureStatus).toBe('injection-generated')
+    expect(draft?.source).toContain('target = new Payments();')
+    expect(draft?.source).toContain('target.gateway = org.mockito.Mockito.mock(com.example.Gateway.class);')
+    expect(draft?.source).toContain('target.setLedger(com.example.Ledger.class);')
+    expect(draft?.source).toContain('target.refund(arg0, arg1);')
+  })
+
+  it('rejects inaccessible, malformed, or ambiguous injection evidence', () => {
+    const fixture: JavaInjectionFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      noArgConstructorDescriptor: '()V',
+      injectionPoints: [{ kind: 'field', name: 'gateway', javaType: 'com.example.Gateway', accessible: false, mockable: true }],
+    }
+    expect(generateJavaJUnitTestDrafts([recommendation()], [], [fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
+    expect(generateJavaJUnitTestDrafts([recommendation()], [], [{ ...fixture, noArgConstructorDescriptor: '(I)V' }])[0]?.fixtureStatus).toBe('manual-setup-required')
+    expect(generateJavaJUnitTestDrafts([recommendation()], [], [fixture, fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
   })
 
   it('does not generate a file without structured scenarios', () => {
