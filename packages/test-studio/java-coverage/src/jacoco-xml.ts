@@ -173,10 +173,41 @@ function parseLines(nodes: XmlNode[]): JavaCoverageLine[] {
   return lines;
 }
 
+function isValidMethodDescriptor(descriptor: string): boolean {
+  let index = 0;
+  if (descriptor[index++] !== '(') return false;
+  const parseType = (allowVoid: boolean): boolean => {
+    let dimensions = 0;
+    while (descriptor[index] === '[') {
+      dimensions += 1;
+      index += 1;
+      if (dimensions > 255) return false;
+    }
+    const type = descriptor[index++];
+    if (!type) return false;
+    if ('BCDFIJSZ'.includes(type)) return true;
+    if (type === 'V') return allowVoid && dimensions === 0;
+    if (type !== 'L') return false;
+    const end = descriptor.indexOf(';', index);
+    if (end < 0) return false;
+    const internalName = descriptor.slice(index, end);
+    if (!internalName || internalName.startsWith('/') || internalName.endsWith('/')
+      || internalName.includes('//') || /[.;[\\]<>]/.test(internalName)) return false;
+    index = end + 1;
+    return true;
+  };
+  while (descriptor[index] !== ')') {
+    if (index >= descriptor.length || !parseType(false)) return false;
+  }
+  index += 1;
+  if (!parseType(true)) return false;
+  return index === descriptor.length;
+}
 function parseMethod(node: XmlNode): JavaCoverageMethod {
   const name = node.attributes.name;
   const descriptor = node.attributes.desc;
   if (!name || !descriptor) throw new Error('JaCoCo method requires name and desc attributes');
+  if (!isValidMethodDescriptor(descriptor)) throw new Error(`Invalid JVM method descriptor for ${name}: ${descriptor}`);
   return {
     name,
     descriptor,
