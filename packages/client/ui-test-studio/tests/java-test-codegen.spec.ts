@@ -98,7 +98,8 @@ describe('Java JUnit draft generation', () => {
     const [draft] = generateJavaJUnitTestDrafts([recommendation()], [fixture])
     expect(draft?.fixtureStatus).toBe('constructor-generated')
     expect(draft?.source).toContain('org.mockito.Mockito.mock(com.example.Gateway.class)')
-    expect(draft?.source).toContain('target = new Payments(org.mockito.Mockito.mock(com.example.Gateway.class), 0);')
+    expect(draft?.source).toContain('com.example.Gateway gatewayMock = org.mockito.Mockito.mock(com.example.Gateway.class);')
+    expect(draft?.source).toContain('target = new Payments(gatewayMock, 0);')
     expect(draft?.source).toContain('target.refund(arg0, arg1);')
     expect(draft?.source).not.toContain('if (target != null)')
   })
@@ -176,6 +177,38 @@ describe('Java JUnit draft generation', () => {
     expect(draft?.fixtureStatus).toBe('constructor-generated')
     expect(draft?.source).toContain('target = new Payments(org.mockito.Mockito.mock(com.example.Gateway.class), 0);')
   })
+
+  it('creates distinct named mocks for same-type constructor dependencies and retains qualifier evidence', () => {
+    const fixture: JavaConstructorFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      descriptor: '(Lcom/example/Gateway;Lcom/example/Gateway;)V',
+      parameters: [
+        { name: 'primaryGateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true, qualifier: 'primary' },
+        { name: 'backupGateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true, qualifier: 'backup' },
+      ],
+    };
+    const [draft] = generateJavaJUnitTestDrafts([recommendation()], [fixture]);
+    expect(draft?.fixtureStatus).toBe('constructor-generated');
+    expect(draft?.source).toContain('Gateway primaryGatewayMock = org.mockito.Mockito.mock(com.example.Gateway.class); // qualifier: primary');
+    expect(draft?.source).toContain('Gateway backupGatewayMock = org.mockito.Mockito.mock(com.example.Gateway.class); // qualifier: backup');
+    expect(draft?.source).toContain('target = new Payments(primaryGatewayMock, backupGatewayMock);');
+    expect(draft?.source).not.toContain('target = new Payments(org.mockito.Mockito.mock');
+  });
+
+  it('rejects unsafe qualifier metadata and duplicate generated local names', () => {
+    const base: JavaConstructorFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      descriptor: '(Lcom/example/Gateway;)V',
+      parameters: [{ name: 'gateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true, qualifier: 'bad */ value' }],
+    };
+    const [draft] = generateJavaJUnitTestDrafts([recommendation()], [base]);
+    expect(draft?.fixtureStatus).toBe('constructor-generated');
+    expect(draft?.source).not.toContain('qualifier: bad');
+  });
 
   it('connects parsed Java injection declarations to generated JUnit setup', () => {
     const parsedSource: JavaParsedSource = {
