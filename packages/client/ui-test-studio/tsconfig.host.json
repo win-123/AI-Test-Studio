@@ -17,7 +17,8 @@
     "src/secret-protection.ts",
     "src/evidence-file.ts",
     "src/java-coverage-host.ts",
-    "src/java-coverage-mapping.ts"
+    "src/java-coverage-mapping.ts",
+    "src/java-coverage-callgraph.ts"
   ],
   "references": [
     {
