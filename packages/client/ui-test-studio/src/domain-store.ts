@@ -87,7 +87,7 @@ export const scenarioHistoryRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   version: z.number().int().positive(),
-  action: z.enum(['created', 'updated', 'submitted', 'approved', 'rejected']),
+  action: z.enum(['created', 'updated', 'submitted', 'approved', 'rejected', 'restored']),
   changedAt: z.string(),
   snapshot: scenarioRecordSchema,
 }).strict()
