@@ -2,7 +2,7 @@ import type { JavaParsedSource, JavaDeclaration } from '../../../test-studio/jav
 import type { JavaInjectionFixtureEvidence } from './java-test-codegen.js';
 
 function hasInjectionAnnotation(annotations: string[]): boolean {
-  return annotations.some(annotation => /(?:^|[.@])(?:Autowired|Inject|Resource)(?:$|\s|\\()/i.test(annotation));
+  return annotations.some(annotation => /(?:^|[.@])(?:Autowired|Inject|Resource)(?:$|\s|\()/i.test(annotation));
 }
 
 function javaTypeDescriptor(type: string): string | null {
@@ -64,7 +64,7 @@ export function extractJavaInjectionFixtureEvidence(
   for (const field of members.filter(item => item.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.annotations))) {
     if (!field.type || !isAccessibleFromSamePackage(field)) continue;
     const descriptor = javaTypeDescriptor(field.type);
-    if (!descriptor || descriptor.startsWith('[') && descriptor.length < 2 || /^[ZBCSIJFD]$/.test(descriptor)) continue;
+    if (!descriptor || descriptor.startsWith('[') || /^[ZBCSIJFD]$/.test(descriptor)) continue;
     injectionPoints.push({
       kind: 'field', name: field.name, javaType: field.type,
       accessible: true, mockable: true,
