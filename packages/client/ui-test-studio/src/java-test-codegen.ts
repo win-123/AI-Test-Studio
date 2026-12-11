@@ -151,7 +151,7 @@ function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaT
     visited.add(current.id)
     if (['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(current.kind)) {
       names.unshift(current.name)
-      if (current.id !== match.declaration.id && current.kind === 'classDeclaration'
+      if (current.ownerId !== null && current.kind === 'classDeclaration'
         && !current.modifiers.includes('static')) canInstantiateDirectly = false
     }
     current = current.ownerId ? byId.get(current.ownerId) : undefined
