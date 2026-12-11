@@ -7,7 +7,7 @@ function hasInjectionAnnotation(annotations: string[]): boolean {
 
 function qualifierAnnotation(annotations: string[]): string | undefined {
   const values = annotations.flatMap(annotation => {
-    const match = annotation.match(/@?(?:[A-Za-z_$][\w$]*\.)?(?:Qualifier|Named)\s*\(\s*["']([^"']+)["']\s*\)/);
+    const match = annotation.match(/@?(?:[A-Za-z_$][\w$]*\.)*(?:Qualifier|Named)\s*\(\s*["']([^"']+)["']\s*\)/);
     return match ? [match[1]!] : [];
   });
   return values.length === 1 && /^[A-Za-z0-9_.:-]{1,128}$/.test(values[0]!) ? values[0] : undefined;
