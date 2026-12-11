@@ -258,14 +258,17 @@ function resolveParsedMethod(
       const interfaceNames = owner.interfaces ?? owner.superTypes?.slice(
         owner.kind === 'interfaceDeclaration' ? 0 : superName ? 1 : 0,
       ) ?? []
-      const defaults: JavaParsedSource['declarations'][number][] = []
+      const interfaceMethods: JavaParsedSource['declarations'][number][] = []
       for (const interfaceName of interfaceNames) {
         const parent = findRelatedType(interfaceName, ownerSource)
         if (!parent || parent.declaration.kind !== 'interfaceDeclaration') continue
         const method = matchesInHierarchy(parent.source, parent.declaration, new Set(visited))
-        if (method?.isDefault && !method.isStatic && !method.modifiers.includes('private')) defaults.push(method)
+        // Keep abstract redeclarations as well: a more-specific abstract declaration
+        // suppresses an inherited default from one of its parent interfaces.
+        if (method && !method.isStatic && !method.modifiers.includes('private')) interfaceMethods.push(method)
       }
-      const mostSpecific = defaults.filter(candidate => !defaults.some(other =>
+      const defaults = interfaceMethods.filter(method => method.isDefault)
+      const mostSpecific = defaults.filter(candidate => !interfaceMethods.some(other =>
         other !== candidate && isSubInterface(other.ownerId, candidate.ownerId),
       ))
       if (mostSpecific.length === 1) return mostSpecific[0]!
