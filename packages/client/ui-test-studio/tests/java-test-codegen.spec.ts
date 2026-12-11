@@ -339,6 +339,41 @@ describe('Java JUnit draft generation', () => {
     }
     const [defaultDraft] = generateJavaJUnitTestDrafts([inherited], [], [], [implementingChild, contract])
     expect(defaultDraft?.source).toContain('target.refund(arg0);')
+
+    const overrideSource: JavaParsedSource = {
+      ...implementingChild,
+      declarations: [
+        ...implementingChild.declarations,
+        {
+          id: 'child-refund', kind: 'methodDeclaration', name: 'refund', ownerId: 'child',
+          qualifiedName: 'com.example.Child.refund', signature: 'refund(int)', type: 'boolean',
+          modifiers: ['public'], annotations: ['Override'], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false, range,
+        },
+      ],
+    }
+    const [overrideDraft] = generateJavaJUnitTestDrafts([inherited], [], [], [overrideSource, contract])
+    expect(overrideDraft?.source).toContain('target.refund(arg0);')
+    expect(overrideDraft?.warnings.join(' ')).not.toContain('JVM descriptor could not be uniquely verified')
+
+    const secondContract: JavaParsedSource = {
+      ...contract,
+      path: 'src/main/java/com/example/AlternateGateway.java',
+      declarations: contract.declarations.map(item => ({
+        ...item, id: item.id.replace('gateway', 'alternate'),
+        name: item.name === 'Gateway' ? 'AlternateGateway' : item.name,
+        qualifiedName: item.qualifiedName.replace('Gateway', 'AlternateGateway'),
+      })),
+    }
+    const ambiguousChild: JavaParsedSource = {
+      ...child,
+      declarations: child.declarations.map(item => ({ ...item, interfaces: ['Gateway', 'AlternateGateway'] })),
+    }
+    const [ambiguousDraft] = generateJavaJUnitTestDrafts(
+      [inherited], [], [], [ambiguousChild, contract, secondContract],
+    )
+    expect(ambiguousDraft?.source).not.toContain('target.refund(arg0);')
+    expect(ambiguousDraft?.warnings.join(' ')).toContain('JVM descriptor could not be uniquely verified')
   })
 
   it('does not claim abstract, interface, enum, or non-static nested targets are directly instantiable', () => {
