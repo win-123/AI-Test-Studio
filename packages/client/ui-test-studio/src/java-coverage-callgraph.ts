@@ -31,14 +31,51 @@ export interface CorrelatedCoverageMethod extends JavaCoverageMappingEntry {
   graphState: 'connected' | 'entry-or-isolated' | 'unmatched'
 }
 
+function hasUniqueIds(items: Array<{ id: string }>): boolean {
+  const ids = new Set<string>()
+  for (const item of items) {
+    if (!item || typeof item.id !== 'string' || item.id.trim() === '' || ids.has(item.id)) return false
+    ids.add(item.id)
+  }
+  return true
+}
+
+function isValidCallGraph(graph: CoverageCallGraphInput, callSites: CoverageCallSite[]): boolean {
+  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges) || !Array.isArray(callSites)) return false
+  if (!hasUniqueIds(graph.nodes) || !hasUniqueIds(graph.edges) || !hasUniqueIds(callSites)) return false
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]))
+  const sites = new Map(callSites.map(site => [site.id, site]))
+  for (const node of graph.nodes) {
+    if (typeof node.path !== 'string' || !node.path.trim()
+      || typeof node.qualifiedName !== 'string' || !node.qualifiedName.trim()
+      || (node.signature !== null && typeof node.signature !== 'string')) return false
+  }
+  for (const site of callSites) {
+    if (typeof site.name !== 'string' || !site.name.trim()
+      || typeof site.path !== 'string' || !site.path.trim()
+      || !Number.isSafeInteger(site.range?.startLine) || site.range.startLine < 1
+      || !Number.isSafeInteger(site.range?.endLine) || site.range.endLine < site.range.startLine) return false
+  }
+  for (const edge of graph.edges) {
+    if (!nodes.has(edge.sourceId) || !sites.has(edge.callSiteId)) return false
+    if (edge.resolution === 'resolved') {
+      if (!edge.targetId || !nodes.has(edge.targetId)) return false
+    } else if (edge.resolution === 'unresolved' || edge.resolution === 'ambiguous') {
+      if (edge.targetId !== null) return false
+    } else return false
+  }
+  return true
+}
+
 /** Join runtime method evidence to the conservative static graph by source declaration ID. */
 export function correlateJavaCoverageWithCallGraph(
   mappings: JavaCoverageMappingEntry[],
   graph: CoverageCallGraphInput,
   callSites: CoverageCallSite[],
 ): CorrelatedCoverageMethod[] {
-  const nodes = new Map(graph.nodes.map(node => [node.id, node]))
-  const sites = new Map(callSites.map(site => [site.id, site]))
+  const graphValid = isValidCallGraph(graph, callSites)
+  const nodes = new Map((graphValid ? graph.nodes : []).map(node => [node.id, node]))
+  const sites = new Map((graphValid ? callSites : []).map(site => [site.id, site]))
   return mappings.map(mapping => {
     const counter = mapping.methodCounter
     const validCounter = isValidJavaCoverageCounter(counter)
@@ -48,7 +85,7 @@ export function correlateJavaCoverageWithCallGraph(
         : counter.missed > 0 ? 'partial'
           : 'covered'
     const declarationId = mapping.status === 'matched' ? mapping.declaration?.id : undefined
-    if (!declarationId || !nodes.has(declarationId)) {
+    if (!graphValid || !declarationId || !nodes.has(declarationId)) {
       return { ...mapping, coverageState, callers: [], callees: [], graphState: 'unmatched' }
     }
     const incoming = graph.edges.filter(edge => edge.targetId === declarationId && edge.resolution === 'resolved')
