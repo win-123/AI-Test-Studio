@@ -74,6 +74,36 @@ describe('Java injection fixture evidence extraction', () => {
       .toBe('value');
   });
 
+  it('preserves explicit Qualifier and Named values only on injected constructor parameters', () => {
+    const source = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(com.example.Gateway,com.example.Gateway)',
+      parameterNames: ['primaryGateway', 'backupGateway'],
+      parameterAnnotations: [
+        ['@jakarta.inject.Inject', '@org.springframework.beans.factory.annotation.Qualifier("primary")'],
+        ['@jakarta.inject.Inject', '@jakarta.inject.Named("backup")'],
+      ],
+    }]);
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
+    expect(fixture?.parameters).toEqual([
+      { name: 'primaryGateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true, qualifier: 'primary' },
+      { name: 'backupGateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true, qualifier: 'backup' },
+    ]);
+  });
+
+  it('rejects duplicate same-type qualifier evidence rather than guessing a binding', () => {
+    const source = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(com.example.Gateway,com.example.Gateway)',
+      parameterNames: ['first', 'second'],
+      parameterAnnotations: [
+        ['@Inject', '@Named("primary")'],
+        ['@Inject', '@Named("primary")'],
+      ],
+    }]);
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments')).toEqual([]);
+  });
+
   it('converts only the final varargs parameter to an array type', () => {
     const source = parsed([owner, {
       ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
