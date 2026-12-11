@@ -1608,6 +1608,9 @@ function JavaAnalysisWorkspace(): ReactNode {
 
   useEffect(() => {
     if (!projectId) { setCoverageReports([]); setSelectedCoverage(null); return }
+    setCoverageReports([])
+    setSelectedCoverage(null)
+    setCoverageStatus('正在读取当前项目已导入的 JaCoCo 报告…')
     let alive = true
     void fetch(`/api/test-studio/projects/java-coverage?projectId=${encodeURIComponent(projectId)}`)
       .then(async response => {
