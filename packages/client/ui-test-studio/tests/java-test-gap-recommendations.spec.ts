@@ -57,4 +57,53 @@ describe('Java test gap recommendations', () => {
       method({ methodCounter: { missed: 1, covered: 0, total: 1, percentage: 0 }, coverageState: 'partial' }),
     ])).toEqual([])
   })
+
+  it('enriches an evidence-backed gap with entry paths and unresolved dependency evidence', async () => {
+    const { buildJavaTestGapRecommendationsWithCallChains } = await import('../src/java-test-gap-recommendations.js')
+    const target = method({ declaration: {
+      id: 'service', kind: 'methodDeclaration', name: 'refund', ownerId: 'Payments',
+      qualifiedName: 'com.example.Payments.refund', signature: 'refund()',
+      range: { startLine: 10, endLine: 30 },
+    } })
+    const graph = {
+      nodes: [
+        { id: 'api', path: 'Api.java', qualifiedName: 'Api.refund', signature: 'refund()' },
+        { id: 'service', path: 'Payments.java', qualifiedName: 'com.example.Payments.refund', signature: 'refund()' },
+      ],
+      edges: [
+        { id: 'entry-edge', sourceId: 'api', callSiteId: 'api-call', targetId: 'service', resolution: 'resolved' as const },
+        { id: 'dependency-edge', sourceId: 'service', callSiteId: 'dependency-call', targetId: null, resolution: 'unresolved' as const },
+      ],
+    }
+    const sites = [
+      { id: 'api-call', name: 'refund', path: 'Api.java', range: { startLine: 15, endLine: 15 } },
+      { id: 'dependency-call', name: 'paymentGateway.charge', path: 'Payments.java', range: { startLine: 20, endLine: 20 } },
+    ]
+    const [item] = buildJavaTestGapRecommendationsWithCallChains([target], graph, sites)
+    expect(item?.entryPoints).toEqual(['Api.refund (Api.java)'])
+    expect(item?.unresolvedDependencies).toEqual(['paymentGateway.charge [unresolved] at Payments.java:20'])
+    expect(item?.callChains).toHaveLength(2)
+    expect(item?.evidence.join(' ')).toContain('Caller entry path')
+    expect(item?.suggestedChecks.join(' ')).toContain('Mock')
+  })
+
+  it('does not create coverage recommendations without runtime counters even when static paths exist', async () => {
+    const { buildJavaTestGapRecommendationsWithCallChains } = await import('../src/java-test-gap-recommendations.js')
+    const noRuntimeEvidence = method({ methodCounter: null, coverageState: 'unknown' })
+    const [item] = buildJavaTestGapRecommendationsWithCallChains([noRuntimeEvidence], {
+      nodes: [{ id: 'refund', path: 'Payments.java', qualifiedName: 'com.example.Payments.refund', signature: 'refund()' }],
+      edges: [],
+    }, [])
+    expect(item).toBeUndefined()
+  })
+
+  it('keeps recommendations but marks static trace evidence unavailable for malformed graphs', async () => {
+    const { buildJavaTestGapRecommendationsWithCallChains } = await import('../src/java-test-gap-recommendations.js')
+    const [item] = buildJavaTestGapRecommendationsWithCallChains([method()], {
+      nodes: [], edges: [{ id: 'broken', sourceId: 'missing', callSiteId: 'missing', targetId: null, resolution: 'unresolved' }],
+    }, [])
+    expect(item?.callChains).toEqual([])
+    expect(item?.evidence.join(' ')).toContain('Static call-chain evidence unavailable')
+  })
+
 })
