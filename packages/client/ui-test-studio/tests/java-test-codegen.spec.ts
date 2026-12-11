@@ -208,6 +208,16 @@ describe('Java JUnit draft generation', () => {
     const [draft] = generateJavaJUnitTestDrafts([recommendation()], [base]);
     expect(draft?.fixtureStatus).toBe('constructor-generated');
     expect(draft?.source).not.toContain('qualifier: bad');
+    const duplicateNames: JavaConstructorFixtureEvidence = {
+      ...base,
+      descriptor: '(Lcom/example/Gateway;Lcom/example/Gateway;)V',
+      parameters: [
+        { name: 'gateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true },
+        { name: 'gateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true },
+      ],
+    };
+    expect(generateJavaJUnitTestDrafts([recommendation()], [duplicateNames])[0]?.fixtureStatus)
+      .toBe('manual-setup-required');
   });
 
   it('connects parsed Java injection declarations to generated JUnit setup', () => {
