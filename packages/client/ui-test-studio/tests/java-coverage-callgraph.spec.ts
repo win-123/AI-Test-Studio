@@ -132,4 +132,50 @@ describe('JaCoCo and static call graph correlation', () => {
     const rows = correlateJavaCoverageWithCallGraph([inconsistent, negative, mismatchedPercentage], graph, sites)
     expect(rows.map(row => row.coverageState)).toEqual(['unknown', 'unknown', 'unknown'])
   })
+
+  it('traces caller chains to an entry and callee chains to unresolved leaves', async () => {
+    const { traceJavaCallGraph } = await import('../src/java-coverage-callgraph.js')
+    const extendedGraph = {
+      nodes: [...graph.nodes, { id: 'api', path: 'Api.java', qualifiedName: 'Api.refund', signature: 'refund()' }],
+      edges: [...graph.edges, { id: 'edge-api', sourceId: 'api', callSiteId: 'call-api', targetId: 'controller', resolution: 'resolved' as const }],
+    }
+    const extendedSites = [...sites, { id: 'call-api', name: 'refund', path: 'Api.java', range: { startLine: 12, endLine: 12 } }]
+    expect(traceJavaCallGraph(extendedGraph, extendedSites, 'service', 'callers')).toMatchObject({
+      state: 'ok', chains: [{ termination: 'entry', steps: [
+        { nodeId: 'service', resolution: 'start' }, { nodeId: 'controller' }, { nodeId: 'api' },
+      ] }],
+    })
+    expect(traceJavaCallGraph(extendedGraph, extendedSites, 'service', 'callees')).toMatchObject({
+      state: 'ok', chains: [{ termination: 'unresolved', steps: [
+        { nodeId: 'service', resolution: 'start' }, { name: 'notify', resolution: 'unresolved' },
+      ] }],
+    })
+  })
+
+  it('bounds traversal and reports cycles, depth limits, and path truncation', async () => {
+    const { traceJavaCallGraph } = await import('../src/java-coverage-callgraph.js')
+    const cycleGraph = {
+      nodes: [...graph.nodes, { id: 'api', path: 'Api.java', qualifiedName: 'Api.refund', signature: 'refund()' }],
+      edges: [
+        ...graph.edges,
+        { id: 'edge-api', sourceId: 'api', callSiteId: 'call-api', targetId: 'controller', resolution: 'resolved' as const },
+        { id: 'edge-cycle', sourceId: 'controller', callSiteId: 'call-cycle', targetId: 'api', resolution: 'resolved' as const },
+      ],
+    }
+    const cycleSites = [...sites,
+      { id: 'call-api', name: 'refund', path: 'Api.java', range: { startLine: 12, endLine: 12 } },
+      { id: 'call-cycle', name: 'again', path: 'Controller.java', range: { startLine: 19, endLine: 19 } },
+    ]
+    expect(traceJavaCallGraph(cycleGraph, cycleSites, 'api', 'callees').chains.some(x => x.termination === 'cycle')).toBe(true)
+    expect(traceJavaCallGraph(cycleGraph, cycleSites, 'api', 'callees', { maxDepth: 1 }).chains.some(x => x.termination === 'max-depth')).toBe(true)
+    expect(traceJavaCallGraph(cycleGraph, cycleSites, 'api', 'callees', { maxPaths: 1 }).truncated).toBe(true)
+  })
+
+  it('rejects invalid graphs and unknown starting declarations', async () => {
+    const { traceJavaCallGraph } = await import('../src/java-coverage-callgraph.js')
+    expect(traceJavaCallGraph({ ...graph, edges: [{ ...graph.edges[0]!, sourceId: 'missing' }] }, sites, 'service', 'callees').state).toBe('invalid-graph')
+    expect(traceJavaCallGraph(graph, sites, 'missing', 'callees').state).toBe('unknown-start')
+    expect(traceJavaCallGraph(graph, sites, 'service', 'callees', { maxDepth: 0 }).state).toBe('invalid-graph')
+  })
+
 })
