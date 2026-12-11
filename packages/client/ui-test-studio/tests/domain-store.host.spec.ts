@@ -9,6 +9,7 @@ import {
   scenarioRecordSchema,
   apiTestStudioDomain,
   secretMetadataSchema,
+  containsSecretReference,
 } from '../src/domain-store.js'
 
 describe('AI Test Studio durable records', () => {
@@ -51,8 +52,10 @@ describe('AI Test Studio durable records', () => {
   it('opens v1-v5 workspaces while adding project-linked API execution history', () => {
     expect(apiTestStudioDomain.version).toBe(6)
     expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5])
-    expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationAssets')
-    expect(Object.keys(apiTestStudioDomain.tables)).toContain('uiAutomationRuns')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('requirement_analyses')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_assets')
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_runs')
+    expect(Object.keys(apiTestStudioDomain.tables).every(name => /^[a-z][a-z0-9_]*$/.test(name))).toBe(true)
   })
 
   it('accepts optional project and scenario links on API execution records while keeping legacy records valid', () => {
@@ -71,6 +74,13 @@ describe('AI Test Studio durable records', () => {
     expect(environmentRecordSchema.safeParse({
       id: 'dev', name: 'Development', baseUrl: '', variables: { apiToken: { $secret: '../outside' } }, updatedAt: new Date(0).toISOString(),
     }).success).toBe(false)
+  })
+
+  it('finds secret references in nested persisted records without matching unrelated values', () => {
+    expect(containsSecretReference({ variables: { token: { $secret: 's-token-1' } } }, 's-token-1')).toBe(true)
+    expect(containsSecretReference([{ headers: { authorization: { $secret: 's-token-1' } } }], 's-token-1')).toBe(true)
+    expect(containsSecretReference({ note: 's-token-1', token: { $secret: 's-token-2' } }, 's-token-1')).toBe(false)
+    expect(containsSecretReference({ token: { $secret: 's-token-1-extra' } }, 's-token-1')).toBe(false)
   })
 
   it('stores secret metadata only, never a value field', () => {

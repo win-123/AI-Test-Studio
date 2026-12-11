@@ -1,0 +1,213 @@
+name: Java parser WASM smoke
+
+on:
+  pull_request:
+    paths:
+      - "packages/test-studio/java-analysis/**"
+      - "packages/client/ui-test-studio/**"
+      - "apps/cli/package.json"
+      - "apps/desktop/tests/fixtures/runtime-payload-smoke.mjs"
+      - "scripts/verify-java-tree-sitter-wasm.mjs"
+      - ".github/workflows/java-parser-wasm-smoke.yml"
+  push:
+    branches:
+      - main
+      - codex/phase20-java-parser-range-guard
+    paths:
+      - "packages/test-studio/java-analysis/**"
+      - "packages/client/ui-test-studio/**"
+      - "apps/cli/package.json"
+      - "apps/desktop/**"
+      - "apps/desktop-host/**"
+      - "scripts/verify-java-tree-sitter-wasm.mjs"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.client.json"
+      - "tsconfig.host.json"
+      - ".github/workflows/java-parser-wasm-smoke.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile-refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Generate the workspace lockfile with the pinned pnpm version
+        run: pnpm install --lockfile-only --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase20-pnpm-lockfile
+          path: pnpm-lock.yaml
+          if-no-files-found: error
+      - name: Commit the generated lockfile on push events
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          if git diff --cached --quiet; then
+            echo "Lockfile is already current."
+          else
+            git commit -m "chore: update pnpm lockfile for Desktop plugin"
+            git push
+          fi
+
+  java-parser-wasm-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - name: Install exact parser runtime, grammar, and TS loader (Unix)
+        if: runner.os != 'Windows'
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+        shell: bash
+        run: |
+          npm install --prefix "$INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
+          cp scripts/verify-java-tree-sitter-wasm.mjs "$INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Install exact parser runtime, grammar, and TS loader (Windows)
+        if: runner.os == 'Windows'
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:INSTALL_DIR" --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact web-tree-sitter@0.26.11 @2h2d/tree-sitter-wasms@0.2.1 tsx@4.20.6
+          Copy-Item "scripts/verify-java-tree-sitter-wasm.mjs" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Parse Java and verify java-analysis adapter mapping (Unix)
+        if: runner.os != 'Windows'
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+          JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
+        shell: bash
+        run: "$INSTALL_DIR/node_modules/.bin/tsx $INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"
+      - name: Parse Java and verify java-analysis adapter mapping (Windows)
+        if: runner.os == 'Windows'
+        env:
+          INSTALL_DIR: ${{ runner.temp }}/java-parser-smoke
+          JAVA_BACKEND_PATH: ${{ github.workspace }}/packages/test-studio/java-analysis/src/tree-sitter-backend.ts
+        shell: pwsh
+        run: '& "$env:INSTALL_DIR/node_modules/.bin/tsx.cmd" "$env:INSTALL_DIR/verify-java-tree-sitter-wasm.mjs"'
+
+  host-integration:
+    needs: lockfile-refresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase20-pnpm-lockfile
+          path: ${{ runner.temp }}/phase20-lockfile
+      - name: Use the generated workspace lockfile
+        run: cp "${{ runner.temp }}/phase20-lockfile/pnpm-lock.yaml" pnpm-lock.yaml
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Install the frozen workspace dependency graph
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Typecheck the Host project and referenced Java analysis package
+        run: pnpm exec tsc -b packages/client/ui-test-studio/tsconfig.host.json --pretty false
+      - name: Test Java source parser, declarations, and call graph
+        run: pnpm --filter @ai-test-studio/java-analysis test
+      - name: Test Java workspace authorization boundaries
+        run: pnpm exec vitest run packages/client/ui-test-studio/tests/java-analysis.host.spec.ts
+      - name: Test JSON and SQLite domain persistence and legacy table migration
+        run: pnpm exec vitest run packages/client/ui-test-studio/tests/domain-store.persistence.host.spec.ts
+      - name: Test secret-reference mutation races through real Host routes
+        run: pnpm exec vitest run packages/client/ui-test-studio/tests/secret-protection.routes.host.spec.ts
+      - name: Install Chromium for UI automation evidence integration tests
+        run: pnpm --filter @deepseek-ai/dsh-client-ui-test-studio exec playwright install --with-deps chromium
+      - name: Test secret-safe Playwright UI automation evidence
+        env:
+          TEST_UI_AUTOMATION_BROWSER: '1'
+        run: pnpm exec vitest run packages/client/ui-test-studio/tests/ui-automation.executor.integration.spec.ts
+      - name: Bundle the Test Studio Host package
+        run: pnpm --filter @deepseek-ai/dsh-client-ui-test-studio run bundle
+      - name: Load the pinned Java WASM grammar from the Host package dependency context
+        working-directory: packages/client/ui-test-studio
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { fileURLToPath } from 'node:url'
+          import { Language, Parser } from 'web-tree-sitter'
+          import { wasmURL } from '@2h2d/tree-sitter-wasms'
+
+          await Parser.init()
+          const parser = new Parser()
+          try {
+            const grammarUrl = wasmURL('java')
+            const language = await Language.load(fileURLToPath(grammarUrl))
+            parser.setLanguage(language)
+            const tree = parser.parse('package smoke; class HostRuntimeSmoke { void run() {} }')
+            try {
+              assert.equal(tree.rootNode.type, 'program')
+              assert.equal(tree.rootNode.hasError, false)
+            } finally {
+              tree.delete()
+            }
+          } finally {
+            parser.delete()
+          }
+          NODE
+
+  desktop-packaged-runtime:
+    needs: lockfile-refresh
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase20-pnpm-lockfile
+          path: ${{ runner.temp }}/phase20-lockfile
+      - name: Use the generated workspace lockfile
+        run: cp "${{ runner.temp }}/phase20-lockfile/pnpm-lock.yaml" pnpm-lock.yaml
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.22.3"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Install the frozen workspace dependency graph
+        run: pnpm install --frozen-lockfile
+      - name: Test private Desktop package staging and dependency closure
+        run: pnpm exec vitest run apps/desktop/tests/pack-local-packages.spec.ts apps/desktop/tests/prepare-package-set.spec.ts
+      - name: Build an unsigned local Desktop app and smoke its packaged runtime
+        shell: bash
+        run: |
+          if [ "$(uname -m)" = "arm64" ]; then
+            target=mac-arm64
+          else
+            target=mac-x64
+          fi
+          pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/package-target.ts "$target" --unsigned --dir

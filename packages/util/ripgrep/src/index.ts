@@ -1,6 +1,6 @@
 /** Packaged ripgrep resolution and subprocess execution, independent of tool or Remote consumers. */
 import { existsSync } from 'node:fs'
-import { join, parse } from 'node:path'
+import { isAbsolute, join, parse } from 'node:path'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessRuntime, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 
 let rgPathPromise: Promise<string> | undefined
@@ -13,6 +13,13 @@ let rgPathPromise: Promise<string> | undefined
  */
 export function resolveRgPath(): Promise<string> {
   rgPathPromise ??= Promise.resolve().then(async () => {
+    const configured = process.env.DSH_INTERNAL_RIPGREP_PATH
+    if (configured !== undefined) {
+      if (!isAbsolute(configured) || !existsSync(configured)) {
+        throw new Error('DSH_INTERNAL_RIPGREP_PATH must name an existing absolute ripgrep executable')
+      }
+      return configured
+    }
     const executable = parse(process.execPath)
     const executableSidecar = process.platform === 'win32'
       ? join(executable.dir, `${executable.name}-rg.exe`)

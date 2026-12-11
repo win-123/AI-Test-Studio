@@ -1135,6 +1135,7 @@ json.dump({
     "argv": sys.argv[1:],
     "DSH_HOME": os.environ.get("DSH_HOME"),
     "DSH_CORDIS_CONFIG": os.environ.get("DSH_CORDIS_CONFIG"),
+    "DSH_INTERNAL_RIPGREP_PATH": os.environ.get("DSH_INTERNAL_RIPGREP_PATH"),
 }, open(os.environ["ENV_DUMP"], "w"))
 for line in sys.stdin:
     msg = json.loads(line)
@@ -1152,6 +1153,10 @@ for line in sys.stdin:
         f"""
 def resolve_bundled_launch_args(mode=None):
     return ({sys.executable!r}, {str(runtime)!r})
+
+def configure_runtime_environment(env):
+    env["DSH_INTERNAL_RIPGREP_PATH"] = "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg"
+    return env
 """.strip()
     )
 
@@ -1184,7 +1189,21 @@ def test_client_default_launch_uses_bundled_dsh_sdk_profile_and_explicit_home(
         "argv": ["--profile", "sdk", "--patch", str(patch)],
         "DSH_HOME": str(home),
         "DSH_CORDIS_CONFIG": None,
+        "DSH_INTERNAL_RIPGREP_PATH": "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg",
     }
+
+
+def test_client_custom_runtime_still_receives_packaged_ripgrep_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_bundled_dsh(tmp_path, monkeypatch)
+    custom_runtime = tmp_path / "custom-dsh-runtime"
+    custom_runtime.touch()
+    client = HarnessClient(HarnessConfig(dsh_bin=str(custom_runtime), dsh_home=str(tmp_path / "home")))
+    env: dict[str, str] = {}
+
+    assert client._default_launch_args(env) == (str(custom_runtime.resolve()), "--profile", "sdk")
+    assert env["DSH_INTERNAL_RIPGREP_PATH"] == "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg"
 
 
 def test_client_accepts_explicit_environment_dsh_home(
@@ -1203,6 +1222,7 @@ def test_client_accepts_explicit_environment_dsh_home(
         "argv": ["--profile", "custom"],
         "DSH_HOME": str(home),
         "DSH_CORDIS_CONFIG": None,
+        "DSH_INTERNAL_RIPGREP_PATH": "/fake/site-packages/deepseek_harness_runtime_tools/bin/rg",
     }
 
 

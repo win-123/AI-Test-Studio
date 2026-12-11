@@ -34,7 +34,8 @@ def test_wheel_verification_uses_distribution_metadata_not_nested_libraries(tmp_
         archive.writestr("deepseek_harness_sdk-1.2.3.dist-info/WHEEL", "Tag: py3-none-any\n")
         archive.writestr("deepseek_harness_sdk-1.2.3.dist-info/METADATA",
                          "Name: deepseek-harness-sdk\nVersion: 1.2.3\nLicense-Expression: MIT\n"
-                         "License-File: LICENSE\nRequires-Dist: deepseek-harness-runtime-bin==1.2.3\n")
+                         "License-File: LICENSE\nRequires-Dist: deepseek-harness-runtime-bin==1.2.3\n"
+                         "Requires-Dist: deepseek-harness-runtime-tools==1.2.3\n")
     build_python_release.verify_wheel(wheel, "sdk", "1.2.3", None)
 
 
@@ -103,6 +104,7 @@ def test_stage_sdk_keeps_distribution_module_and_runtime_pin_distinct(tmp_path: 
     assert 'version = "1.2.3"' in pyproject
     assert 'license = "MIT"' in pyproject
     assert '"deepseek-harness-runtime-bin==1.2.3"' in pyproject
+    assert '"deepseek-harness-runtime-tools==1.2.3"' in pyproject
     assert 'license-files = ["LICENSE"]' in pyproject
     assert (destination / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
     assert (destination / "src" / "deepseek_harness" / "__init__.py").is_file()
@@ -132,14 +134,7 @@ def test_stage_runtime_copies_platform_payload(
     executable.write_bytes(b"runtime")
     executable.chmod(0o755)
     expected = {executable.name: b"runtime"}
-    ripgrep = (
-        executable.with_name(f"{executable.stem}-rg.exe")
-        if executable.suffix == ".exe"
-        else Path(f"{executable}-rg")
-    )
-    ripgrep.write_bytes(b"ripgrep")
-    ripgrep.chmod(0o755)
-    expected[ripgrep.name] = b"ripgrep"
+    # ripgrep is staged into the separate runtime-tools wheel, never this wheel.
     if with_helper:
         spawn_helper = Path(f"{executable}-spawn-helper")
         spawn_helper.write_bytes(b"helper")
@@ -176,6 +171,23 @@ def test_stage_runtime_copies_platform_payload(
     assert (destination / "THIRD_PARTY_NOTICES.md").read_bytes() == (
         ROOT / "THIRD_PARTY_NOTICES.md"
     ).read_bytes()
+
+
+@pytest.mark.parametrize(("platform", "executable_name"), [
+    ("linux-x64", "rg"), ("linux-arm64", "rg"),
+    ("macos-arm64", "rg"), ("macos-x64", "rg"), ("win-x64", "rg.exe"),
+])
+def test_stage_tools_copies_platform_ripgrep(tmp_path: Path, platform: str, executable_name: str) -> None:
+    executable = tmp_path / executable_name
+    executable.write_bytes(b"ripgrep")
+    executable.chmod(0o755)
+    destination = tmp_path / "tools-staging"
+
+    build_python_release.stage_tools(destination, "1.2.3", executable, executable_name)
+
+    staged = destination / "src" / "deepseek_harness_runtime_tools" / "bin" / executable_name
+    assert staged.read_bytes() == b"ripgrep"
+    assert 'version = "1.2.3"' in (destination / "pyproject.toml").read_text()
 
 
 def test_stage_runtime_rejects_a_noncanonical_executable_name(tmp_path: Path) -> None:

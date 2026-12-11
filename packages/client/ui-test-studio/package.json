@@ -43,12 +43,14 @@
   "bundledDependencies": [
     "@ai-test-studio/api-replay",
     "@ai-test-studio/domain",
-    "@ai-test-studio/performance-engine"
+    "@ai-test-studio/performance-engine",
+    "@ai-test-studio/java-analysis"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-credentials": "workspace:*",
-    "@ai-test-studio/performance-engine": "workspace:~"
+    "@ai-test-studio/performance-engine": "workspace:~",
+    "@ai-test-studio/java-analysis": "workspace:~"
   },
   "devDependencies": {
     "@ai-test-studio/api-import": "workspace:~",
@@ -63,7 +65,11 @@
     "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
-    "react": "^18.2.0"
+    "@deepseek-ai/dsh-storage": "workspace:*",
+    "@deepseek-ai/dsh-storage-json": "workspace:*",
+    "@deepseek-ai/dsh-storage-sqlite": "workspace:*",
+    "react": "^18.2.0",
+    "@ai-test-studio/java-analysis": "workspace:~"
   },
   "dependencies": {
     "@ai-test-studio/api-replay": "workspace:~",
@@ -72,7 +78,9 @@
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "zod": "4.6.6",
     "@deepseek-ai/dsh-llm": "workspace:*",
-    "playwright": "1.61.1"
+    "playwright": "1.61.1",
+    "web-tree-sitter": "0.26.11",
+    "@2h2d/tree-sitter-wasms": "0.2.1"
   },
   "files": [
     "lib/index.js",

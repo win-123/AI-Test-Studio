@@ -120,6 +120,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-timeout': ['deadline', 'timeoutOf'],
   // Imported web tool results must render exactly like the installed web tools' results and cards.
   '@deepseek-ai/dsh-tool-web': ['fetchMetaFromValue', 'formatFetchOutput', 'formatSearchOutput', 'searchMetaFromValue'],
+  // Java parser helpers operate on caller-owned source/parser values; parser lifecycle remains Host-owned.
+  '@ai-test-studio/java-analysis': ['buildJavaCallGraph', 'createTreeSitterJavaBackend', 'loadJavaSourceWorkspace', 'parseJavaSource'],
   // Runtime discovery and process execution must stay on the Host's single reviewed engine package.
   '@ai-test-studio/performance-engine': [
     'detectPerformanceRuntimes', 'generateJMeterPlan', 'generateK6Script',

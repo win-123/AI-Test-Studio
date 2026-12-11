@@ -8,6 +8,9 @@
     "rewriteRelativeImportExtensions": false
   },
   "include": [
+    "packages/client/ui-test-studio/tests/java-analysis.host.spec.ts",
+    "packages/client/ui-test-studio/tests/secret-protection.host.spec.ts",
+    "packages/client/ui-test-studio/tests/domain-store.persistence.host.spec.ts",
     "packages/test-studio/api-import/src/**/*.ts",
     "packages/test-studio/api-import/tests/**/*.ts",
     "apps/web/tests/device-pairing.e2e.ts",
@@ -404,6 +407,7 @@
     { "path": "./packages/client/ui-plugin-manager/tsconfig.host.json" },
     { "path": "./packages/client/ui-test-studio/tsconfig.host.json" },
     { "path": "./packages/test-studio/java-coverage" },
+    { "path": "./packages/test-studio/java-analysis" },
     { "path": "./packages/client/ui-trajectory/tsconfig.host.json" },
     { "path": "./packages/client/hmr/tsconfig.host.json" },
     { "path": "./packages/client/ui-session-status/tsconfig.host.json" },

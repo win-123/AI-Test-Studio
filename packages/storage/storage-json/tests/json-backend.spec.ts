@@ -524,6 +524,82 @@ describe('per-record layout', () => {
     await backend.close()
   })
 
+  it('resumes an interrupted legacy bootstrap and never resurrects deleted records', async () => {
+    const root = await freshRoot()
+    const legacy = JSON.stringify({
+      unit: { name: 'recs', version: descriptor.version },
+      global: null,
+      tables: { t: { old1: { v: 1 }, old2: { v: 2 } } },
+    })
+    await writeFile(join(root, 'recs.json'), legacy, 'utf8')
+
+    // Simulate a process stopping after the marker and first record are durable.
+    await mkdir(join(root, 'recs', 't'), { recursive: true })
+    await writeFile(join(root, 'recs', '.legacy-bootstrap'), 'in-progress', 'utf8')
+    await writeFile(recordPath(root, 'old1'), JSON.stringify({ version: descriptor.version, record: { v: 99 } }), 'utf8')
+
+    const backend = new JsonStorageBackend(root)
+    const unit = await backend.kv.open(descriptor)
+    expect(await unit.loadAll()).toEqual({
+      tables: { t: { old1: { v: 99 }, old2: { v: 2 } } },
+      global: null,
+    })
+    await expect(readFile(join(root, 'recs', '.legacy-bootstrap'), 'utf8')).resolves.toBe('complete')
+
+    // Once complete, a later user deletion must not be undone from the legacy source.
+    await unit.deleteRecord('t', 'old2')
+    await unit.close()
+    const reopened = await backend.kv.open(descriptor)
+    expect(await reopened.loadAll()).toEqual({ tables: { t: { old1: { v: 99 } } }, global: null })
+    await expect(readFile(recordPath(root, 'old2'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await backend.close()
+  })
+
+  it('resumes an interrupted legacy bootstrap after records were copied but before the global slot', async () => {
+    const root = await freshRoot()
+    const legacy = JSON.stringify({
+      unit: { name: 'recs', version: descriptor.version },
+      global: { restored: true },
+      tables: { t: { old1: { v: 1 }, old2: { v: 2 } } },
+    })
+    await writeFile(join(root, 'recs.json'), legacy, 'utf8')
+
+    // Simulate a stop after the first record is durable but before global.json
+    // is published. The next open must resume both remaining records and global.
+    await mkdir(join(root, 'recs', 't'), { recursive: true })
+    await writeFile(join(root, 'recs', '.legacy-bootstrap'), 'in-progress', 'utf8')
+    await writeFile(recordPath(root, 'old1'), JSON.stringify({ version: descriptor.version, record: { v: 1 } }), 'utf8')
+
+    const backend = new JsonStorageBackend(root)
+    const unit = await backend.kv.open(descriptor)
+    expect(await unit.loadAll()).toEqual({
+      tables: { t: { old1: { v: 1 }, old2: { v: 2 } } },
+      global: { restored: true },
+    })
+    expect(JSON.parse(await readFile(join(root, 'recs', 'global.json'), 'utf8')))
+      .toEqual({ version: descriptor.version, record: { restored: true } })
+    await expect(readFile(join(root, 'recs', '.legacy-bootstrap'), 'utf8')).resolves.toBe('complete')
+    await expect(readFile(join(root, 'recs.json'), 'utf8')).resolves.toBe(legacy)
+    await unit.close()
+
+    const reopened = await backend.kv.open(descriptor)
+    expect(await reopened.loadAll()).toEqual({
+      tables: { t: { old1: { v: 1 }, old2: { v: 2 } } },
+      global: { restored: true },
+    })
+    await backend.close()
+  })
+
+  it('rejects an invalid legacy bootstrap marker instead of treating partial data as complete', async () => {
+    const root = await freshRoot()
+    await mkdir(join(root, 'recs'), { recursive: true })
+    await writeFile(join(root, 'recs', '.legacy-bootstrap'), 'half-written', 'utf8')
+    const backend = new JsonStorageBackend(root)
+    const unit = await backend.kv.open(descriptor)
+    await expect(unit.loadAll()).rejects.toMatchObject({ code: 'malformed-medium' })
+    await backend.close()
+  })
+
   it('leaves a foreign, shapeless, or malformed legacy file alone', async () => {
     const root = await freshRoot()
     await writeFile(join(root, 'recs.json'), JSON.stringify({ unit: { name: 'other', version: 3 }, tables: {} }), 'utf8')

@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkPnpm } from './pnpm-smoke.mjs'
 
 const runtime = process.argv[2]
@@ -77,6 +77,33 @@ async function checkPty() {
   }
 }
 
+/** Load the Java grammar and parse a fixture from the actual packaged Desktop runtime. */
+async function checkJavaParserWasm() {
+  const hostEntry = requireRuntime.resolve('@deepseek-ai/dsh-client-ui-test-studio')
+  const requireHost = createRequire(hostEntry)
+  const host = await import(pathToFileURL(hostEntry).href)
+  assert.equal(host.name, 'ai-test-studio')
+  assert.equal(typeof host.apply, 'function')
+  const { Parser, Language } = await import(pathToFileURL(requireHost.resolve('web-tree-sitter')).href)
+  const { wasmURL } = await import(pathToFileURL(requireHost.resolve('@2h2d/tree-sitter-wasms')).href)
+  await Parser.init()
+  const parser = new Parser()
+  try {
+    const grammarPath = fileURLToPath(wasmURL('java'))
+    const language = await Language.load(grammarPath)
+    parser.setLanguage(language)
+    const tree = parser.parse('package smoke; class PackagedJavaParserSmoke { void run() {} }')
+    try {
+      assert.equal(tree.rootNode.type, 'program')
+      assert.equal(tree.rootNode.hasError, false)
+    } finally {
+      tree.delete()
+    }
+  } finally {
+    parser.delete()
+  }
+}
+
 /** Exercise grep and glob operations with the search tool's resolved native executable. */
 async function checkSearch() {
   const { resolveRgPath } = await import(pathToFileURL(requireRuntime.resolve('@deepseek-ai/dsh-tool-fs-search')).href)
@@ -137,6 +164,8 @@ try {
   assert.equal(typeof builtin.requireBuiltin('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
   console.error('runtime payload: pnpm')
   await checkPnpm(resourcesRuntime)
+  console.error('runtime payload: packaged Java Tree-sitter WASM')
+  await checkJavaParserWasm()
   console.error('runtime payload: koffi')
   checkKoffi()
   console.error('runtime payload: sharp')
@@ -156,5 +185,5 @@ try {
 // Natural event-loop drain includes node-pty's worker and console-list helper teardown.
 process.once('beforeExit', () => {
   console.log(JSON.stringify({ node: process.versions.node, platform: process.platform, arch: process.arch,
-    koffi: true, sharp: true, html: true, pty: true, pnpm: true, grep: true, glob: true }))
+    koffi: true, sharp: true, html: true, pty: true, pnpm: true, grep: true, glob: true, javaParserWasm: true }))
 })

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -8,6 +8,7 @@ import { JsonStorageBackend } from '../src/index.ts'
 const gates = vi.hoisted(() => ({
   renameOverride: null as ((from: string, to: string) => Promise<boolean>) | null,
   syncOverride: null as ((path: string) => Promise<boolean>) | null,
+  writeOverride: null as ((path: string, data: string) => Promise<boolean>) | null,
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -34,6 +35,11 @@ vi.mock('../src/atomic.ts', async (importOriginal) => {
       if (override !== null && await override(path)) return
       await actual.fsyncDirectory(path)
     },
+    writeAtomic: async (path: string, data: string): Promise<void> => {
+      const override = gates.writeOverride
+      if (override !== null && await override(path, data)) return
+      await actual.writeAtomic(path, data)
+    },
   }
 })
 
@@ -49,6 +55,7 @@ async function freshRoot(): Promise<string> {
 afterEach(async () => {
   gates.renameOverride = null
   gates.syncOverride = null
+  gates.writeOverride = null
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
@@ -134,6 +141,82 @@ it('leaves an unmaterialized tree eligible for bootstrap after serialization fai
     unit: { name: 'batch', version: 1 }, global: null, tables: { t: { saved: { v: 1 } } },
   }))
   expect((await unit.loadAll()).tables['t']).toEqual({ saved: { v: 1 } })
+})
+
+it('resumes a partially completed legacy bootstrap after restart and migrates the global slot', async () => {
+  const root = await freshRoot()
+  const legacyPath = join(root, 'batch.json')
+  const legacy = JSON.stringify({
+    unit: { name: 'batch', version: 0 },
+    global: { theme: 'dark' },
+    tables: { t: { a: { v: 1 }, b: { v: 2 } } },
+  })
+  await writeFile(legacyPath, legacy)
+  const descriptor = { ...DESCRIPTOR, compatibleVersions: [0] }
+  const first = new JsonStorageBackend(root)
+  const firstUnit = await first.kv.open(descriptor)
+  let failed = false
+  gates.writeOverride = async (path, _data) => {
+    if (!failed && path.endsWith(join('t', 'b.json'))) {
+      failed = true
+      throw new Error('simulated interruption during legacy bootstrap')
+    }
+    return false
+  }
+
+  await expect(firstUnit.loadAll()).rejects.toThrow('simulated interruption')
+  expect(await readFile(join(root, 'batch', '.legacy-bootstrap'), 'utf8')).toBe('in-progress')
+  expect(await readFile(join(root, 'batch', 't', 'a.json'), 'utf8')).toContain('"v": 1')
+  await first.close()
+
+  gates.writeOverride = null
+  const reopened = new JsonStorageBackend(root)
+  onTestFinished(() => reopened.close())
+  const migrated = await (await reopened.kv.open(descriptor)).loadAll()
+  expect(migrated.tables['t']).toEqual({ a: { v: 1 }, b: { v: 2 } })
+  expect(migrated.global).toEqual({ theme: 'dark' })
+  expect(await readFile(join(root, 'batch', '.legacy-bootstrap'), 'utf8')).toBe('complete')
+  expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
+})
+
+it('ignores unsafe legacy keys before bootstrap without creating migrated files', async () => {
+  const root = await freshRoot()
+  const legacyPath = join(root, 'batch.json')
+  const legacy = JSON.stringify({
+    unit: { name: 'batch', version: 0 },
+    global: null,
+    tables: { t: { '../../escape': { v: 1 } } },
+  })
+  await writeFile(legacyPath, legacy)
+  const backend = new JsonStorageBackend(root)
+  onTestFinished(() => backend.close())
+  const unit = await backend.kv.open({ ...DESCRIPTOR, compatibleVersions: [0] })
+
+  await expect(unit.loadAll()).resolves.toEqual({ tables: { t: {} }, global: null })
+  expect(await readdir(root)).toEqual(['batch.json'])
+  expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
+})
+
+it('fails closed when an interrupted bootstrap source becomes unsafe', async () => {
+  const root = await freshRoot()
+  const unitDir = join(root, 'batch')
+  await mkdir(join(unitDir, 't'), { recursive: true })
+  await writeFile(join(unitDir, '.legacy-bootstrap'), 'in-progress')
+  const legacyPath = join(root, 'batch.json')
+  const legacy = JSON.stringify({
+    unit: { name: 'batch', version: 0 },
+    global: null,
+    tables: { t: { '../../escape': { v: 1 } } },
+  })
+  await writeFile(legacyPath, legacy)
+  const backend = new JsonStorageBackend(root)
+  onTestFinished(() => backend.close())
+  const unit = await backend.kv.open({ ...DESCRIPTOR, compatibleVersions: [0] })
+
+  await expect(unit.loadAll()).rejects.toMatchObject({ code: 'malformed-medium' })
+  expect(await readFile(join(unitDir, '.legacy-bootstrap'), 'utf8')).toBe('in-progress')
+  expect(await readdir(join(unitDir, 't'))).toEqual([])
+  expect(await readFile(legacyPath, 'utf8')).toBe(legacy)
 })
 
 it.each(['deleteRecord', 'deleteRecords'] as const)('keeps an emptied tree authoritative after %s, including reopen', async (operation) => {

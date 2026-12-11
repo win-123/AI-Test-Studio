@@ -5,9 +5,9 @@ Two runtime carriers coexist under ``runtime/``, both injected by the repo's
 
 - **exe (production)**: single-file Node executables named
   ``deepseek-harness-sdk-runtime-<platform>-<arch>`` for Linux/macOS and an
-  ``.exe`` counterpart for Windows. Each has a sibling ripgrep executable;
-  macOS also uses a sibling ``-spawn-helper``. The target machine needs no
-  Node installation.
+  ``.exe`` counterpart for Windows. Ripgrep is supplied by the matching
+  ``deepseek-harness-runtime-tools`` platform wheel; macOS also uses a sibling
+  ``-spawn-helper``. The target machine needs no Node installation.
 - **node (dev-only)**: the full deploy closure under ``runtime/node/``
   (``package.json`` + ``node_modules/``), executed as ``node
   runtime/node/runtime-bootstrap.mjs`` on a
@@ -33,6 +33,7 @@ from ._resources import validate_downloads, validate_resources, office_launch_ar
 PACKAGE_METADATA_FILENAME = "deepseek-harness-runtime.json"
 
 RUNTIME_MODE_ENV_VAR = "DSH_RUNTIME_MODE"
+RIPGREP_PATH_ENV_VAR = "DSH_INTERNAL_RIPGREP_PATH"
 
 _PLATFORM_TAGS = {"linux": "linux", "darwin": "macos", "win32": "win"}
 _ARCH_TAGS = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}
@@ -59,8 +60,8 @@ def bundled_runtime_path() -> Path:
     """Absolute path of the bundled single-file runtime executable for the current platform.
 
     Raises FileNotFoundError when the platform is unsupported, the executable
-    has not been placed into this package, the ripgrep sidecar or download
-    manifest is missing, or the required macOS spawn helper is missing.
+    has not been placed into this package, the download manifest is missing,
+    or the required macOS spawn helper is missing.
     Invalid download metadata raises ValueError. Missing executable messages name
     the acquisition routes (acquisition strategy is deliberately separate from
     this lookup interface, so an on-demand download can replace it without
@@ -74,16 +75,6 @@ def bundled_runtime_path() -> Path:
             f"deepseek-harness-runtime-bin is missing the runtime executable at {path}. "
             + _EXE_ACQUISITION_HINT
         )
-    ripgrep = (
-        path.with_name(f"{path.stem}-rg.exe")
-        if tag.startswith("win-")
-        else Path(f"{path}-rg")
-    )
-    if not ripgrep.is_file():
-        raise FileNotFoundError(
-            f"deepseek-harness-runtime-bin is missing the ripgrep sidecar at {ripgrep}. "
-            + _EXE_ACQUISITION_HINT
-        )
     if tag.startswith("macos-"):
         helper = Path(f"{path}-spawn-helper")
         if not helper.is_file():
@@ -93,6 +84,38 @@ def bundled_runtime_path() -> Path:
             )
     validate_downloads(path.with_name(tag), tag)
     return path
+
+
+def bundled_ripgrep_path() -> Path:
+    """Resolve ripgrep from the matching platform runtime-tools wheel."""
+    try:
+        from deepseek_harness_runtime_tools import bundled_ripgrep_path as resolve_tools_ripgrep
+    except ImportError as error:
+        raise FileNotFoundError(
+            "deepseek-harness-runtime-tools is not installed; reinstall the matching "
+            "deepseek-harness-runtime-bin wheel so pip can resolve its platform dependency"
+        ) from error
+    return resolve_tools_ripgrep()
+
+
+def configure_runtime_environment(env: dict[str, str]) -> dict[str, str]:
+    """Pass the separately launchable ripgrep path when a packaged carrier exists.
+
+    Tests and explicit custom-runtime launches may provide their own executable
+    without installing the platform wheel. In that case, leave the internal
+    override unset; the normal bundled-launch resolver remains responsible for
+    reporting a missing production runtime.
+    """
+    if env.get(RUNTIME_MODE_ENV_VAR) == "node":
+        env.pop(RIPGREP_PATH_ENV_VAR, None)
+        return env
+    try:
+        ripgrep = bundled_ripgrep_path()
+    except FileNotFoundError:
+        env.pop(RIPGREP_PATH_ENV_VAR, None)
+    else:
+        env[RIPGREP_PATH_ENV_VAR] = str(ripgrep)
+    return env
 
 
 def resolve_bundled_launch_args(mode: str | None = None) -> tuple[str, ...]:
@@ -155,7 +178,7 @@ def _node_launch_args() -> tuple[str, str]:
 
 def _download(resource: str) -> Path:
     result = subprocess.run(resolve_bundled_launch_args(), capture_output=True, encoding="utf-8",
-                            env={**os.environ, "DSH_RUNTIME_DOWNLOAD": resource})
+                            env=configure_runtime_environment({**os.environ, "DSH_RUNTIME_DOWNLOAD": resource}))
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or f"resource download failed with exit code {result.returncode}")
     path = json.loads(result.stdout)
@@ -202,6 +225,7 @@ def main() -> None:
             file=sys.stderr,
         )
         raise SystemExit(2)
+    configure_runtime_environment(os.environ)
     argv = (*resolve_bundled_launch_args(), *sys.argv[1:])
     if sys.platform == "win32":
         # Windows CRT exec does not replace the process; wait and preserve the runtime status.
@@ -212,6 +236,9 @@ def main() -> None:
 __all__ = [
     "PACKAGE_METADATA_FILENAME",
     "RUNTIME_MODE_ENV_VAR",
+    "RIPGREP_PATH_ENV_VAR",
+    "bundled_ripgrep_path",
+    "configure_runtime_environment",
     "bundled_package_dir",
     "bundled_runtime_path",
     "download_office",

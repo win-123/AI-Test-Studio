@@ -7,6 +7,7 @@ const { dependency, existsSync } = vi.hoisted(() => ({
 }))
 const originalPlatform = process.platform
 const originalExecPath = process.execPath
+const originalRipgrepPath = process.env.DSH_INTERNAL_RIPGREP_PATH
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
@@ -19,6 +20,7 @@ beforeEach(() => {
   vi.resetModules()
   existsSync.mockReset()
   dependency.rgPath = '/node_modules/@vscode/ripgrep/bin/rg'
+  delete process.env.DSH_INTERNAL_RIPGREP_PATH
   Reflect.deleteProperty(process, 'pkg')
   Reflect.deleteProperty(process.versions, 'electron')
   Reflect.defineProperty(process, 'platform', { configurable: true, enumerable: true, value: originalPlatform })
@@ -30,9 +32,29 @@ afterEach(() => {
   Reflect.deleteProperty(process.versions, 'electron')
   Reflect.defineProperty(process, 'platform', { configurable: true, enumerable: true, value: originalPlatform })
   process.execPath = originalExecPath
+  if (originalRipgrepPath === undefined) delete process.env.DSH_INTERNAL_RIPGREP_PATH
+  else process.env.DSH_INTERNAL_RIPGREP_PATH = originalRipgrepPath
 })
 
 describe('ripgrep resolution', () => {
+  it('prefers the Python SDK-provided absolute tool path', async () => {
+    const configured = '/python/site-packages/deepseek_harness_runtime_tools/bin/rg'
+    process.env.DSH_INTERNAL_RIPGREP_PATH = configured
+    existsSync.mockImplementation((path) => path === configured)
+    const { resolveRgPath } = await import('@deepseek-ai/dsh-util-ripgrep')
+
+    await expect(resolveRgPath()).resolves.toBe(configured)
+    expect(existsSync).toHaveBeenCalledWith(configured)
+  })
+
+  it('rejects a missing or relative Python SDK-provided tool path', async () => {
+    process.env.DSH_INTERNAL_RIPGREP_PATH = 'relative/rg'
+    const { resolveRgPath } = await import('@deepseek-ai/dsh-util-ripgrep')
+
+    await expect(resolveRgPath()).rejects.toThrow('existing absolute ripgrep executable')
+    expect(existsSync).not.toHaveBeenCalled()
+  })
+
   it('uses the native sidecar beside the current executable', async () => {
     Reflect.defineProperty(process, 'pkg', { configurable: true, value: {} })
     Reflect.defineProperty(process, 'platform', { configurable: true, enumerable: true, value: 'linux' })

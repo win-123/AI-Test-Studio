@@ -499,6 +499,7 @@ export async function executeUiAutomationAsset(
   let message = 'All UI automation steps passed.'
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
   let traceStarted = false
+  const containsSecretSteps = asset.steps.some(step => Boolean(step.secretRef))
 
   const emit = (event: Record<string, unknown>) => {
     if (events.length < 200) events.push(event)
@@ -515,9 +516,11 @@ export async function executeUiAutomationAsset(
       ignoreHTTPSErrors: false,
       viewport: { width: 1440, height: 900 },
     })
-    if (options.captureTrace === true) {
+    if (options.captureTrace === true && !containsSecretSteps) {
       await context.tracing.start({ screenshots: false, snapshots: false, sources: false })
       traceStarted = true
+    } else if (options.captureTrace === true && containsSecretSteps) {
+      emit({ type: 'trace_omitted', reason: 'secret_reference_present' })
     }
     const page = await context.newPage()
     const timeout = Math.min(MAX_EXECUTION_TIMEOUT_MS, Math.max(1_000, ...asset.steps.map(step => step.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS)))
@@ -539,6 +542,16 @@ export async function executeUiAutomationAsset(
     const closeOnAbort = () => { void browser?.close().catch(() => undefined) }
     signal.addEventListener('abort', closeOnAbort, { once: true })
     const mask = page.locator('input[type="password"], input[autocomplete="current-password"], input[autocomplete="new-password"], input[autocomplete="one-time-code"], input[autocomplete="cc-number"], input[autocomplete="cc-csc"], input[name*="password" i], input[name*="token" i], input[name*="secret" i], input[name*="otp" i], input[name*="verification" i], input[name*="authcode" i], input[name*="cvv" i], [aria-label*="password" i], [aria-label*="token" i], [aria-label*="secret" i], [aria-label*="otp" i], [aria-label*="verification" i], [aria-label*="cvv" i], [placeholder*="password" i], [placeholder*="token" i], [placeholder*="secret" i], [placeholder*="otp" i], [placeholder*="verification" i], [placeholder*="cvv" i], [aria-label*="密码" i], [aria-label*="验证码" i], [aria-label*="动态码" i], [aria-label*="口令" i], [aria-label*="令牌" i], [aria-label*="密钥" i], [aria-label*="安全码" i], [placeholder*="密码" i], [placeholder*="验证码" i], [placeholder*="动态码" i], [placeholder*="口令" i], [placeholder*="令牌" i], [placeholder*="密钥" i], [placeholder*="安全码" i], [data-sensitive], [data-private], [data-secret]')
+    const secretMasks = asset.steps.flatMap(step => step.secretRef && step.locator ? [getLocator(page, step)] : [])
+    // Some OTP / verification inputs expose sensitivity only through their visible
+    // wrapping label, not through input attributes. Mask those labels and any
+    // nested editable controls as well as the attribute-based selector above.
+    const sensitiveLabels = page.locator('label').filter({
+      hasText: /password|passcode|one[- ]?time|otp|verification|token|secret|api[_ -]?key|cvv|card number|security code|密码|口令|验证码|动态码|令牌|密钥|安全码/i,
+    })
+    const sensitiveLabelMask = sensitiveLabels
+    const sensitiveLabelControlsMask = sensitiveLabels.locator('input, textarea, [contenteditable="true"]')
+    const screenshotMasks = [mask, sensitiveLabelMask, sensitiveLabelControlsMask, ...secretMasks]
 
     try {
       for (let index = 0; index < asset.steps.length; index += 1) {
@@ -555,6 +568,9 @@ export async function executeUiAutomationAsset(
                 throw new Error('Navigation URL is not in the explicit origin allowlist.')
               }
               await page.goto(step.url, { waitUntil: 'domcontentloaded', timeout: stepTimeout })
+              if (!isAllowedUiAutomationUrl(page.url(), options.allowedOrigins, options.allowHttp)) {
+                throw new Error('Navigation ended outside the explicit origin allowlist.')
+              }
               break
             case 'click': await getLocator(page, step).click({ timeout: stepTimeout }); break
             case 'fill': {
@@ -573,7 +589,7 @@ export async function executeUiAutomationAsset(
             case 'assert': await assertStep(page, step, stepTimeout); break
             case 'screenshot': {
               const filePath = resolve(directory, `step-${index + 1}.png`)
-              await page.screenshot({ path: filePath, fullPage: true, animations: 'disabled', mask: [mask] })
+              await page.screenshot({ path: filePath, fullPage: true, animations: 'disabled', mask: screenshotMasks })
               evidence.push({ kind: 'screenshot', path: relativeArtifactPath(root, filePath), createdAt: new Date().toISOString() })
               break
             }
@@ -587,7 +603,7 @@ export async function executeUiAutomationAsset(
           emit({ type: 'step_failed', stepId: step.id, kind: step.kind, durationMs: Date.now() - stepStarted, message })
           try {
             const filePath = resolve(directory, 'failure.png')
-            await page.screenshot({ path: filePath, fullPage: true, animations: 'disabled', mask: [mask], timeout: 5_000 })
+            await page.screenshot({ path: filePath, fullPage: true, animations: 'disabled', mask: screenshotMasks, timeout: 5_000 })
             evidence.push({ kind: 'screenshot', path: relativeArtifactPath(root, filePath), createdAt: new Date().toISOString() })
           } catch { /* A failed browser must not hide the original step failure. */ }
           break

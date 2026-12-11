@@ -19,11 +19,12 @@
  *
  * Legacy bootstrap: when the new tree has no declared table directory or
  * global document, a whole-unit file `<root>/<name>.json` seeds
- * per-record documents, provided its stored unit version is in the accepted
- * set — a legacy file stamped with any other version is left alone and reads
- * as the empty unit. An existing declared table directory, even when empty,
- * or a declared global document suppresses the bootstrap for the whole unit.
- * The legacy file is never changed or deleted.
+ * per-record documents and the global slot, provided its stored unit version
+ * is in the accepted set. A durable in-progress marker lets a later open
+ * resume an interrupted copy; a complete marker prevents deleted records
+ * from being resurrected. An existing declared table directory, even when
+ * empty, or a declared global document suppresses a fresh bootstrap. The
+ * legacy file is never changed or deleted.
  * @module @deepseek-ai/dsh-storage-json/src/per-record-unit
  */
 
@@ -99,8 +100,26 @@ async function loadPerRecordState(descriptor: KvUnitDescriptor, dir: string): Pr
       }
       return false
     }))).some(Boolean)
-  if (!hasNewState) await bootstrapLegacyUnit(descriptor, dir, state)
+  const bootstrapState = await readBootstrapState(dir)
+  if (bootstrapState === 'in-progress' || (!hasNewState && bootstrapState === undefined)) {
+    await bootstrapLegacyUnit(descriptor, dir, state, bootstrapState === 'in-progress')
+  }
   return state
+}
+
+const LEGACY_BOOTSTRAP_MARKER = '.legacy-bootstrap'
+type LegacyBootstrapState = 'in-progress' | 'complete'
+
+/** Read the durable migration marker; an invalid marker must fail loud, not hide a partial migration. */
+async function readBootstrapState(dir: string): Promise<LegacyBootstrapState | undefined> {
+  try {
+    const state = await readFile(join(dir, LEGACY_BOOTSTRAP_MARKER), 'utf8')
+    if (state === 'in-progress' || state === 'complete') return state
+    throw new StorageError('malformed-medium', `invalid legacy bootstrap marker in '${dir}'`)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
 }
 
 /** The version stamps this unit reads as its own: current plus declared compatible versions. */
@@ -109,53 +128,106 @@ function acceptedStamps(descriptor: KvUnitDescriptor): readonly number[] {
 }
 
 /**
- * Bootstrap an unmaterialized per-record tree from a legacy whole-unit file
- * (`<root>/<name>.json`, the pre-per-record layout). Every declared-table
- * record is copied into a current-version document, while the legacy file is
- * retained unchanged. A missing, foreign (another unit's name), malformed,
- * or non-unit legacy file is left alone, and so is one whose stored unit
- * version is outside the accepted set — migrating records the owner never
- * vouched for would stamp them with the current version and turn a
- * discardable stale cache into schema failures at the domain layer. Other
- * read failures propagate.
+ * Bootstrap or resume a per-record tree from a legacy whole-unit file
+ * (`<root>/<name>.json`, the pre-per-record layout). Records and the optional
+ * global singleton are copied into current-version documents; the source is
+ * retained unchanged. A fresh bootstrap ignores missing, foreign, malformed,
+ * or unaccepted legacy files. Once marked in progress, a missing or invalid
+ * source fails loud rather than exposing a partial migration as complete.
  * @param descriptor - Static identity and shape of the unit.
  * @param dir - The per-record unit directory (`<root>/<name>`).
  * @param state - The empty tree state; bootstrapped records are added.
  */
-async function bootstrapLegacyUnit(descriptor: KvUnitDescriptor, dir: string, state: UnitState): Promise<void> {
+async function bootstrapLegacyUnit(
+  descriptor: KvUnitDescriptor,
+  dir: string,
+  state: UnitState,
+  resume = false,
+): Promise<void> {
   const legacyPath = join(dirname(dir), `${descriptor.name}.json`)
-  let text: string | undefined
+  let text: string
   try {
     text = await readFile(legacyPath, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !resume) return
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has no source file`)
+    }
+    throw error
+  }
+  // The legacy document is runtime data: only its unit header and table-map
+  // shape are checked here — record values are migrated as-is and validated
+  // by the domain layer's schemas.
+  let document: { unit?: { name?: unknown; version?: unknown }; tables?: unknown; global?: unknown }
+  try {
+    document = JSON.parse(text) as { unit?: { name?: unknown; version?: unknown }; tables?: unknown; global?: unknown }
+  } catch {
+    if (resume) throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has malformed source data`)
     return
   }
-  // The legacy document is runtime data: only `unit.name`, `unit.version`,
-  // and the tables map shape are checked here — the record values are
-  // migrated as-is and the domain layer's schemas judge them.
-  let document: { unit?: { name?: unknown; version?: unknown }; tables?: unknown }
-  try {
-    document = JSON.parse(text) as { unit?: { name?: unknown; version?: unknown }; tables?: unknown }
-  } catch {
-    return // Malformed legacy file: not ours to interpret or delete.
+  if (document.unit?.name !== descriptor.name) {
+    if (resume) throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has a foreign source file`)
+    return
   }
-  if (document.unit?.name !== descriptor.name) return
   const stamped = document.unit.version
-  if (typeof stamped !== 'number' || !acceptedStamps(descriptor).includes(stamped)) return
+  if (typeof stamped !== 'number' || !acceptedStamps(descriptor).includes(stamped)) {
+    if (resume) throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has an unsupported source version`)
+    return
+  }
   const tables = document.tables
-  if (typeof tables !== 'object' || tables === null) return
-  const recordsByTable = tables as Record<string, Record<string, unknown>>
+  if (typeof tables !== 'object' || tables === null || Array.isArray(tables)) {
+    if (resume) throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has an invalid tables map`)
+    return
+  }
+
+  const recordsByTable = tables as Record<string, unknown>
+  // Validate every path segment before creating the marker or writing any
+  // document. Legacy single-layout keys were opaque strings; per-record keys
+  // are filenames and must never escape the unit directory.
+  for (const [table, records] of Object.entries(recordsByTable)) {
+    if (!state.tables.has(table)) continue
+    if (typeof records !== 'object' || records === null || Array.isArray(records)) {
+      if (resume) {
+        throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' has an invalid record map for table '${table}'`)
+      }
+      return
+    }
+    for (const key of Object.keys(records)) {
+      if (!SAFE_KEY_RE.test(key)) {
+        if (resume) {
+          throw new StorageError('malformed-medium', `incomplete legacy bootstrap for '${descriptor.name}' contains an unsafe key in table '${table}'`)
+        }
+        return
+      }
+    }
+  }
+
+  // Publish an in-progress marker before the first record. If the process
+  // stops midway, the next open resumes by filling missing documents. The
+  // complete marker prevents deleted records from being resurrected later.
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  if (!resume) await writeAtomic(join(dir, LEGACY_BOOTSTRAP_MARKER), 'in-progress')
+
   for (const [table, records] of Object.entries(recordsByTable)) {
     const target = state.tables.get(table)
-    if (target === undefined) continue
+    if (target === undefined || typeof records !== 'object' || records === null || Array.isArray(records)) continue
     for (const [key, value] of Object.entries(records)) {
+      if (target.has(key)) continue
       const path = join(dir, table, `${key}.json`)
       await mkdir(dirname(path), { recursive: true, mode: 0o700 })
       await writeAtomic(path, serializeRecord(descriptor.version, value))
       target.set(key, value)
     }
   }
+
+  // The old whole-unit format also carries the global singleton. Preserve it
+  // when the current descriptor declares one; null remains the never-written sentinel.
+  if (descriptor.hasGlobal && state.global === null
+    && document.global !== null && document.global !== undefined) {
+    await writeAtomic(join(dir, 'global.json'), serializeRecord(descriptor.version, document.global))
+    state.global = document.global
+  }
+  await writeAtomic(join(dir, LEGACY_BOOTSTRAP_MARKER), 'complete')
 }
 
 /**

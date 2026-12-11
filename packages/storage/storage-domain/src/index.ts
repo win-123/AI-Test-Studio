@@ -141,6 +141,22 @@ export class DomainFacility {
           }
           tables.set(table, records)
         }
+        // Copy historical table names into their canonical tables. Each record is
+        // committed independently; if opening is interrupted, the next open skips
+        // keys already copied. Legacy records are intentionally retained.
+        for (const [legacyTable, currentTable] of Object.entries(spec.legacyTables ?? {})) {
+          const target = tables.get(currentTable)
+          const tableSpec = spec.tables[currentTable]
+          if (target === undefined || tableSpec === undefined) {
+            throw new Error(`domain '${spec.name}' migration target '${currentTable}' is not declared`)
+          }
+          for (const [key, raw] of Object.entries(snapshot.tables[legacyTable] ?? {})) {
+            if (target.has(key)) continue
+            const parsed = parseRecord(spec.name, currentTable, key, () => tableSpec.valueSchema.parse(raw))
+            await unit.putRecord(currentTable, key, parsed)
+            target.set(key, parsed)
+          }
+        }
         // A null stored global means "never written": serve `initial` without
         // materializing it — the first `set` writes.
         const globalSpec = spec.global

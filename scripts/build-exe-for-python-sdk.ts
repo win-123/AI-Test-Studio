@@ -79,6 +79,14 @@ const PUBLISHED_PAYLOAD_IGNORES = [
   '**/node_modules/@deepseek-ai/dsh/docs/**',
 ]
 
+/** Dependency test suites and package-manager plugin bundles are not runtime assets. */
+const PUBLISHED_TEST_IGNORES = [
+  '**/node_modules/**/test/**',
+  '**/node_modules/**/tests/**',
+  '**/node_modules/**/__tests__/**',
+  '**/node_modules/**/.yarn/plugins/**',
+]
+
 const PLATFORMS = ['linux', 'macos', 'win'] as const
 const ARCHES = ['x64', 'arm64'] as const
 type Platform = (typeof PLATFORMS)[number]
@@ -354,6 +362,7 @@ class SingleExeBuild {
     const patch = { bin: ENTRY_BIN, pkg: { assets: ASSET_GLOBS, ignore: [
       ...OFFICE_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
+      ...PUBLISHED_TEST_IGNORES,
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,
       ...['packages', 'apps', 'vendor', 'native', 'scripts'].map(directory => `${join(root, directory).replaceAll('\\', '/')}/**`),
       `${root.replaceAll('\\', '/')}/tsconfig*.json`,
@@ -421,7 +430,24 @@ class SingleExeBuild {
     if (!this.cli.dryRun && !existsSync(product)) {
       throw new Error(`build-exe-for-python-sdk: product ${product} is missing after the pkg run; inspect ${this.outDir}.`)
     }
+    // Keep the pkg SEA carrier byte-for-byte intact after injection. Linux CI
+    // confirms that the fresh executable starts successfully, but stripping even
+    // debug-only ELF sections makes the relocated, installed-wheel executable
+    // terminate with SIGILL. The ripgrep sidecar is stripped independently below.
+    if (!this.cli.dryRun) await this.run('pre-packaging executable startup smoke', product, ['--help'])
     const ripgrep = await this.copyRipgrepSidecar(target, product)
+    // ripgrep is shipped as a separate Linux ELF sidecar, so stripping only the
+    // Node carrier leaves its debug sections inside the same PyPI wheel.
+    // Keep its dynamic symbols and executable sections intact as well.
+    if (!this.cli.dryRun && target.platform === 'linux') {
+      const before = statSync(ripgrep).size
+      await this.run('strip ripgrep debug sections', 'strip', ['--strip-debug', ripgrep])
+      const after = statSync(ripgrep).size
+      if (after > before) {
+        throw new Error(`build-exe-for-python-sdk: stripping ripgrep debug sections unexpectedly grew the Linux sidecar (${before} -> ${after} bytes).`)
+      }
+      console.log(`build-exe-for-python-sdk: stripped Linux ripgrep debug sections (${before} -> ${after} bytes; saved ${before - after}).`)
+    }
     const resources = join(this.outDir, `${target.platform}-${target.arch}`)
     if (this.cli.dryRun) {
       console.log(`build-exe-for-python-sdk: [dry-run] lock optional resource downloads in ${resources}`)

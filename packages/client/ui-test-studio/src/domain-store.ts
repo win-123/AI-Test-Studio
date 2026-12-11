@@ -97,6 +97,15 @@ export const secretMetadataSchema = z.object({
 }).strict()
 export interface StoredSecret { id: string; name: string; updatedAt: string }
 
+/** Find an exact secret reference anywhere in a persisted JSON-shaped record. */
+export function containsSecretReference(value: unknown, secretId: string): boolean {
+  if (Array.isArray(value)) return value.some(item => containsSecretReference(item, secretId))
+  if (value === null || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  if (record.$secret === secretId || record.secretRef === secretId) return true
+  return Object.values(record).some(item => containsSecretReference(item, secretId))
+}
+
 export const executionRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
@@ -115,20 +124,25 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 6 adds optional project/scenario references to API execution history.
- * Older v1-v5 workspace records remain readable.
+ * Version 7 migrates the three historical camelCase tables to canonical
+ * snake_case names. Version 6 added optional project/scenario references.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 6,
-  compatibleVersions: [1, 2, 3, 4, 5],
+  version: 7,
+  compatibleVersions: [1, 2, 3, 4, 5, 6],
   layout: 'per-record',
+  legacyTables: {
+    requirementAnalyses: 'requirement_analyses',
+    uiAutomationAssets: 'ui_automation_assets',
+    uiAutomationRuns: 'ui_automation_runs',
+  },
   tables: {
     projects: domainTable<string, StoredProject>(projectRecordSchema),
     requirements: domainTable<string, StoredRequirement>(requirementRecordSchema),
-    requirementAnalyses: domainTable<string, z.infer<typeof requirementAnalysisRecordSchema>>(requirementAnalysisRecordSchema),
-    uiAutomationAssets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
-    uiAutomationRuns: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
+    requirement_analyses: domainTable<string, z.infer<typeof requirementAnalysisRecordSchema>>(requirementAnalysisRecordSchema),
+    ui_automation_assets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
+    ui_automation_runs: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),

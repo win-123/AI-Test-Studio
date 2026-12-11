@@ -13,6 +13,7 @@ authors = [{ name = "DeepSeek" }]
 dependencies = [
   "pydantic>=2.12,<3",
   "deepseek-harness-runtime-bin==0.0.0.dev0",
+  "deepseek-harness-runtime-tools==0.0.0.dev0",
 ]
 
 [project.urls]
@@ -37,3 +38,4 @@ core-metadata-version = "2.4"
 # of freezing a wheel snapshot.
 [tool.uv.sources]
 deepseek-harness-runtime-bin = { path = "../sdk-runtime", editable = true }
+deepseek-harness-runtime-tools = { path = "../sdk-runtime-tools", editable = true }

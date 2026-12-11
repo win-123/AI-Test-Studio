@@ -1,0 +1,269 @@
+import { describe, expect, it } from 'vitest';
+import { buildJavaCallGraph } from '../src/call-graph.js';
+import type { JavaParsedSource } from '../src/parser.js';
+
+function source(overrides: Partial<JavaParsedSource> = {}): JavaParsedSource {
+  const type = {
+    id: 'A#class:0', kind: 'classDeclaration' as const, name: 'A', ownerId: null,
+    qualifiedName: 'demo.A', signature: null, type: null, modifiers: [], annotations: [],
+    isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+    range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 10 },
+  };
+  const caller = {
+    id: 'A#method:caller:1', kind: 'methodDeclaration' as const, name: 'caller', ownerId: type.id,
+    qualifiedName: 'demo.A.caller', signature: 'caller()', type: null, modifiers: [], annotations: [],
+    isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+    range: { startOffset: 10, endOffset: 50, startLine: 2, endLine: 5 },
+  };
+  const target = {
+    ...caller, id: 'A#method:work:2', name: 'work', qualifiedName: 'demo.A.work',
+    signature: 'work(String)', range: { startOffset: 60, endOffset: 90, startLine: 7, endLine: 9 },
+  };
+  return {
+    path: 'src/A.java', parser: { id: 'tree-sitter-java', grammarVersion: '0.23.5' },
+    packageName: 'demo', imports: [], declarations: [type, caller, target],
+    callSites: [{ id: 'call-1', kind: 'methodInvocation', callerDeclarationId: caller.id,
+      name: 'work', receiver: null, argumentCount: 1, argumentTypes: ['java.lang.String'],
+      range: { startOffset: 20, endOffset: 30, startLine: 3, endLine: 3 } }],
+    diagnostics: [], ...overrides,
+  };
+}
+
+describe('Java source-local call graph', () => {
+  it('resolves a unique same-type method when argument type evidence is complete', () => {
+    const graph = buildJavaCallGraph([source()]);
+    expect(graph.nodes).toHaveLength(2);
+    expect(graph.edges).toMatchObject([{ resolution: 'resolved', targetId: 'A#method:work:2', reason: 'same-type-match' }]);
+    expect(graph.resolvedCount).toBe(1);
+  });
+
+  it('does not label an arity-only match as resolved when argument types are unknown', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.argumentTypes = [null];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+    });
+    expect(graph.resolvedCount).toBe(0);
+  });
+
+  it('rejects a same-arity overload when a known primitive argument cannot match a String parameter', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.argumentTypes = ['int'];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'no-local-target',
+    });
+    expect(graph.resolvedCount).toBe(0);
+  });
+
+  it('uses known literal types to select a compatible overload', () => {
+    const parsed = source();
+    const method = parsed.declarations.find(declaration => declaration.id === 'A#method:work:2');
+    const call = parsed.callSites[0];
+    if (!method || !call) throw new Error('Call graph fixture is incomplete');
+    parsed.declarations.push({ ...method, id: 'A#method:work:int', signature: 'work(int)' });
+    call.argumentTypes = ['int'];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: 'A#method:work:int',
+    });
+  });
+
+  it('does not guess when overload arity is unavailable', () => {
+    const parsed = source();
+    const existingTarget = parsed.declarations.find(declaration => declaration.id === 'A#method:work:2');
+    const call = parsed.callSites[0];
+    if (!existingTarget || !call) throw new Error('Call graph fixture is incomplete');
+    parsed.declarations.push({ ...existingTarget, id: 'A#method:work:3', signature: 'work(Integer)' });
+    call.argumentCount = null;
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+    });
+    expect(graph.resolvedCount).toBe(0);
+  });
+
+  it('leaves external or dynamic receivers unresolved', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.receiver = 'paymentService';
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'external-or-dynamic-receiver' });
+  });
+
+  it('resolves a type-qualified call into another selected source file', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'BillingService';
+    call.name = 'charge';
+    const callerType = callerSource.declarations[0];
+    if (!callerType) throw new Error('Type fixture is incomplete');
+    const targetType = { ...callerType, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.BillingService' };
+    const existingMethod = callerSource.declarations[2];
+    if (!existingMethod) throw new Error('Method fixture is incomplete');
+    const targetMethod = { ...existingMethod, id: 'Billing#method:charge:1', name: 'charge', qualifiedName: 'demo.BillingService.charge', ownerId: targetType.id, signature: 'charge(String)' };
+    const billingSource: JavaParsedSource = { ...source(), path: 'src/BillingService.java', declarations: [targetType, targetMethod], callSites: [], imports: [], packageName: 'demo' };
+    const graph = buildJavaCallGraph([callerSource, billingSource]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'resolved', targetId: targetMethod.id, reason: 'cross-file-type-match' });
+  });
+
+  it('resolves a fully qualified type receiver across selected source files', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'demo.billing.BillingService';
+    call.name = 'charge';
+    const base = callerSource.declarations[0];
+    const method = callerSource.declarations[2];
+    if (!base || !method) throw new Error('Billing fixture is incomplete');
+    const targetType = { ...base, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.billing.BillingService' };
+    const targetMethod = { ...method, id: 'Billing#method:charge:1', name: 'charge', qualifiedName: 'demo.billing.BillingService.charge', ownerId: targetType.id, signature: 'charge(String)' };
+    const billingSource: JavaParsedSource = {
+      ...source(), path: 'src/BillingService.java', packageName: 'demo.billing',
+      declarations: [targetType, targetMethod], imports: [], callSites: [],
+    };
+    const graph = buildJavaCallGraph([callerSource, billingSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: targetMethod.id, reason: 'cross-file-type-match',
+    });
+  });
+
+  it('does not match wildcard imports by a partial package-name prefix', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'BillingService';
+    call.name = 'charge';
+    callerSource.imports = [{ name: 'demo.billing.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } }];
+    const base = source().declarations[0];
+    const method = source().declarations[2];
+    if (!base || !method) throw new Error('Billing fixture is incomplete');
+    const wrongPackage: JavaParsedSource = { ...source(), path: 'src/BillingService.java', packageName: 'demo.billingExtra', declarations: [{ ...base, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.billingExtra.BillingService' }, { ...method, id: 'Billing#method:charge:1', name: 'charge', qualifiedName: 'demo.billingExtra.BillingService.charge', ownerId: 'Billing#class:0' }], imports: [], callSites: [] };
+    const graph = buildJavaCallGraph([callerSource, wrongPackage]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null });
+  });
+
+  it('does not resolve super calls to methods declared on the current type', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'super';
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'unsupported-super-dispatch' });
+  });
+
+  it('resolves explicit super calls to a unique direct-superclass declaration', () => {
+    const childSource = source();
+    const childType = childSource.declarations[0];
+    const call = childSource.callSites[0];
+    if (!childType || !call) throw new Error('Child fixture is incomplete');
+    childType.superClass = 'BasePaymentService';
+    call.receiver = 'super';
+    call.name = 'work';
+    const parentType = {
+      ...childType, id: 'Base#class:0', name: 'BasePaymentService',
+      qualifiedName: 'demo.BasePaymentService', superTypes: [],
+    };
+    const parentMethod = {
+      ...childSource.declarations[2]!, id: 'Base#method:work:1',
+      ownerId: parentType.id, qualifiedName: 'demo.BasePaymentService.work',
+    };
+    const parentSource: JavaParsedSource = {
+      ...source(), path: 'src/BasePaymentService.java',
+      declarations: [parentType, parentMethod], callSites: [],
+    };
+    const graph = buildJavaCallGraph([childSource, parentSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: parentMethod.id, reason: 'superclass-declaration-match',
+    });
+  });
+
+  it('does not guess when a simple receiver name is ambiguous across packages', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.receiver = 'BillingService';
+    callerSource.imports = [
+      { name: 'one.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } },
+      { name: 'two.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } },
+    ];
+    const makeBilling = (path: string, packageName: string, id: string): JavaParsedSource => {
+      const base = source().declarations[0];
+      if (!base) throw new Error('Type fixture is incomplete');
+      return { ...source(), path, packageName, declarations: [{ ...base, id, name: 'BillingService', qualifiedName: packageName + '.BillingService' }], callSites: [], imports: [] };
+    };
+    const graph = buildJavaCallGraph([callerSource, makeBilling('one/BillingService.java', 'one', 'one#BillingService'), makeBilling('two/BillingService.java', 'two', 'two#BillingService')]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'ambiguous', targetId: null, reason: 'ambiguous-type-receiver' });
+  });
+
+  it('resolves an explicitly imported constructor across source files', () => {
+    const callerSource = source();
+    const call = callerSource.callSites[0];
+    if (!call) throw new Error('Call fixture is incomplete');
+    call.kind = 'objectCreationExpression';
+    call.name = 'BillingService';
+    call.receiver = null;
+    callerSource.imports = [{
+      name: 'demo.billing.BillingService', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
+    }];
+    const type = callerSource.declarations[0];
+    if (!type) throw new Error('Type fixture is incomplete');
+    const billingType = { ...type, id: 'Billing#class:0', name: 'BillingService', qualifiedName: 'demo.billing.BillingService' };
+    const constructor = {
+      ...callerSource.declarations[1]!,
+      id: 'Billing#constructor:1', kind: 'constructorDeclaration' as const,
+      name: 'BillingService', qualifiedName: 'demo.billing.BillingService.BillingService',
+      ownerId: billingType.id, signature: 'BillingService(String)',
+    };
+    const billingSource: JavaParsedSource = {
+      ...source(), path: 'src/BillingService.java', packageName: 'demo.billing',
+      imports: [], declarations: [billingType, constructor], callSites: [],
+    };
+    const graph = buildJavaCallGraph([callerSource, billingSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: constructor.id, reason: 'cross-file-constructor-match',
+    });
+  });
+
+  it('does not resolve a unique constructor when argument type evidence is incomplete', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    const type = parsed.declarations[0];
+    if (!call || !type) throw new Error('Constructor fixture is incomplete');
+    call.kind = 'objectCreationExpression';
+    call.name = 'A';
+    call.argumentCount = 1;
+    call.argumentTypes = [null];
+    parsed.declarations.push({
+      ...parsed.declarations[1]!,
+      id: 'A#constructor:1',
+      kind: 'constructorDeclaration',
+      name: 'A',
+      qualifiedName: 'demo.A.A',
+      ownerId: type.id,
+      signature: 'A(String)',
+    });
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+    });
+    expect(graph.resolvedCount).toBe(0);
+  });
+
+  it('keeps call sites without a caller declaration out of the graph', () => {
+    const parsed = source();
+    const call = parsed.callSites[0];
+    if (!call) throw new Error('Call graph fixture is incomplete');
+    call.callerDeclarationId = null;
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges).toEqual([]);
+  });
+});

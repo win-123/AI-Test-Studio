@@ -8,6 +8,10 @@ import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { isSea } from 'node:sea'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+const diagnostics = process.env.DSH_RUNTIME_DIAGNOSTICS === '1'
+const mark = stage => { if (diagnostics) console.error(`[dsh-runtime] ${stage}`) }
+mark('bootstrap module entered')
+
 const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'win' : process.platform
 const resourceDirectory = join(isSea() ? dirname(process.execPath) : dirname(dirname(fileURLToPath(import.meta.url))), `${platform}-${process.arch}`)
 let downloads
@@ -22,34 +26,45 @@ if (existsSync(join(resourceDirectory, 'downloads.json'))) {
 
 /** Publish a complete immutable resource directory; overlapping downloads may share the winner. */
 async function downloadResource(kind) {
+  mark(`download ${kind}: start`)
   if (downloads === undefined) throw new Error('runtime download manifest is missing; rebuild or reinstall the runtime wheel')
   const destination = join(cache, kind)
   if (!existsSync(join(destination, 'complete'))) {
     await mkdir(cache, { recursive: true })
+    mark(`download ${kind}: cache ready`)
     const staging = await mkdtemp(join(cache, `.${kind}-`))
     let disposeProxy
     try {
+      mark(`download ${kind}: loading proxy`)
       const { installProxyFromEnvironment } = await import('@deepseek-ai/dsh-http-proxy')
+      mark(`download ${kind}: installing proxy`)
       disposeProxy = await installProxyFromEnvironment({ get(name) {
         const value = process.env[name]
         return value === undefined ? undefined : { value }
       } }, message => console.error(message))
+      mark(`download ${kind}: loading resource helpers`)
       const { downloadNodeRuntime, preparePrimaryRuntime } = await import('./primary-runtime.mjs')
+      mark(`download ${kind}: resource helpers loaded`)
       const archives = join(cache, 'archives')
       if (kind === 'office') {
-        const { downloadOfficeSidecar } = await import('./office-sidecar.mjs')
+        mark('download office: downloading standalone Node')
         await downloadNodeRuntime(downloads.target, join(staging, 'node'), archives)
+        mark('download office: standalone Node ready; downloading npm sidecar')
+        const { downloadOfficeSidecar } = await import('./office-sidecar.mjs')
         await downloadOfficeSidecar(downloads.office, staging, archives)
+        mark('download office: npm sidecar ready')
       } else {
         await preparePrimaryRuntime({ target: downloads.target, output: staging, cache: archives,
           version: downloads.version, pnpmArchive: downloads.pnpm })
       }
+      mark(`download ${kind}: payload prepared; publishing cache`)
       await writeFile(join(staging, 'complete'), downloads.identity)
       try { await rename(staging, destination) } catch (error) {
         if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code)
           || await readFile(join(destination, 'complete'), 'utf8') !== downloads.identity) throw error
       }
     } finally {
+      mark(`download ${kind}: cleaning up`)
       try { await disposeProxy?.() } finally { await rm(staging, { recursive: true, force: true }) }
     }
   }

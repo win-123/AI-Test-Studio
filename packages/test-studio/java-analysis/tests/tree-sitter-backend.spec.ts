@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import type { TreeSitterJavaNode, TreeSitterJavaParser } from '../src/tree-sitter-backend.js';
+import { createTreeSitterJavaBackend } from '../src/tree-sitter-backend.js';
+import { parseJavaSource } from '../src/parser.js';
+
+function node(
+  type: string,
+  text: string,
+  startIndex: number,
+  endIndex: number,
+  namedChildren: TreeSitterJavaNode[] = [],
+  fields: Record<string, TreeSitterJavaNode | null> = {},
+  hasError = false,
+): TreeSitterJavaNode {
+  return {
+    type, text, startIndex, endIndex,
+    startPosition: { row: 0, column: startIndex },
+    endPosition: { row: 0, column: endIndex },
+    namedChildren, hasError,
+    childForFieldName: name => fields[name] ?? null,
+  };
+}
+
+function parser(rootNode: TreeSitterJavaNode): TreeSitterJavaParser {
+  return { parse: () => ({ rootNode }) };
+}
+
+describe('Tree-sitter Java backend mapping', () => {
+  it('maps package, imports, declarations and call sites', () => {
+    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { void run() { svc.charge(/* note */ id); new Request(id); } }';
+    const at = (fragment: string, from = 0): number => {
+      const value = sourceText.indexOf(fragment, from);
+      if (value < 0) throw new Error(`Fixture text not found: ${fragment}`);
+      return value;
+    };
+    const packageStart = at('package com.acme;');
+    const importStart = at('import static');
+    const classStart = at('class Pay');
+    const methodStart = at('void run');
+    const bodyStart = at('{', methodStart);
+    const callStart = at('svc.charge(/* note */ id)');
+    const creationStart = at('new Request(id)');
+    const classEnd = sourceText.length;
+    const pkg = node('package_declaration', 'package com.acme;', packageStart, packageStart + 'package com.acme;'.length);
+    const importText = 'import static java.util.Collections.*;';
+    const imported = node('import_declaration', importText, importStart, importStart + importText.length);
+    const methodName = node('identifier', 'run', at('run', methodStart), at('run', methodStart) + 3);
+    const returnType = node('void_type', 'void', methodStart, methodStart + 4);
+    const parameterList = node('formal_parameters', '()', at('()', methodStart), at('()', methodStart) + 2);
+    const receiver = node('identifier', 'svc', callStart, callStart + 3);
+    const callName = node('identifier', 'charge', callStart + 4, callStart + 10);
+    const argsStart = callStart + 'svc.charge'.length;
+    const commentStart = at('/* note */', argsStart);
+    const argumentStart = at('id', commentStart);
+    const argsEnd = argumentStart + 2;
+    const args = node('argument_list', sourceText.slice(argsStart, argsEnd + 1), argsStart, argsEnd + 1, [
+      node('block_comment', '/* note */', commentStart, commentStart + '/* note */'.length),
+      node('identifier', 'id', argumentStart, argsEnd),
+    ]);
+    const callText = 'svc.charge(/* note */ id)';
+    const call = node('method_invocation', callText, callStart, callStart + callText.length,
+      [receiver, callName, args], { object: receiver, name: callName, arguments: args });
+    const createdTypeStart = creationStart + 'new '.length;
+    const createdType = node('type_identifier', 'Request', createdTypeStart, createdTypeStart + 7);
+    const createdArgsStart = createdTypeStart + 7;
+    const createdArgs = node('argument_list', '(id)', createdArgsStart, createdArgsStart + 4, [
+      node('identifier', 'id', createdArgsStart + 1, createdArgsStart + 3),
+    ]);
+    const creation = node('object_creation_expression', 'new Request(id)', creationStart,
+      creationStart + 'new Request(id)'.length, [createdType, createdArgs],
+      { type: createdType, arguments: createdArgs });
+    const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation]);
+    const method = node('method_declaration', sourceText.slice(methodStart, classEnd - 1), methodStart, classEnd - 1,
+      [returnType, methodName, parameterList, body], { name: methodName, type: returnType, parameters: parameterList });
+    const baseTypeStart = at('BasePay', classStart);
+    const baseType = node('type_identifier', 'BasePay', baseTypeStart, baseTypeStart + 'BasePay'.length);
+    const superclassStart = at('extends BasePay', classStart);
+    const superclass = node('superclass', 'extends BasePay', superclassStart, baseTypeStart + 'BasePay'.length, [baseType]);
+    const contractTypeStart = at('Payable', classStart);
+    const contractType = node('type_identifier', 'Payable', contractTypeStart, contractTypeStart + 'Payable'.length);
+    const interfacesList = node('type_list', 'Payable', contractTypeStart, contractTypeStart + 'Payable'.length, [contractType]);
+    const interfacesStart = at('implements Payable', classStart);
+    const interfaces = node('super_interfaces', 'implements Payable', interfacesStart, contractTypeStart + 'Payable'.length, [interfacesList]);
+    const classNameStart = classStart + 'class '.length;
+    const className = node('identifier', 'Pay', classNameStart, classNameStart + 3);
+    const classBodyStart = at('{', classStart);
+    const classBody = node('class_body', sourceText.slice(classBodyStart), classBodyStart, classEnd, [method]);
+    const klass = node('class_declaration', sourceText.slice(classStart), classStart, classEnd,
+      [className, superclass, interfaces, classBody], { name: className, body: classBody, superclass, interfaces });
+    const root = node('program', sourceText, 0, sourceText.length, [pkg, imported, klass]);
+    const result = parseJavaSource({
+      path: 'src/Pay.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(root)));
+
+    expect(result.packageName).toBe('com.acme');
+    expect(result.imports).toMatchObject([{ name: 'java.util.Collections.*', isStatic: true, isWildcard: true }]);
+    expect(result.declarations.map(item => item.qualifiedName)).toEqual(['com.acme.Pay', 'com.acme.Pay.run']);
+    expect(result.declarations[0]).toMatchObject({
+      superClass: 'BasePay', interfaces: ['Payable'], superTypes: ['BasePay', 'Payable'],
+    });
+    expect(result.callSites).toHaveLength(2);
+    expect(result.callSites[0]).toMatchObject({
+      kind: 'methodInvocation', name: 'charge', receiver: 'svc', argumentCount: 1, argumentTypes: [null],
+      callerDeclarationId: result.declarations[1]?.id,
+    });
+    expect(result.callSites[1]).toMatchObject({
+      kind: 'objectCreationExpression', name: 'Request', argumentCount: 1,
+      callerDeclarationId: result.declarations[1]?.id,
+    });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('maps interface extends clauses to interface relations, not superclass', () => {
+    const sourceText = 'interface Combined extends Readable, Writable {}';
+    const name = node('identifier', 'Combined', 10, 18);
+    const first = node('type_identifier', 'Readable', 27, 35);
+    const second = node('type_identifier', 'Writable', 37, 45);
+    const list = node('type_list', 'Readable, Writable', 27, 45, [first, second]);
+    const extendsClause = node('extends_interfaces', 'extends Readable, Writable', 19, 45, [list]);
+    const body = node('interface_body', '{}', 46, 48);
+    const declaration = node('interface_declaration', sourceText, 0, sourceText.length,
+      [name, extendsClause, body], { name, body });
+    const root = node('program', sourceText, 0, sourceText.length, [declaration]);
+    const result = parseJavaSource({
+      path: 'src/Combined.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(root)));
+    expect(result.declarations[0]).toMatchObject({
+      kind: 'interfaceDeclaration', interfaces: ['Readable', 'Writable'],
+      superTypes: ['Readable', 'Writable'],
+    });
+    expect(result.declarations[0]?.superClass).toBeUndefined();
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('converts Tree-sitter UTF-8 byte offsets into JavaScript UTF-16 offsets', () => {
+    const prefix = '// 注释🙂 ';
+    const sourceText = `${prefix}class A {}`;
+    const byteStart = new TextEncoder().encode(prefix).byteLength;
+    const byteLength = new TextEncoder().encode(sourceText).byteLength;
+    const className = node('identifier', 'A', byteStart + 6, byteStart + 7);
+    const klass = node('class_declaration', 'class A {}', byteStart, byteLength, [className], { name: className });
+    const root = node('program', sourceText, 0, byteLength, [klass]);
+    const result = parseJavaSource({
+      path: 'src/Unicode.java', content: sourceText, byteLength,
+    }, createTreeSitterJavaBackend(parser(root)));
+
+    expect(result.declarations[0]?.range.startOffset).toBe(prefix.length);
+    expect(result.declarations[0]?.range.endOffset).toBe(sourceText.length);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('rejects an unexpected root and grammar-recovered syntax errors', () => {
+    const wrongRoot = node('compilation_unit', '', 0, 0);
+    expect(() => createTreeSitterJavaBackend(parser(wrongRoot)).parse('', 'src/A.java')).toThrow(/Unexpected Java grammar root/);
+    const recovered = node('program', 'class A {', 0, 9, [], {}, true);
+    expect(() => createTreeSitterJavaBackend(parser(recovered)).parse('class A {', 'src/A.java')).toThrow(/syntax errors/);
+  });
+
+  it('expands multi-variable fields into separate declarations', () => {
+    const nameA = node('identifier', 'first', 10, 15);
+    const nameB = node('identifier', 'second', 17, 23);
+    const varA = node('variable_declarator', 'first = 1', 10, 19, [nameA], { name: nameA });
+    const varB = node('variable_declarator', 'second = 2', 20, 30, [nameB], { name: nameB });
+    const type = node('type_identifier', 'int', 6, 9);
+    const fieldDecl = node('field_declaration', 'int first = 1, second = 2;', 6, 31, [type, varA, varB], { type });
+    const klassName = node('identifier', 'A', 0, 1);
+    const klass = node('class_declaration', 'class A { ... }', 0, 31, [klassName, fieldDecl], { name: klassName });
+    const sourceText = 'class A { int first = 1, second = 2; }';
+    const root = node('program', sourceText, 0, sourceText.length, [klass]);
+    const result = parseJavaSource({
+      path: 'src/A.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(root)));
+    expect(result.declarations.filter(item => item.kind === 'fieldDeclaration').map(item => item.name))
+      .toEqual(['first', 'second']);
+  });
+  it('releases the Tree-sitter tree after successful mapping', () => {
+    let deleted = 0;
+    const root = node('program', '', 0, 0);
+    const backend = createTreeSitterJavaBackend({
+      parse: () => ({ rootNode: root, delete: () => { deleted += 1; } }),
+    });
+    expect(backend.parse('', 'src/Empty.java').kind).toBe('compilationUnit');
+    expect(deleted).toBe(1);
+  });
+
+  it('releases the Tree-sitter tree when mapping rejects invalid syntax', () => {
+    let deleted = 0;
+    const root = node('compilation_unit', '', 0, 0);
+    const backend = createTreeSitterJavaBackend({
+      parse: () => ({ rootNode: root, delete: () => { deleted += 1; } }),
+    });
+    expect(() => backend.parse('', 'src/Invalid.java')).toThrow(/Unexpected Java grammar root/);
+    expect(deleted).toBe(1);
+  });
+
+});

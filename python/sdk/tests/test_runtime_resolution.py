@@ -59,6 +59,46 @@ def _resource_sidecars(executable: Path, native_targets: tuple[str, ...] = ("dar
     return office
 
 
+
+def test_configure_runtime_environment_passes_absolute_ripgrep_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir()
+    executable = runtime_dir / "deepseek-harness-sdk-runtime-linux-x64"
+    executable.touch()
+    sidecar = tmp_path / "tools" / "rg"
+    sidecar.parent.mkdir()
+    sidecar.touch()
+    monkeypatch.setattr(runtime, "bundled_ripgrep_path", lambda: sidecar)
+    _resource_sidecars(executable)
+    monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
+
+    env: dict[str, str] = {}
+    assert runtime.configure_runtime_environment(env) is env
+    assert env[runtime.RIPGREP_PATH_ENV_VAR] == str(sidecar)
+
+
+def test_configure_runtime_environment_does_not_override_dev_node_mode() -> None:
+    env = {runtime.RUNTIME_MODE_ENV_VAR: "node", runtime.RIPGREP_PATH_ENV_VAR: "/stale/rg"}
+    assert runtime.configure_runtime_environment(env) is env
+    assert runtime.RIPGREP_PATH_ENV_VAR not in env
+
+
+def test_configure_runtime_environment_allows_custom_runtime_without_platform_wheel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        runtime,
+        "bundled_ripgrep_path",
+        lambda: (_ for _ in ()).throw(FileNotFoundError("no packaged runtime")),
+    )
+    env = {runtime.RIPGREP_PATH_ENV_VAR: "/stale/rg"}
+    assert runtime.configure_runtime_environment(env) is env
+    assert runtime.RIPGREP_PATH_ENV_VAR not in env
+
+
 def test_unknown_explicit_mode_fails_loud() -> None:
     with pytest.raises(ValueError, match="expected 'exe' or 'node'"):
         resolve_bundled_launch_args("bogus")
@@ -172,17 +212,18 @@ def test_current_platform_supports_macos_x64(monkeypatch: pytest.MonkeyPatch) ->
     assert runtime._current_platform_tag() == "macos-x64"
 
 
-def test_runtime_requires_ripgrep_sidecar(
+def test_runtime_does_not_require_ripgrep_sibling_sidecar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime_dir = tmp_path / "runtime"
     runtime_dir.mkdir()
-    (runtime_dir / "deepseek-harness-sdk-runtime-linux-x64").touch()
+    executable = runtime_dir / "deepseek-harness-sdk-runtime-linux-x64"
+    executable.touch()
+    _resource_sidecars(executable)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
 
-    with pytest.raises(FileNotFoundError, match="ripgrep sidecar"):
-        runtime.bundled_runtime_path()
+    assert runtime.bundled_runtime_path() == executable
 
 
 def test_runtime_requires_complete_resource_sidecars(
@@ -343,6 +384,7 @@ def test_explicit_download_uses_runtime_without_a_harness_home(
                       + f"sys.stdout.buffer.write(json.dumps({str(destination)!r}, ensure_ascii=False).encode('utf-8'))\n", encoding="utf-8")
     monkeypatch.delenv("DSH_HOME", raising=False)
     monkeypatch.setattr(runtime, "resolve_bundled_launch_args", lambda: (sys.executable, str(script)))
+    monkeypatch.setattr(runtime, "configure_runtime_environment", lambda env: env)
     assert function() == destination
     script.write_text("import sys\nsys.stderr.buffer.write('下载失败'.encode('utf-8'))\nsys.exit(2)\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="下载失败"):
@@ -357,6 +399,7 @@ def test_download_decodes_utf8_in_an_ascii_locale(tmp_path: Path) -> None:
     code = ("import sys,locale,deepseek_harness_runtime as r; "
             "assert locale.getpreferredencoding(False).lower() not in ('utf-8','utf8'); "
             f"r.resolve_bundled_launch_args=lambda:(sys.executable,{str(script)!a}); "
+            "r.configure_runtime_environment=lambda env:env; "
             f"assert str(r.download_office())=={str(destination)!a}")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", env={
         **os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0",

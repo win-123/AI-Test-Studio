@@ -28,6 +28,7 @@
     "packages/client/*/src/css-modules.d.ts",
     "packages/client/ui-test-studio/src/ui-automation.ts",
     "packages/client/ui-test-studio/src/ui-automation-executor.ts",
+    "packages/client/ui-test-studio/src/evidence-file.ts",
     "packages/experimental/*/src/css-modules.d.ts",
     "packages/client/*/tests/**/*.ts",
     "packages/client/*/tests/**/*.tsx",
@@ -53,6 +54,8 @@
   // (`*.host.ts`) belong to the host aggregate, which excludes `*.client.*`
   // in turn. `exclude` wins over `include`, so the test glob above stays broad.
   "exclude": [
+    "packages/client/ui-test-studio/tests/domain-store.persistence.spec.ts",
+    "packages/client/ui-test-studio/tests/java-analysis-host.spec.ts",
     "packages/client/*/tests/**/*.host.spec.ts",
     "packages/client/*/tests/**/*.host.e2e.ts",
     "packages/client/*/tests/**/*.host.ts"

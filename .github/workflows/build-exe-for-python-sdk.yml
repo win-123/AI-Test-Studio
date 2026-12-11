@@ -2,8 +2,8 @@ name: Build single-exe
 
 # Native builds for the release targets; see
 # .agents/notes/implemented/architecture/2026-07-10-single-file-executable-sdk-runtime-distribution.md.
-# A full target run retains one SDK wheel and five runtime wheels; subset
-# dispatch retains the SDK wheel and selected runtime wheels. Bare executables
+# A full target run retains one SDK wheel plus five runtime and five tools wheels;
+# subset dispatch retains the SDK wheel and selected platform wheel pairs. Bare executables
 # and source closures are test inputs. Run manually or call it from the Python
 # release workflow. There is no `pull_request` trigger: a label trigger would
 # list gray skipped checks on every unrelated PR label event. Checkout uses the
@@ -291,8 +291,13 @@ jobs:
           esac
           [ -x "$exe" ] || { echo "::error::$exe missing or not executable"; exit 1; }
           echo "platform=$platform" >> "$GITHUB_OUTPUT"
+          rg="$PWD/dist-exe/deepseek-harness-sdk-runtime-$platform-rg"
+          tools_wheel=deepseek_harness_runtime_tools-$VERSION-py3-none-${wheel#deepseek_harness_runtime_bin-$VERSION-py3-none-}
+          [ -x "$rg" ] || { echo "::error::$rg missing or not executable"; exit 1; }
           echo "exe=$exe" >> "$GITHUB_OUTPUT"
+          echo "rg=$rg" >> "$GITHUB_OUTPUT"
           echo "wheel=$wheel" >> "$GITHUB_OUTPUT"
+          echo "tools-wheel=$tools_wheel" >> "$GITHUB_OUTPUT"
 
       - name: Resolve platform outputs (Windows)
         id: runtime-windows
@@ -308,8 +313,13 @@ jobs:
           $wheel = "deepseek_harness_runtime_bin-$env:VERSION-py3-none-win_amd64.whl"
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Runtime executable is missing at $exe" }
           "platform=$platform" >> $env:GITHUB_OUTPUT
+          $rg = Join-Path $PWD 'dist-exe\deepseek-harness-sdk-runtime-win-x64-rg.exe'
+          $toolsWheel = "deepseek_harness_runtime_tools-$env:VERSION-py3-none-win_amd64.whl"
+          if (-not (Test-Path -LiteralPath $rg -PathType Leaf)) { throw "ripgrep executable is missing at $rg" }
           "exe=$exe" >> $env:GITHUB_OUTPUT
+          "rg=$rg" >> $env:GITHUB_OUTPUT
           "wheel=$wheel" >> $env:GITHUB_OUTPUT
+          "tools-wheel=$toolsWheel" >> $env:GITHUB_OUTPUT
 
       - name: Build release-shaped runtime wheel
         run: >-
@@ -317,6 +327,14 @@ jobs:
           --package runtime
           --platform "${{ steps.runtime-posix.outputs.platform || steps.runtime-windows.outputs.platform }}"
           --runtime-exe "${{ steps.runtime-posix.outputs.exe || steps.runtime-windows.outputs.exe }}"
+          --output-dir dist-python
+
+      - name: Build release-shaped runtime tools wheel
+        run: >-
+          python scripts/build-python-release.py
+          --package tools
+          --platform "${{ steps.runtime-posix.outputs.platform || steps.runtime-windows.outputs.platform }}"
+          --runtime-rg "${{ steps.runtime-posix.outputs.rg || steps.runtime-windows.outputs.rg }}"
           --output-dir dist-python
 
       - uses: actions/download-artifact@v8.0.1
@@ -335,7 +353,7 @@ jobs:
           venv="$(python -c 'import tempfile; print(tempfile.mkdtemp(prefix="dsh-sdk-smoke-"))')"
           python -m venv "$venv"
           smoke_python="$venv/bin/python"
-          "$smoke_python" -m pip install \
+          "$smoke_python" -m pip install --find-links dist-python \
             "dist-python/$SDK_WHEEL" \
             "dist-python/$RUNTIME_WHEEL" \
             'pytest>=8.0'
@@ -352,7 +370,7 @@ jobs:
           $venv = (& python -c 'import tempfile; print(tempfile.mkdtemp(prefix="dsh-sdk-smoke-"))').Trim()
           python -m venv $venv
           $smokePython = Join-Path $venv 'Scripts\python.exe'
-          & $smokePython -m pip install "dist-python/$env:SDK_WHEEL" "dist-python/$env:RUNTIME_WHEEL" 'pytest>=8.0'
+          & $smokePython -m pip install --find-links dist-python "dist-python/$env:SDK_WHEEL" "dist-python/$env:RUNTIME_WHEEL" 'pytest>=8.0'
           if ($LASTEXITCODE -ne 0) { throw "Wheel installation failed with exit code $LASTEXITCODE" }
           "python=$smokePython" >> $env:GITHUB_OUTPUT
 
@@ -367,6 +385,41 @@ jobs:
             "$GITHUB_WORKSPACE/scripts/smoke-python-runtime.py" \
             --scenario all \
             --installed-wheel
+
+      - name: Diagnose installed Runtime Tools ripgrep launch (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SMOKE_PYTHON: ${{ steps.smoke-venv-windows.outputs.python }}
+        run: |
+          @'
+          import os
+          import platform
+          import subprocess
+          import sys
+          from pathlib import Path
+          from deepseek_harness_runtime_tools import bundled_ripgrep_path
+
+          print(f"runtime-tools diagnostic: python={sys.executable}")
+          print(f"runtime-tools diagnostic: platform={platform.platform()}")
+          try:
+              path = bundled_ripgrep_path()
+              info = path.stat()
+              print(f"runtime-tools diagnostic: path={path}")
+              print(f"runtime-tools diagnostic: is_file={path.is_file()} size={info.st_size} mode={oct(info.st_mode)}")
+              print(f"runtime-tools diagnostic: os.access(X_OK)={os.access(path, os.X_OK)}")
+              try:
+                  result = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=20)
+                  print(f"runtime-tools diagnostic: returncode={result.returncode}")
+                  print(f"runtime-tools diagnostic: stdout={result.stdout[-2000:]!r}")
+                  print(f"runtime-tools diagnostic: stderr={result.stderr[-2000:]!r}")
+              except Exception as error:
+                  print(f"runtime-tools diagnostic: spawn_exception={type(error).__name__}: {error!r}")
+                  print(f"runtime-tools diagnostic: winerror={getattr(error, 'winerror', None)!r} errno={getattr(error, 'errno', None)!r} filename={getattr(error, 'filename', None)!r}")
+          except Exception as error:
+              print(f"runtime-tools diagnostic: resolve_exception={type(error).__name__}: {error!r}")
+          '@ | & $env:SMOKE_PYTHON -
+          if ($LASTEXITCODE -ne 0) { Write-Warning "Runtime Tools diagnostic helper exited with $LASTEXITCODE" }
 
       - name: Run installed-wheel keyless black-box tests (Windows)
         if: runner.os == 'Windows'
@@ -525,7 +578,7 @@ jobs:
           esac
           docker run --rm -e RUNTIME_WHEEL -e SDK_WHEEL -e DSH_TELEMETRY_DISABLED -v "$PWD:/work" -w /work "$image" bash -euxo pipefail -c '
             /opt/python/cp310-cp310/bin/python -m venv /tmp/dsh-sdk
-            /tmp/dsh-sdk/bin/python -m pip install "/work/dist-python/$SDK_WHEEL" "/work/dist-python/$RUNTIME_WHEEL"
+            /tmp/dsh-sdk/bin/python -m pip install --find-links /work/dist-python "/work/dist-python/$SDK_WHEEL" "/work/dist-python/$RUNTIME_WHEEL"
             mkdir -p /tmp/dsh-sdk-manylinux-smoke
             cd /tmp/dsh-sdk-manylinux-smoke
             env -u PYTHONPATH -u DSH_RUNTIME_MODE /tmp/dsh-sdk/bin/python /work/scripts/smoke-python-runtime.py --scenario sdk-default --installed-wheel
@@ -536,5 +589,12 @@ jobs:
         with:
           name: ${{ steps.runtime-posix.outputs.wheel || steps.runtime-windows.outputs.wheel }}
           path: dist-python/${{ steps.runtime-posix.outputs.wheel || steps.runtime-windows.outputs.wheel }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ steps.runtime-posix.outputs.tools-wheel || steps.runtime-windows.outputs.tools-wheel }}
+          path: dist-python/${{ steps.runtime-posix.outputs.tools-wheel || steps.runtime-windows.outputs.tools-wheel }}
           if-no-files-found: error
           retention-days: 7
