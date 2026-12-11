@@ -91,4 +91,37 @@ describe('JaCoCo source declaration mapping', () => {
     const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/example/Customer;)V'), [custom])
     expect(result).toMatchObject({ status: 'unmatched', declaration: null })
   })
+
+  it('uses JaCoCo SourceFile to exclude same-FQCN declarations parsed from another file', () => {
+    const otherOwner = { ...owner, id: 'other-payment-type' }
+    const otherFile = {
+      ...file,
+      path: 'src/generated/java/com/example/PaymentService.java',
+      declarations: [otherOwner, { ...method('generated-pay', 'pay', 'pay(int)', 10), ownerId: otherOwner.id }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file, otherFile])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'pay-int' } })
+  })
+
+  it('does not map a JaCoCo class when its SourceFile conflicts with the parsed source path', () => {
+    const report = coverage('pay', '(I)V')
+    report.packages[0]!.classes[0]!.sourceFile = 'DifferentSource.java'
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+    expect(result?.reason).toContain('no matching parsed Java type')
+  })
+
+  it('marks duplicate same-basename class source candidates as ambiguous', () => {
+    const duplicateOwner = { ...owner, id: 'duplicate-payment-type' }
+    const duplicateFile = {
+      ...file,
+      path: 'src/test/java/com/example/PaymentService.java',
+      declarations: [duplicateOwner, {
+        ...method('duplicate-pay', 'pay', 'pay(int)', 10),
+        ownerId: duplicateOwner.id,
+      }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file, duplicateFile])
+    expect(result).toMatchObject({ status: 'ambiguous', declaration: null })
+  })
 })
