@@ -38,7 +38,17 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
             methods: { missed: 1, covered: 1, total: 2, percentage: 50 },
             classes: { missed: 0, covered: 1, total: 1, percentage: 100 },
           },
-          packages: [],
+          packages: [{
+            name: 'com/example',
+            classes: [{
+              name: 'com/example/PaymentService', sourceFile: 'PaymentService.java',
+              methods: [
+                { name: 'refund', descriptor: '()V', firstLine: 30, counters: [{ type: 'METHOD', missed: 1, covered: 0, total: 1, percentage: 0 }] },
+                { name: 'process', descriptor: '(Lcom/example/Unknown;)V', firstLine: 36, counters: [{ type: 'METHOD', missed: 1, covered: 0, total: 1, percentage: 0 }] },
+                { name: 'missing', descriptor: '()V', firstLine: 50, counters: [{ type: 'METHOD', missed: 1, covered: 0, total: 1, percentage: 0 }] },
+              ],
+            }],
+          }],
           uncovered: {
             methods: [{ className: 'com/example/PaymentService', methodName: 'refund', descriptor: '()V' }],
             lines: [{ className: 'com/example/PaymentService', sourceFile: 'PaymentService.java', line: 30 }],
@@ -64,11 +74,23 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
         files: [{
           path: 'src/main/java/PaymentService.java',
           packageName: 'com.example',
-          declarations: [{
-            id: 'decl-run', kind: 'methodDeclaration', name: 'run',
-            qualifiedName: 'com.example.PaymentService.run', signature: 'run()',
-            range: { startLine: 12, endLine: 15 }, annotations: [],
-          }],
+          declarations: [
+            { id: 'decl-class', kind: 'classDeclaration', name: 'PaymentService', ownerId: null,
+              qualifiedName: 'com.example.PaymentService', signature: null,
+              range: { startLine: 1, endLine: 60 }, annotations: [] },
+            { id: 'decl-run', kind: 'methodDeclaration', name: 'run', ownerId: 'decl-class',
+              qualifiedName: 'com.example.PaymentService.run', signature: 'run()',
+              range: { startLine: 12, endLine: 15 }, annotations: [] },
+            { id: 'decl-refund', kind: 'methodDeclaration', name: 'refund', ownerId: 'decl-class',
+              qualifiedName: 'com.example.PaymentService.refund', signature: 'refund()',
+              range: { startLine: 28, endLine: 32 }, annotations: [] },
+            { id: 'decl-process-string', kind: 'methodDeclaration', name: 'process', ownerId: 'decl-class',
+              qualifiedName: 'com.example.PaymentService.process', signature: 'process(java.lang.String)',
+              range: { startLine: 35, endLine: 39 }, annotations: [] },
+            { id: 'decl-process-int', kind: 'methodDeclaration', name: 'process', ownerId: 'decl-class',
+              qualifiedName: 'com.example.PaymentService.process', signature: 'process(int)',
+              range: { startLine: 41, endLine: 45 }, annotations: [] },
+          ],
           callSites: [{
             id: 'call-charge', kind: 'methodInvocation', name: 'charge', receiver: null,
             range: { startLine: 13, endLine: 13 },
@@ -122,5 +144,8 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   fireEvent.change(screen.getByLabelText('导入 JaCoCo XML（最大 20 MiB）'), { target: { files: [jacocoFile] } })
   expect(await screen.findByText('50.0%')).toBeTruthy()
   expect(screen.getByText('refund()V')).toBeTruthy()
+  expect(await screen.findByText(/com\\.example\\.PaymentService\\.refund\\(\\)V · 已匹配/)).toBeTruthy()
+  expect(screen.getByText(/process\\(Lcom\\/example\\/Unknown;\\)V · 存在歧义/)).toBeTruthy()
+  expect(screen.getByText(/missing\\(\\)V · 未匹配/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-coverage', expect.any(Object))
 })
