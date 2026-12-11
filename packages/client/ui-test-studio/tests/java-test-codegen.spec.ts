@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateJavaJUnitTestDrafts } from '../src/java-test-codegen.js'
+import { generateJavaJUnitTestDrafts, type JavaConstructorFixtureEvidence } from '../src/java-test-codegen.js'
 import type { JavaTestGapRecommendation } from '../src/java-test-gap-recommendations.js'
 
 function recommendation(overrides: Partial<JavaTestGapRecommendation> = {}): JavaTestGapRecommendation {
@@ -82,6 +82,38 @@ describe('Java JUnit draft generation', () => {
 
   it('rejects malformed JVM descriptors rather than guessing Java parameter types', () => {
     expect(generateJavaJUnitTestDrafts([recommendation({ methodDescriptor: '(Q)Z' })])).toEqual([])
+  })
+
+  it('generates constructor setup and Mockito mocks from verified constructor evidence', () => {
+    const fixture: JavaConstructorFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      descriptor: '(Lcom/example/Gateway;I)V',
+      parameters: [
+        { name: 'gateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true },
+        { name: 'retryLimit', javaType: 'int', role: 'value' },
+      ],
+    }
+    const [draft] = generateJavaJUnitTestDrafts([recommendation()], [fixture])
+    expect(draft?.fixtureStatus).toBe('constructor-generated')
+    expect(draft?.source).toContain('org.mockito.Mockito.mock(com.example.Gateway.class)')
+    expect(draft?.source).toContain('target = new Payments(org.mockito.Mockito.mock(com.example.Gateway.class), 0);')
+    expect(draft?.source).toContain('target.refund(arg0, arg1);')
+    expect(draft?.source).not.toContain('if (target != null)')
+  })
+
+  it('rejects unverified, ambiguous, and descriptor-mismatched constructor evidence', () => {
+    const fixture: JavaConstructorFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      descriptor: '(Lcom/example/Gateway;)V',
+      parameters: [{ name: 'gateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true }],
+    }
+    expect(generateJavaJUnitTestDrafts([recommendation()], [{ ...fixture, verified: false }])[0]?.fixtureStatus).toBe('manual-setup-required')
+    expect(generateJavaJUnitTestDrafts([recommendation()], [fixture, fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
+    expect(generateJavaJUnitTestDrafts([recommendation()], [{ ...fixture, descriptor: '(I)V' }])[0]?.fixtureStatus).toBe('manual-setup-required')
   })
 
   it('does not generate a file without structured scenarios', () => {
