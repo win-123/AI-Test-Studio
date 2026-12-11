@@ -41,7 +41,7 @@ function eraseGenericArguments(value: string): string | null {
 }
 
 function isJavaTypeDeclaration(declaration: JavaDeclaration): boolean {
-  return ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(declaration.kind);
+  return ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(declaration.kind);
 }
 
 function resolveJavaType(type: string, parsed: JavaParsedSource, owner: JavaDeclaration, parsedSources: JavaParsedSource[]): string | null {
@@ -105,271 +105,7 @@ function javaTypeDescriptor(type: string, parsedSources: JavaParsedSource[] = []
     const { source, declaration } = nested[0]!;
     const parent = source.declarations.find(item => item.id === declaration.ownerId && isJavaTypeDeclaration(item));
     if (parent && base.startsWith(parent.qualifiedName + '.')) {
-      binaryName = parent.qualifiedName.replaceAll('.', '/') + '
-}
-
-function isAccessibleFromSamePackage(declaration: JavaDeclaration): boolean {
-  return !declaration.modifiers.includes('private');
-}
-
-function parseSingleParameter(signature: string | null): string | null {
-  if (!signature) return null;
-  const open = signature.indexOf('(');
-  const close = signature.lastIndexOf(')');
-  if (open < 1 || close !== signature.length - 1) return null;
-  const raw = signature.slice(open + 1, close).trim();
-  if (!raw || raw.includes(',')) return null;
-  return raw;
-}
-
-/**
- * Extracts only explicit DI evidence from parser declarations. It never guesses
- * private-field access, constructor parameter names, or unresolved Java types.
- */
-export function extractJavaInjectionFixtureEvidence(
-  recommendationId: string,
-  parsedSources: JavaParsedSource[],
-  targetClass: string,
-): JavaInjectionFixtureEvidence[] {
-  if (!recommendationId || !targetClass || !Array.isArray(parsedSources)) return [];
-  const matches: Array<{ parsed: JavaParsedSource; owner: JavaDeclaration }> = [];
-  for (const parsed of parsedSources) {
-    if (parsed.diagnostics.length > 0) continue;
-    for (const declaration of parsed.declarations) {
-      if (declaration.kind === 'classDeclaration' && declaration.qualifiedName === targetClass) {
-        matches.push({ parsed, owner: declaration });
-      }
-    }
-  }
-  if (matches.length !== 1) return [];
-  const { parsed, owner } = matches[0]!;
-  const members = parsed.declarations.filter(declaration => declaration.ownerId === owner.id);
-  if (owner.modifiers.includes('abstract')) return [];
-  const constructors = members.filter(item => item.kind === 'constructorDeclaration' && item.name === owner.name);
-  const explicitNoArg = constructors.filter(item => item.signature === `${owner.name}()`);
-  if (constructors.length > 0 && explicitNoArg.length !== 1) return [];
-  const hasNoArg = explicitNoArg.length === 1 || constructors.length === 0;
-  if (!hasNoArg) return [];
-
-  const injectionPoints: JavaInjectionFixtureEvidence['injectionPoints'] = [];
-  for (const field of members.filter(item => item.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.annotations))) {
-    if (!field.type || !isAccessibleFromSamePackage(field)) continue;
-    const descriptor = javaTypeDescriptor(field.type, [parsed]);
-    if (!descriptor || descriptor.startsWith('[') || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({
-      kind: 'field', name: field.name, javaType: field.type,
-      accessible: true, mockable: true,
-    });
-  }
-  for (const method of members.filter(item => item.kind === 'methodDeclaration' && hasInjectionAnnotation(item.annotations))) {
-    if (!method.type || method.type !== 'void' || !isAccessibleFromSamePackage(method)) continue;
-    const parameterType = parseSingleParameter(method.signature);
-    if (!parameterType) continue;
-    const descriptor = javaTypeDescriptor(parameterType, [parsed]);
-    if (!descriptor || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({
-      kind: 'setter', name: method.name, javaType: parameterType,
-      accessible: true, mockable: true,
-      setterDescriptor: `(${descriptor})V`,
-    });
-  }
-  if (injectionPoints.length === 0) return [];
-  return [{
-    recommendationId, targetClass, verified: true,
-    noArgConstructorDescriptor: '()V', injectionPoints,
-  }];
-}
-
-function constructorParameterType(type: string, isVarargs: boolean): string | null {
-  const normalized = type.replace(/\s+/g, '');
-  const value = isVarargs && normalized.endsWith('...') ? normalized.slice(0, -3) + '[]' : normalized;
-  if (value.includes('?') || value.includes('&')) return null;
-  if (!eraseGenericArguments(value)) return null;
-  return value;
-}
-
-/** Builds constructor evidence only when parser parameter names and types are complete. */
-export function extractJavaConstructorFixtureEvidence(
-  recommendationId: string,
-  parsedSources: JavaParsedSource[],
-  targetClass: string,
-): JavaConstructorFixtureEvidence[] {
-  if (!recommendationId || !targetClass || !Array.isArray(parsedSources)) return [];
-  const matches = parsedSources.flatMap(parsed => parsed.diagnostics.length > 0 ? [] : parsed.declarations
-    .filter(item => item.kind === 'classDeclaration' && item.qualifiedName === targetClass)
-    .map(owner => ({ parsed, owner })));
-  if (matches.length !== 1) return [];
-  const { parsed, owner } = matches[0]!;
-  if (owner.modifiers.includes('abstract')) return [];
-  const constructors = parsed.declarations.filter(item =>
-    item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
-  if (constructors.length === 0) return [];
-  const candidates = constructors.flatMap(constructor => {
-    const names = constructor.parameterNames;
-    const rawParameters = constructor.signature?.slice(constructor.name.length + 1, -1);
-    const types = rawParameters === undefined ? [] : splitJavaParameterTypes(rawParameters);
-    if (!types) return [];
-    if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
-    if (constructor.parameterAnnotations !== undefined && constructor.parameterAnnotations.length !== types.length) return [];
-    const parameters = types.map((type, index) => {
-      const normalizedType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
-      const javaType = normalizedType ? resolveJavaType(normalizedType, parsed, owner, parsedSources) : null;
-      const annotations = constructor.parameterAnnotations?.[index] ?? [];
-      const dependency = hasInjectionAnnotation(annotations);
-      const qualifier = qualifierAnnotation(annotations);
-      const descriptor = javaType ? javaTypeDescriptor(javaType, parsedSources) : null;
-      const mockable = Boolean(descriptor && !descriptor.startsWith('[') && !/^[ZBCSIJFD]$/.test(descriptor));
-      return javaType ? {
-        name: names[index]!, javaType,
-        role: dependency && mockable ? 'dependency' as const : 'value' as const,
-        ...(dependency && mockable ? { mockable: true } : {}),
-        ...(dependency && mockable && qualifier ? { qualifier } : {}),
-      } : null;
-    });
-    if (parameters.some(item => item === null)) return [];
-    const qualifiedDependencies = parameters.filter(item => item?.role === 'dependency' && item.qualifier);
-    if (qualifiedDependencies.some((item, index) => qualifiedDependencies.findIndex(other => other!.qualifier === item!.qualifier && other!.javaType === item!.javaType) !== index)) return [];
-    const descriptor = `(${parameters.map(item => {
-      const value = javaTypeDescriptor(item!.javaType, parsedSources);
-      return value ?? '';
-    }).join('')})V`;
-    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean;qualifier?:string}> }];
-  });
-  return candidates.length === 1 ? candidates : [];
-}
- + base.slice(parent.qualifiedName.length + 1).replaceAll('.', '
-}
-
-function isAccessibleFromSamePackage(declaration: JavaDeclaration): boolean {
-  return !declaration.modifiers.includes('private');
-}
-
-function parseSingleParameter(signature: string | null): string | null {
-  if (!signature) return null;
-  const open = signature.indexOf('(');
-  const close = signature.lastIndexOf(')');
-  if (open < 1 || close !== signature.length - 1) return null;
-  const raw = signature.slice(open + 1, close).trim();
-  if (!raw || raw.includes(',')) return null;
-  return raw;
-}
-
-/**
- * Extracts only explicit DI evidence from parser declarations. It never guesses
- * private-field access, constructor parameter names, or unresolved Java types.
- */
-export function extractJavaInjectionFixtureEvidence(
-  recommendationId: string,
-  parsedSources: JavaParsedSource[],
-  targetClass: string,
-): JavaInjectionFixtureEvidence[] {
-  if (!recommendationId || !targetClass || !Array.isArray(parsedSources)) return [];
-  const matches: Array<{ parsed: JavaParsedSource; owner: JavaDeclaration }> = [];
-  for (const parsed of parsedSources) {
-    if (parsed.diagnostics.length > 0) continue;
-    for (const declaration of parsed.declarations) {
-      if (declaration.kind === 'classDeclaration' && declaration.qualifiedName === targetClass) {
-        matches.push({ parsed, owner: declaration });
-      }
-    }
-  }
-  if (matches.length !== 1) return [];
-  const { parsed, owner } = matches[0]!;
-  const members = parsed.declarations.filter(declaration => declaration.ownerId === owner.id);
-  if (owner.modifiers.includes('abstract')) return [];
-  const constructors = members.filter(item => item.kind === 'constructorDeclaration' && item.name === owner.name);
-  const explicitNoArg = constructors.filter(item => item.signature === `${owner.name}()`);
-  if (constructors.length > 0 && explicitNoArg.length !== 1) return [];
-  const hasNoArg = explicitNoArg.length === 1 || constructors.length === 0;
-  if (!hasNoArg) return [];
-
-  const injectionPoints: JavaInjectionFixtureEvidence['injectionPoints'] = [];
-  for (const field of members.filter(item => item.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.annotations))) {
-    if (!field.type || !isAccessibleFromSamePackage(field)) continue;
-    const descriptor = javaTypeDescriptor(field.type);
-    if (!descriptor || descriptor.startsWith('[') || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({
-      kind: 'field', name: field.name, javaType: field.type,
-      accessible: true, mockable: true,
-    });
-  }
-  for (const method of members.filter(item => item.kind === 'methodDeclaration' && hasInjectionAnnotation(item.annotations))) {
-    if (!method.type || method.type !== 'void' || !isAccessibleFromSamePackage(method)) continue;
-    const parameterType = parseSingleParameter(method.signature);
-    if (!parameterType) continue;
-    const descriptor = javaTypeDescriptor(parameterType);
-    if (!descriptor || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({
-      kind: 'setter', name: method.name, javaType: parameterType,
-      accessible: true, mockable: true,
-      setterDescriptor: `(${descriptor})V`,
-    });
-  }
-  if (injectionPoints.length === 0) return [];
-  return [{
-    recommendationId, targetClass, verified: true,
-    noArgConstructorDescriptor: '()V', injectionPoints,
-  }];
-}
-
-function constructorParameterType(type: string, isVarargs: boolean): string | null {
-  const normalized = type.replace(/\s+/g, '');
-  const value = isVarargs && normalized.endsWith('...') ? normalized.slice(0, -3) + '[]' : normalized;
-  if (value.includes('?') || value.includes('&')) return null;
-  if (!eraseGenericArguments(value)) return null;
-  return value;
-}
-
-/** Builds constructor evidence only when parser parameter names and types are complete. */
-export function extractJavaConstructorFixtureEvidence(
-  recommendationId: string,
-  parsedSources: JavaParsedSource[],
-  targetClass: string,
-): JavaConstructorFixtureEvidence[] {
-  if (!recommendationId || !targetClass || !Array.isArray(parsedSources)) return [];
-  const matches = parsedSources.flatMap(parsed => parsed.diagnostics.length > 0 ? [] : parsed.declarations
-    .filter(item => item.kind === 'classDeclaration' && item.qualifiedName === targetClass)
-    .map(owner => ({ parsed, owner })));
-  if (matches.length !== 1) return [];
-  const { parsed, owner } = matches[0]!;
-  if (owner.modifiers.includes('abstract')) return [];
-  const constructors = parsed.declarations.filter(item =>
-    item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
-  if (constructors.length === 0) return [];
-  const candidates = constructors.flatMap(constructor => {
-    const names = constructor.parameterNames;
-    const rawParameters = constructor.signature?.slice(constructor.name.length + 1, -1);
-    const types = rawParameters === undefined ? [] : splitJavaParameterTypes(rawParameters);
-    if (!types) return [];
-    if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
-    if (constructor.parameterAnnotations !== undefined && constructor.parameterAnnotations.length !== types.length) return [];
-    const parameters = types.map((type, index) => {
-      const normalizedType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
-      const javaType = normalizedType ? resolveJavaType(normalizedType, parsed, owner) : null;
-      const annotations = constructor.parameterAnnotations?.[index] ?? [];
-      const dependency = hasInjectionAnnotation(annotations);
-      const qualifier = qualifierAnnotation(annotations);
-      const descriptor = javaType ? javaTypeDescriptor(javaType, parsed) : null;
-      const mockable = Boolean(descriptor && !descriptor.startsWith('[') && !/^[ZBCSIJFD]$/.test(descriptor));
-      return javaType ? {
-        name: names[index]!, javaType,
-        role: dependency && mockable ? 'dependency' as const : 'value' as const,
-        ...(dependency && mockable ? { mockable: true } : {}),
-        ...(dependency && mockable && qualifier ? { qualifier } : {}),
-      } : null;
-    });
-    if (parameters.some(item => item === null)) return [];
-    const qualifiedDependencies = parameters.filter(item => item?.role === 'dependency' && item.qualifier);
-    if (qualifiedDependencies.some((item, index) => qualifiedDependencies.findIndex(other => other!.qualifier === item!.qualifier && other!.javaType === item!.javaType) !== index)) return [];
-    const descriptor = `(${parameters.map(item => {
-      const value = javaTypeDescriptor(item!.javaType);
-      return value ?? '';
-    }).join('')})V`;
-    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean;qualifier?:string}> }];
-  });
-  return candidates.length === 1 ? candidates : [];
-}
-);
+      binaryName = parent.qualifiedName.replaceAll('.', '/') + '$' + base.slice(parent.qualifiedName.length + 1).replaceAll('.', '$');
     }
   }
   return '['.repeat(dimensions) + 'L' + binaryName.replaceAll('.', '/') + ';';
@@ -389,10 +125,32 @@ function parseSingleParameter(signature: string | null): string | null {
   return raw;
 }
 
-/**
- * Extracts only explicit DI evidence from parser declarations. It never guesses
- * private-field access, constructor parameter names, or unresolved Java types.
- */
+function findTypeDeclaration(parsedSources: JavaParsedSource[], qualifiedName: string): { parsed: JavaParsedSource; declaration: JavaDeclaration } | null {
+  const matches = parsedSources.flatMap(parsed => parsed.diagnostics.length > 0 ? [] : parsed.declarations
+    .filter(item => isJavaTypeDeclaration(item) && item.qualifiedName === qualifiedName)
+    .map(declaration => ({ parsed, declaration })));
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+function inheritedDeclarations(parsedSources: JavaParsedSource[], parsed: JavaParsedSource, owner: JavaDeclaration): Array<{ parsed: JavaParsedSource; declaration: JavaDeclaration }> {
+  const collected: Array<{ parsed: JavaParsedSource; declaration: JavaDeclaration }> = [];
+  const visited = new Set<string>([owner.qualifiedName]);
+  const queue = [...(owner.superClass ? [owner.superClass] : []), ...(owner.interfaces ?? owner.superTypes ?? [])];
+  while (queue.length > 0 && visited.size <= 128) {
+    const parentName = queue.shift()!;
+    const resolved = resolveJavaType(parentName, parsed, owner, parsedSources);
+    if (!resolved || visited.has(resolved)) continue;
+    visited.add(resolved);
+    const parent = findTypeDeclaration(parsedSources, resolved);
+    if (!parent) continue;
+    collected.push(parent);
+    queue.push(...(parent.declaration.superClass ? [parent.declaration.superClass] : []),
+      ...(parent.declaration.interfaces ?? parent.declaration.superTypes ?? []));
+  }
+  return collected;
+}
+
+/** Extract explicit DI evidence, including uniquely resolved inherited injection points. */
 export function extractJavaInjectionFixtureEvidence(
   recommendationId: string,
   parsedSources: JavaParsedSource[],
@@ -403,48 +161,41 @@ export function extractJavaInjectionFixtureEvidence(
   for (const parsed of parsedSources) {
     if (parsed.diagnostics.length > 0) continue;
     for (const declaration of parsed.declarations) {
-      if (declaration.kind === 'classDeclaration' && declaration.qualifiedName === targetClass) {
-        matches.push({ parsed, owner: declaration });
-      }
+      if (declaration.kind === 'classDeclaration' && declaration.qualifiedName === targetClass) matches.push({ parsed, owner: declaration });
     }
   }
   if (matches.length !== 1) return [];
   const { parsed, owner } = matches[0]!;
-  const members = parsed.declarations.filter(declaration => declaration.ownerId === owner.id);
+  const ancestry = inheritedDeclarations(parsedSources, parsed, owner);
+  const members = [
+    ...parsed.declarations.filter(declaration => declaration.ownerId === owner.id).map(declaration => ({ parsed, declaration })),
+    ...ancestry.flatMap(parent => parent.parsed.declarations
+      .filter(declaration => declaration.ownerId === parent.declaration.id)
+      .map(declaration => ({ parsed: parent.parsed, declaration }))),
+  ];
   if (owner.modifiers.includes('abstract')) return [];
-  const constructors = members.filter(item => item.kind === 'constructorDeclaration' && item.name === owner.name);
-  const explicitNoArg = constructors.filter(item => item.signature === `${owner.name}()`);
+  const constructors = parsed.declarations.filter(item => item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
+  const explicitNoArg = constructors.filter(item => item.signature === \`\${owner.name}()\`);
   if (constructors.length > 0 && explicitNoArg.length !== 1) return [];
-  const hasNoArg = explicitNoArg.length === 1 || constructors.length === 0;
-  if (!hasNoArg) return [];
-
   const injectionPoints: JavaInjectionFixtureEvidence['injectionPoints'] = [];
-  for (const field of members.filter(item => item.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.annotations))) {
+  for (const { parsed: memberSource, declaration: field } of members.filter(item => item.declaration.kind === 'fieldDeclaration' && hasInjectionAnnotation(item.declaration.annotations))) {
     if (!field.type || !isAccessibleFromSamePackage(field)) continue;
-    const descriptor = javaTypeDescriptor(field.type);
-    if (!descriptor || descriptor.startsWith('[') || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({
-      kind: 'field', name: field.name, javaType: field.type,
-      accessible: true, mockable: true,
-    });
+    const resolvedType = resolveJavaType(field.type, memberSource, owner, parsedSources);
+    const descriptor = resolvedType ? javaTypeDescriptor(resolvedType, parsedSources) : null;
+    if (!resolvedType || !descriptor || descriptor.startsWith('[') || /^[ZBCSIJFD]$/.test(descriptor)) continue;
+    injectionPoints.push({ kind: 'field', name: field.name, javaType: resolvedType, accessible: true, mockable: true });
   }
-  for (const method of members.filter(item => item.kind === 'methodDeclaration' && hasInjectionAnnotation(item.annotations))) {
+  for (const { parsed: memberSource, declaration: method } of members.filter(item => item.declaration.kind === 'methodDeclaration' && hasInjectionAnnotation(item.declaration.annotations))) {
     if (!method.type || method.type !== 'void' || !isAccessibleFromSamePackage(method)) continue;
     const parameterType = parseSingleParameter(method.signature);
     if (!parameterType) continue;
-    const descriptor = javaTypeDescriptor(parameterType);
-    if (!descriptor || /^[ZBCSIJFD]$/.test(descriptor)) continue;
-    injectionPoints.push({
-      kind: 'setter', name: method.name, javaType: parameterType,
-      accessible: true, mockable: true,
-      setterDescriptor: `(${descriptor})V`,
-    });
+    const resolvedType = resolveJavaType(parameterType, memberSource, owner, parsedSources);
+    const descriptor = resolvedType ? javaTypeDescriptor(resolvedType, parsedSources) : null;
+    if (!resolvedType || !descriptor || /^[ZBCSIJFD]$/.test(descriptor)) continue;
+    injectionPoints.push({ kind: 'setter', name: method.name, javaType: resolvedType, accessible: true, mockable: true, setterDescriptor: \`(\${descriptor})V\` });
   }
   if (injectionPoints.length === 0) return [];
-  return [{
-    recommendationId, targetClass, verified: true,
-    noArgConstructorDescriptor: '()V', injectionPoints,
-  }];
+  return [{ recommendationId, targetClass, verified: true, noArgConstructorDescriptor: '()V', injectionPoints }];
 }
 
 function constructorParameterType(type: string, isVarargs: boolean): string | null {
@@ -468,23 +219,21 @@ export function extractJavaConstructorFixtureEvidence(
   if (matches.length !== 1) return [];
   const { parsed, owner } = matches[0]!;
   if (owner.modifiers.includes('abstract')) return [];
-  const constructors = parsed.declarations.filter(item =>
-    item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
+  const constructors = parsed.declarations.filter(item => item.ownerId === owner.id && item.kind === 'constructorDeclaration' && item.name === owner.name);
   if (constructors.length === 0) return [];
   const candidates = constructors.flatMap(constructor => {
     const names = constructor.parameterNames;
     const rawParameters = constructor.signature?.slice(constructor.name.length + 1, -1);
     const types = rawParameters === undefined ? [] : splitJavaParameterTypes(rawParameters);
-    if (!types) return [];
-    if (!names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
+    if (!types || !names || names.length !== types.length || names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) return [];
     if (constructor.parameterAnnotations !== undefined && constructor.parameterAnnotations.length !== types.length) return [];
     const parameters = types.map((type, index) => {
       const normalizedType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
-      const javaType = normalizedType ? resolveJavaType(normalizedType, parsed, owner) : null;
+      const javaType = normalizedType ? resolveJavaType(normalizedType, parsed, owner, parsedSources) : null;
       const annotations = constructor.parameterAnnotations?.[index] ?? [];
       const dependency = hasInjectionAnnotation(annotations);
       const qualifier = qualifierAnnotation(annotations);
-      const descriptor = javaType ? javaTypeDescriptor(javaType, parsed) : null;
+      const descriptor = javaType ? javaTypeDescriptor(javaType, parsedSources) : null;
       const mockable = Boolean(descriptor && !descriptor.startsWith('[') && !/^[ZBCSIJFD]$/.test(descriptor));
       return javaType ? {
         name: names[index]!, javaType,
@@ -496,11 +245,9 @@ export function extractJavaConstructorFixtureEvidence(
     if (parameters.some(item => item === null)) return [];
     const qualifiedDependencies = parameters.filter(item => item?.role === 'dependency' && item.qualifier);
     if (qualifiedDependencies.some((item, index) => qualifiedDependencies.findIndex(other => other!.qualifier === item!.qualifier && other!.javaType === item!.javaType) !== index)) return [];
-    const descriptor = `(${parameters.map(item => {
-      const value = javaTypeDescriptor(item!.javaType);
-      return value ?? '';
-    }).join('')})V`;
-    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean;qualifier?:string}> }];
+    const descriptor = \`(\${parameters.map(item => javaTypeDescriptor(item!.javaType, parsedSources) ?? '').join('')})V\`;
+    return [{ recommendationId, targetClass, verified: true, descriptor,
+      parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean;qualifier?:string}> }];
   });
   return candidates.length === 1 ? candidates : [];
 }
