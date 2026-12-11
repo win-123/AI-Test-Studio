@@ -58,7 +58,9 @@ describe('JaCoCo and static call graph correlation', () => {
     inconsistent.methodCounter = { missed: 1, covered: 0, total: 3, percentage: 0 }
     const negative = mapping('isolated', 1, 0)
     negative.methodCounter = { missed: -1, covered: 2, total: 1, percentage: 200 }
-    const rows = correlateJavaCoverageWithCallGraph([inconsistent, negative], graph, sites)
-    expect(rows.map(row => row.coverageState)).toEqual(['unknown', 'unknown'])
+    const mismatchedPercentage = mapping('service', 0, 1)
+    mismatchedPercentage.methodCounter = { missed: 0, covered: 1, total: 1, percentage: 0 }
+    const rows = correlateJavaCoverageWithCallGraph([inconsistent, negative, mismatchedPercentage], graph, sites)
+    expect(rows.map(row => row.coverageState)).toEqual(['unknown', 'unknown', 'unknown'])
   })
 })
