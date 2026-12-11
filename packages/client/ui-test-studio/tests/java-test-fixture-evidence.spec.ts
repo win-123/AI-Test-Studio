@@ -54,6 +54,26 @@ describe('Java injection fixture evidence extraction', () => {
     expect(extractJavaConstructorFixtureEvidence('gap-1', [overloaded], 'com.example.Payments')).toEqual([]);
   });
 
+
+  it('marks constructor parameters as dependencies only with explicit DI annotations', () => {
+    const source = parsed([owner, {
+      ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(com.example.Gateway,int)', parameterNames: ['gateway', 'retryCount'],
+      parameterAnnotations: [['jakarta.inject.Inject'], []],
+    }]);
+    const [fixture] = extractJavaConstructorFixtureEvidence('gap-1', [source], 'com.example.Payments');
+    expect(fixture?.parameters).toEqual([
+      { name: 'gateway', javaType: 'com.example.Gateway', role: 'dependency', mockable: true },
+      { name: 'retryCount', javaType: 'int', role: 'value' },
+    ]);
+    const withoutEvidence = parsed([owner, {
+      ...owner, id: 'plain', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+      signature: 'Payments(com.example.Gateway)', parameterNames: ['gateway'],
+    }]);
+    expect(extractJavaConstructorFixtureEvidence('gap-1', [withoutEvidence], 'com.example.Payments')[0]?.parameters[0]?.role)
+      .toBe('value');
+  });
+
   it('converts only the final varargs parameter to an array type', () => {
     const source = parsed([owner, {
       ...owner, id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
