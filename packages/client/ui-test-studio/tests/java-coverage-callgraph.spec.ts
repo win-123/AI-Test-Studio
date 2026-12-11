@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { correlateJavaCoverageWithCallGraph } from '../src/java-coverage-callgraph.js'
+import type { JavaCoverageMappingEntry } from '../src/java-coverage-mapping.js'
+
+function mapping(id: string, missed: number, covered: number, status: JavaCoverageMappingEntry['status'] = 'matched'): JavaCoverageMappingEntry {
+  return {
+    id, className: 'com.example.Payments', methodName: id, descriptor: '()V', firstLine: 10,
+    status, reason: 'fixture', declaration: status === 'matched'
+      ? { id, kind: 'methodDeclaration', name: id, ownerId: 'type', qualifiedName: `com.example.Payments.${id}`, signature: `${id}()`, range: { startLine: 10, endLine: 20 } }
+      : null,
+    candidates: [], methodCounter: { missed, covered, total: missed + covered, percentage: missed + covered ? covered / (missed + covered) * 100 : null },
+  }
+}
+const graph = {
+  nodes: [
+    { id: 'controller', path: 'Controller.java', qualifiedName: 'Controller.refund', signature: 'refund()' },
+    { id: 'service', path: 'Service.java', qualifiedName: 'Service.refund', signature: 'refund()' },
+    { id: 'isolated', path: 'Service.java', qualifiedName: 'Service.cleanup', signature: 'cleanup()' },
+  ],
+  edges: [
+    { id: 'edge-refund', sourceId: 'controller', callSiteId: 'call-refund', targetId: 'service', resolution: 'resolved' as const },
+    { id: 'edge-external', sourceId: 'service', callSiteId: 'call-external', targetId: null, resolution: 'unresolved' as const },
+  ],
+}
+const sites = [
+  { id: 'call-refund', name: 'refund', path: 'Controller.java', range: { startLine: 18, endLine: 18 } },
+  { id: 'call-external', name: 'notify', path: 'Service.java', range: { startLine: 24, endLine: 24 } },
+]
+
+describe('JaCoCo and static call graph correlation', () => {
+  it('joins an uncovered method to its incoming caller and outgoing unresolved call site', () => {
+    const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], graph, sites)
+    expect(row).toMatchObject({
+      coverageState: 'uncovered', graphState: 'connected',
+      callers: [{ name: 'Controller.refund', callSite: 'Controller.java:18' }],
+      callees: [{ name: 'notify', callSite: 'Service.java:24', resolution: 'unresolved' }],
+    })
+  })
+
+  it('keeps methods with no graph edges as entry or isolated methods', () => {
+    const [row] = correlateJavaCoverageWithCallGraph([mapping('isolated', 1, 0)], graph, sites)
+    expect(row).toMatchObject({ coverageState: 'uncovered', graphState: 'entry-or-isolated', callers: [], callees: [] })
+  })
+
+  it('does not guess graph nodes for ambiguous or unmatched source mappings', () => {
+    const [row] = correlateJavaCoverageWithCallGraph([mapping('overloaded', 1, 0, 'ambiguous')], graph, sites)
+    expect(row).toMatchObject({ graphState: 'unmatched', callers: [], callees: [] })
+  })
+
+  it('keeps absent runtime counters unknown instead of manufacturing coverage', () => {
+    const item = { ...mapping('service', 0, 0), methodCounter: null }
+    const [row] = correlateJavaCoverageWithCallGraph([item], graph, sites)
+    expect(row?.coverageState).toBe('unknown')
+  })
+})
