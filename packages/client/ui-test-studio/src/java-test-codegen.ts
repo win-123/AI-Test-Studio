@@ -184,11 +184,24 @@ export function generateJavaJUnitTestDrafts(
         ...dependencyMocks,
         `        target = new ${safeClass}(${args.join(', ')});`, '    }', '')
     } else if (validInjection && injectionFixture) {
+      const mockByType = new Map<string, string>()
+      const mockDeclarations: string[] = []
+      for (const point of injectionFixture.injectionPoints) {
+        if (mockByType.has(point.javaType)) continue
+        const variable = javaIdentifier(point.name, 'dependency') + 'Mock'
+        if ([...mockByType.values()].includes(variable)) continue
+        mockByType.set(point.javaType, variable)
+        mockDeclarations.push(`        ${point.javaType} ${variable} = org.mockito.Mockito.mock(${point.javaType}.class);`)
+      }
       fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
         `        target = new ${safeClass}();`,
-        ...injectionFixture.injectionPoints.map(point => point.kind === 'field'
-          ? `        target.${point.name} = org.mockito.Mockito.mock(${point.javaType}.class);`
-          : `        target.${point.name}(org.mockito.Mockito.mock(${point.javaType}.class));`),
+        ...mockDeclarations,
+        ...injectionFixture.injectionPoints.map(point => {
+          const mock = mockByType.get(point.javaType)
+          return point.kind === 'field'
+            ? `        target.${point.name} = ${mock};`
+            : `        target.${point.name}(${mock});`
+        }),
         '    }', '')
     }
     const lines = [
