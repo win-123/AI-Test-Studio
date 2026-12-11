@@ -1,5 +1,13 @@
 import type { JavaTestGapRecommendation, JavaTestScenario } from './java-test-gap-recommendations.js'
 
+export interface JavaConstructorFixtureEvidence {
+  recommendationId: string
+  targetClass: string
+  verified: boolean
+  descriptor: string
+  parameters: Array<{ name: string; javaType: string; role: 'dependency' | 'value'; mockable?: boolean }>
+}
+
 export interface GeneratedJavaTestDraft {
   recommendationId: string
   target: string
@@ -10,6 +18,7 @@ export interface GeneratedJavaTestDraft {
   scenarioIds: string[]
   status: 'draft-needs-review'
   warnings: string[]
+  fixtureStatus: 'constructor-generated' | 'manual-setup-required'
 }
 
 
@@ -100,6 +109,7 @@ function commentLines(values: string[]): string[] {
  */
 export function generateJavaJUnitTestDrafts(
   recommendations: JavaTestGapRecommendation[],
+  fixtures: JavaConstructorFixtureEvidence[] = [],
 ): GeneratedJavaTestDraft[] {
   return recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target || !recommendation.methodName || !recommendation.methodDescriptor
