@@ -82,6 +82,17 @@ export const scenarioRecordSchema = z.object({
 }).strict()
 export type StoredScenario = z.infer<typeof scenarioRecordSchema>
 
+export const scenarioHistoryRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,120}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  version: z.number().int().positive(),
+  action: z.enum(['created', 'updated', 'submitted', 'approved', 'rejected']),
+  changedAt: z.string(),
+  snapshot: scenarioRecordSchema,
+}).strict()
+export type StoredScenarioHistory = z.infer<typeof scenarioHistoryRecordSchema>
+
 export const environmentRecordSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
   name: z.string().min(1).max(120),
@@ -134,13 +145,13 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
+ * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
  * Version 8 adds durable project-scoped JaCoCo runtime coverage reports.
- * Version 7 migrated historical camelCase tables to canonical snake_case names.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 8,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7],
+  version: 9,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
@@ -154,6 +165,7 @@ export const apiTestStudioDomain = defineDomain({
     ui_automation_assets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
     ui_automation_runs: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
+    scenario_history: domainTable<string, StoredScenarioHistory>(scenarioHistoryRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
     executions: domainTable<string, StoredRun>(executionRecordSchema),
