@@ -189,10 +189,8 @@ function resolveParsedMethod(
     : [])
   if (owners.length !== 1) return null
   const { source, declaration } = owners[0]!
-  const candidates = source.declarations.filter(item => item.ownerId === declaration.id
-    && item.kind === 'methodDeclaration' && item.name === recommendation.methodName)
-  const matches = candidates.filter(method => {
-    if (!method.signature || method.type === null || method.modifiers.includes('private')) return false
+  const matchesDescriptor = (method: JavaParsedSource['declarations'][number]): boolean => {
+    if (!method.signature || method.type === null) return false
     const open = method.signature.indexOf('(')
     const close = method.signature.lastIndexOf(')')
     if (open < 0 || close !== method.signature.length - 1) return false
@@ -201,8 +199,63 @@ function resolveParsedMethod(
     return parameterTypes.length === descriptor.parameters.length
       && parameterTypes.every((type, index) => type === normalizeJavaType(descriptor.parameters[index]!))
       && normalizeJavaType(method.type) === normalizeJavaType(descriptor.returnType)
-  })
-  return matches.length === 1 ? matches[0]! : null
+  }
+  const typeDeclarations = parsedSources.flatMap(parsed => parsed.diagnostics.length === 0
+    ? parsed.declarations.filter(item => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(item.kind))
+      .map(item => ({ source: parsed, declaration: item }))
+    : [])
+  const findRelatedType = (name: string, from: JavaParsedSource): { source: JavaParsedSource; declaration: JavaParsedSource['declarations'][number] } | null => {
+    const normalized = normalizeJavaType(name).replace(/\\[\\]$/, '')
+    const imported = from.imports.filter(item => !item.isStatic && !item.isWildcard && item.name.endsWith('.' + normalized))
+    const candidates = typeDeclarations.filter(item => item.declaration.qualifiedName === normalized
+      || item.declaration.qualifiedName === (from.packageName ? from.packageName + '.' + normalized : normalized)
+      || imported.some(entry => entry.name === item.declaration.qualifiedName))
+    return candidates.length === 1 ? candidates[0]! : null
+  }
+  const matchesInHierarchy = (
+    ownerSource: JavaParsedSource,
+    owner: JavaParsedSource['declarations'][number],
+    allowDefault: boolean,
+    visited: Set<string>,
+  ): JavaParsedSource['declarations'][number] | null => {
+    if (visited.size >= 128 || visited.has(owner.id)) return null
+    visited.add(owner.id)
+    const direct = ownerSource.declarations.filter(item => item.ownerId === owner.id
+      && item.kind === 'methodDeclaration' && item.name === recommendation.methodName
+      && matchesDescriptor(item))
+    if (direct.length > 1) return null
+    if (direct.length === 1) {
+      const method = direct[0]!
+      return method.modifiers.includes('private') ? null : method
+    }
+    const superName = owner.superClass ?? owner.superTypes?.[0]
+    if (superName) {
+      const parent = findRelatedType(superName, ownerSource)
+      if (parent) {
+        const inherited = matchesInHierarchy(parent.source, parent.declaration, false, visited)
+        if (inherited && !inherited.modifiers.includes('private')) {
+          const visibility = inherited.modifiers
+          const samePackage = parent.source.packageName === source.packageName
+          if (visibility.includes('public') || (samePackage && !visibility.includes('private'))
+            || (samePackage && visibility.includes('protected'))) return inherited
+        }
+      }
+    }
+    if (owner.kind === 'classDeclaration' || owner.kind === 'recordDeclaration') {
+      const interfaceNames = owner.interfaces ?? owner.superTypes?.slice(superName ? 1 : 0) ?? []
+      const defaults: JavaParsedSource['declarations'][number][] = []
+      for (const interfaceName of interfaceNames) {
+        const parent = findRelatedType(interfaceName, ownerSource)
+        if (!parent || parent.declaration.kind !== 'interfaceDeclaration') continue
+        const method = matchesInHierarchy(parent.source, parent.declaration, true, visited)
+        if (method?.isDefault && !method.isStatic && !method.modifiers.includes('private')) defaults.push(method)
+      }
+      if (defaults.length === 1) return defaults[0]!
+      if (defaults.length > 1) return null
+    }
+    return null
+  }
+  return matchesInHierarchy(source, declaration, true, new Set())
 }
 
 function scenarioMethodName(scenario: JavaTestScenario): string {
