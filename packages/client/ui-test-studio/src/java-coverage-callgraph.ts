@@ -128,3 +128,88 @@ export function correlateJavaCoverageWithCallGraph(
     }
   })
 }
+
+
+export interface JavaCallChainStep {
+  nodeId: string
+  name: string
+  signature: string | null
+  path: string
+  callSite: string | null
+  resolution: 'start' | 'resolved' | 'unresolved' | 'ambiguous'
+}
+export interface JavaCallChain {
+  steps: JavaCallChainStep[]
+  termination: 'entry' | 'leaf' | 'unresolved' | 'ambiguous' | 'cycle' | 'max-depth'
+}
+export interface JavaCallChainTrace {
+  state: 'ok' | 'invalid-graph' | 'unknown-start'
+  direction: 'callers' | 'callees'
+  chains: JavaCallChain[]
+  truncated: boolean
+}
+
+/** Enumerate bounded, source-located call paths without guessing unresolved targets. */
+export function traceJavaCallGraph(
+  graph: CoverageCallGraphInput,
+  callSites: CoverageCallSite[],
+  startNodeId: string,
+  direction: 'callers' | 'callees',
+  options: { maxDepth?: number; maxPaths?: number } = {},
+): JavaCallChainTrace {
+  const maxDepth = options.maxDepth ?? 12
+  const maxPaths = options.maxPaths ?? 100
+  const empty = (state: JavaCallChainTrace['state']): JavaCallChainTrace => ({ state, direction, chains: [], truncated: false })
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 1 || !Number.isSafeInteger(maxPaths) || maxPaths < 1
+    || !isValidCallGraph(graph, callSites)) return empty('invalid-graph')
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]))
+  const sites = new Map(callSites.map(site => [site.id, site]))
+  const start = nodes.get(startNodeId)
+  if (!start) return empty('unknown-start')
+  const chains: JavaCallChain[] = []
+  let truncated = false
+  const visit = (currentId: string, steps: JavaCallChainStep[], visited: Set<string>, depth: number): void => {
+    if (chains.length >= maxPaths) { truncated = true; return }
+    const related = direction === 'callees'
+      ? graph.edges.filter(edge => edge.sourceId === currentId)
+      : graph.edges.filter(edge => edge.resolution === 'resolved' && edge.targetId === currentId)
+    if (related.length === 0) {
+      chains.push({ steps, termination: direction === 'callers' ? 'entry' : 'leaf' })
+      return
+    }
+    if (depth >= maxDepth) { chains.push({ steps, termination: 'max-depth' }); return }
+    let extended = false
+    for (const edge of related) {
+      if (chains.length >= maxPaths) { truncated = true; break }
+      const site = sites.get(edge.callSiteId)!
+      const nextId = direction === 'callees' ? edge.targetId : edge.sourceId
+      if (edge.resolution !== 'resolved') {
+        if (direction === 'callees') {
+          chains.push({ steps: [...steps, {
+            nodeId: currentId, name: site.name, signature: null, path: site.path,
+            callSite: `${site.path}:${site.range.startLine}`, resolution: edge.resolution,
+          }], termination: edge.resolution })
+          extended = true
+        }
+        continue
+      }
+      if (!nextId) continue
+      const next = nodes.get(nextId)!
+      const step: JavaCallChainStep = {
+        nodeId: next.id, name: next.qualifiedName, signature: next.signature, path: next.path,
+        callSite: `${site.path}:${site.range.startLine}`, resolution: 'resolved',
+      }
+      extended = true
+      if (visited.has(nextId)) { chains.push({ steps: [...steps, step], termination: 'cycle' }); continue }
+      const nextVisited = new Set(visited)
+      nextVisited.add(nextId)
+      visit(nextId, [...steps, step], nextVisited, depth + 1)
+    }
+    if (!extended) chains.push({ steps, termination: direction === 'callers' ? 'entry' : 'leaf' })
+  }
+  visit(start.id, [{
+    nodeId: start.id, name: start.qualifiedName, signature: start.signature,
+    path: start.path, callSite: null, resolution: 'start',
+  }], new Set([start.id]), 0)
+  return { state: 'ok', direction, chains, truncated }
+}
