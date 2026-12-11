@@ -123,7 +123,19 @@ function declarationParameters(signature: string | null): string[] | null {
 }
 
 function methodCounter(method: CoverageMethodInput) {
-  return method.counters.find(counter => counter.type === 'METHOD') ?? null
+  if (!Array.isArray(method.counters)) return null
+  const counters = method.counters.filter(counter => counter?.type === 'METHOD')
+  if (counters.length !== 1) return null
+  const counter = counters[0]!
+  if (!Number.isSafeInteger(counter.missed) || counter.missed < 0
+    || !Number.isSafeInteger(counter.covered) || counter.covered < 0
+    || !Number.isSafeInteger(counter.total) || counter.total <= 0
+    || counter.missed + counter.covered !== counter.total
+    || (counter.percentage !== null
+      && (!Number.isFinite(counter.percentage) || counter.percentage < 0 || counter.percentage > 100))) {
+    return null
+  }
+  return counter
 }
 
 /**
