@@ -100,6 +100,32 @@ describe('Java JaCoCo project coverage route', () => {
     expect(saved).toHaveLength(0)
   })
 
+  it('accepts a valid numeric Content-Length header', async () => {
+    const { saved, deps } = dependencies()
+    const body = JSON.stringify({ projectId: 'payments', xml })
+    const request = new Request('http://localhost/api/test-studio/projects/java-coverage', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(new TextEncoder().encode(body).byteLength) },
+      body,
+    })
+    const response = await handleJavaCoverageRequest(request, deps)
+    expect(response.status).toBe(200)
+    expect(saved).toHaveLength(1)
+  })
+
+  it('rejects a non-numeric Content-Length header as a client error', async () => {
+    const { saved, deps } = dependencies()
+    const body = JSON.stringify({ projectId: 'payments', xml })
+    const request = new Request('http://localhost/api/test-studio/projects/java-coverage', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': 'invalid' },
+      body,
+    })
+    const response = await handleJavaCoverageRequest(request, deps)
+    expect(response.status).toBe(400)
+    expect(saved).toHaveLength(0)
+  })
+
   it('rejects unsupported HTTP methods without parsing or persisting a report', async () => {
     const { saved, deps } = dependencies()
     const response = await handleJavaCoverageRequest(new Request(
