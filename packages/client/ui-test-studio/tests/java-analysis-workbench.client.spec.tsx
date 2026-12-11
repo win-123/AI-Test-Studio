@@ -94,6 +94,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
         reviewStatus: 'draft', steps: body.steps, assertions: body.assertions, sourceRefs: body.sourceRefs,
       } })
     }
+    if (url === '/api/test-studio/scenarios/restore') {
+      const body = JSON.parse(String(init?.body)) as { id: string; projectId: string; expectedVersion: number; targetVersion: number }
+      expect(body).toEqual({ id: 'scenario-java-gap-1', projectId: 'payments', expectedVersion: 4, targetVersion: 3 })
+      return jsonResponse({ scenario: { id: body.id, projectId: body.projectId, title: 'com.example.PaymentService.refund', version: 5, reviewStatus: 'draft', steps: [{ id: 'gap-1', title: '补充退款路径验证' }], assertions: [{ id: 'assert-refund-status', subject: 'response.status', operator: 'equals', expected: 200 }], sourceRefs: [whiteBoxSourceRef] } })
+    }
     if (url.startsWith('/api/test-studio/scenarios/history?')) return jsonResponse({ history: [{
       id: 'history-v3', projectId: 'payments', scenarioId: 'scenario-java-gap-1', version: 3,
       action: 'updated', changedAt: '2026-12-11T09:00:00.000Z',
@@ -218,4 +223,10 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(await screen.findByText(/版本记录（1）/)).toBeTruthy()
   expect(screen.getByText(/v3 · updated/)).toBeTruthy()
   expect(screen.getByText(/JaCoCo METHOD counter: missed 1, covered 0, total 1/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '与当前版本比较' }))
+  expect(screen.getByText(/v3 与当前 v4 对比/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '选择恢复此版本' }))
+  fireEvent.click(screen.getByRole('button', { name: '确认恢复 v3 为新草稿' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios/restore', expect.any(Object)))
+  expect(await screen.findByText(/恢复为新草稿 v5/)).toBeTruthy()
 })
