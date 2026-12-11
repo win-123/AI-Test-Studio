@@ -156,6 +156,7 @@ export const apiTestStudioDomain = defineDomain({
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
-    executions: domainTable<string, StoredRun>(executionRecordSchema),\n    java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
+    executions: domainTable<string, StoredRun>(executionRecordSchema),
+    java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
   },
 })
