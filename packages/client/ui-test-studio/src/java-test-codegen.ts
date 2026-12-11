@@ -54,7 +54,7 @@ function descriptorType(descriptor: string, allowVoid = false): { type: string; 
     const end = descriptor.indexOf(';', index)
     if (end <= index + 1) return null
     const name = descriptor.slice(index + 1, end)
-    if (!/^[A-Za-z_$][\\w$]*(?:\\/[A-Za-z_$][\\w$]*)*$/.test(name)) return null
+    if (!/^[A-Za-z_$][\w$]*(?:\/[A-Za-z_$][\w$]*)*$/.test(name)) return null
     return { type: name.replaceAll('/', '.') + dimensions, next: end + 1 }
   }
   if (token && primitives[token] && (token !== 'V' || allowVoid && dimensions === '')) {
