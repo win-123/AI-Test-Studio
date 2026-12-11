@@ -257,7 +257,7 @@ export function mapUncoveredJavaLinesToDeclarations(
         reason: '源码文件、类名和方法行范围唯一匹配。' }
     }
     if (declarations.length > 1) {
-      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath, line: item.line,
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath, sourceFile: item.sourceFile, line: item.line,
         status: 'ambiguous', declaration: null, candidates: declarations,
         reason: '该源码行落入多个方法声明范围，未猜测归属。' }
     }
