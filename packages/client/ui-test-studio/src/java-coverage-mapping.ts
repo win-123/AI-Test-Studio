@@ -206,3 +206,63 @@ export function mapJavaCoverageToDeclarations(
   }
   return output
 }
+
+
+export interface UncoveredLineInput {
+  className: string | null
+  sourceFile: string
+  line: number
+}
+export interface UncoveredLineMapping {
+  id: string
+  sourcePath: string | null
+  line: number
+  status: 'matched' | 'ambiguous' | 'unmatched'
+  declaration: JavaDeclarationInput | null
+  candidates: JavaDeclarationInput[]
+  reason: string
+}
+function sourceBasename(value: string): string {
+  return value.replaceAll('\\\\', '/').split('/').at(-1) ?? value
+}
+
+/** Resolve JaCoCo uncovered source lines to a single method declaration only when evidence is unique. */
+export function mapUncoveredJavaLinesToDeclarations(
+  lines: UncoveredLineInput[],
+  files: JavaAnalysisFileInput[],
+): UncoveredLineMapping[] {
+  const typeKinds = new Set(['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'])
+  const methodKinds = new Set(['methodDeclaration', 'constructorDeclaration'])
+  return lines.map((item, index) => {
+    const matchingFiles = files.filter(file => {
+      if (sourceBasename(file.path) !== sourceBasename(item.sourceFile)) return false
+      if (!item.className) return true
+      const expected = normalizeClassName(item.className)
+      return file.declarations.some(declaration => typeKinds.has(declaration.kind)
+        && normalizeClassName(declaration.qualifiedName) === expected)
+    })
+    const sourcePath = matchingFiles.length === 1 ? matchingFiles[0]!.path : null
+    const declarations = matchingFiles.flatMap(file => file.declarations.filter(declaration =>
+      methodKinds.has(declaration.kind)
+      && declaration.range.startLine <= item.line
+      && declaration.range.endLine >= item.line))
+    if (matchingFiles.length > 1) {
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath: null, line: item.line,
+        status: 'ambiguous', declaration: null, candidates: declarations,
+        reason: '多个已分析源码文件符合 JaCoCo 类名 / 源文件证据，无法唯一定位。' }
+    }
+    if (declarations.length === 1) {
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath: matchingFiles[0]!.path, line: item.line,
+        status: 'matched', declaration: declarations[0]!, candidates: [],
+        reason: '源码文件、类名和方法行范围唯一匹配。' }
+    }
+    if (declarations.length > 1) {
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath, line: item.line,
+        status: 'ambiguous', declaration: null, candidates: declarations,
+        reason: '该源码行落入多个方法声明范围，未猜测归属。' }
+    }
+    return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath, line: item.line,
+      status: 'unmatched', declaration: null, candidates: [],
+      reason: matchingFiles.length === 0 ? '没有唯一匹配的已分析源码文件。' : '该行未落入已解析的方法或构造器范围。' }
+  })
+}
