@@ -57,7 +57,9 @@ function isValidCallGraph(graph: CoverageCallGraphInput, callSites: CoverageCall
       || !Number.isSafeInteger(site.range?.endLine) || site.range.endLine < site.range.startLine) return false
   }
   for (const edge of graph.edges) {
-    if (!nodes.has(edge.sourceId) || !sites.has(edge.callSiteId)) return false
+    const source = nodes.get(edge.sourceId)
+    const site = sites.get(edge.callSiteId)
+    if (!source || !site || site.path !== source.path) return false
     if (edge.resolution === 'resolved') {
       if (!edge.targetId || !nodes.has(edge.targetId)) return false
     } else if (edge.resolution === 'unresolved' || edge.resolution === 'ambiguous') {
@@ -85,7 +87,21 @@ export function correlateJavaCoverageWithCallGraph(
         : counter.missed > 0 ? 'partial'
           : 'covered'
     const declarationId = mapping.status === 'matched' ? mapping.declaration?.id : undefined
-    if (!graphValid || !declarationId || !nodes.has(declarationId)) {
+    const declaration = mapping.status === 'matched' ? mapping.declaration : null
+    const declarationNode = declarationId ? nodes.get(declarationId) : undefined
+    const declarationMatchesNode = Boolean(declaration && declarationNode
+      && declaration.qualifiedName === declarationNode.qualifiedName
+      && declaration.signature === declarationNode.signature
+      && declaration.range.startLine >= 1
+      && declaration.range.endLine >= declaration.range.startLine)
+    const outgoingSitesFitDeclaration = declarationId
+      ? graph.edges.filter(edge => edge.sourceId === declarationId).every(edge => {
+        const site = sites.get(edge.callSiteId)
+        return Boolean(site && site.range.startLine >= declaration!.range.startLine
+          && site.range.endLine <= declaration!.range.endLine)
+      })
+      : false
+    if (!graphValid || !declarationId || !declarationMatchesNode || !outgoingSitesFitDeclaration) {
       return { ...mapping, coverageState, callers: [], callees: [], graphState: 'unmatched' }
     }
     const incoming = graph.edges.filter(edge => edge.targetId === declarationId && edge.resolution === 'resolved')
