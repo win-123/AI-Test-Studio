@@ -81,7 +81,7 @@ function javaFixtureBackend(): JavaParserBackend {
       range: { startOffset: 0, endOffset: source.length, startLine: 1, endLine: 1 },
       children: [
         method('run', runStart, runEnd, [{
-          kind: 'methodInvocation', name: 'charge', argumentCount: 0,
+          kind: 'methodInvocation', name: 'charge', argumentCount: 0, argumentTypes: [],
           range: { startOffset: callStart, endOffset: callStart + 'charge()'.length, startLine: 1, endLine: 1 },
         }]),
         method('charge', targetStart, targetEnd),
