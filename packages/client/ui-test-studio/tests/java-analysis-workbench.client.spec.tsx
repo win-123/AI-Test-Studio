@@ -103,10 +103,13 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
           nodes: [{
             id: 'decl-run', path: 'src/main/java/PaymentService.java', kind: 'methodDeclaration',
             name: 'run', qualifiedName: 'com.example.PaymentService.run', signature: 'run()',
+          }, {
+            id: 'decl-refund', path: 'src/main/java/PaymentService.java', kind: 'methodDeclaration',
+            name: 'refund', qualifiedName: 'com.example.PaymentService.refund', signature: 'refund()',
           }],
           edges: [{
-            id: 'edge-charge', callSiteId: 'call-charge', sourceId: 'decl-run', targetId: null,
-            resolution: 'unresolved', reason: 'external-or-dynamic-receiver',
+            id: 'edge-charge', callSiteId: 'call-charge', sourceId: 'decl-run', targetId: 'decl-refund',
+            resolution: 'resolved', reason: 'same-type-match',
           }],
           resolvedCount: 0, unresolvedCount: 1, ambiguousCount: 0,
         },
@@ -144,8 +147,9 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   fireEvent.change(screen.getByLabelText('导入 JaCoCo XML（最大 20 MiB）'), { target: { files: [jacocoFile] } })
   expect(await screen.findByText('50.0%')).toBeTruthy()
   expect(screen.getByText('refund()V')).toBeTruthy()
-  expect(await screen.findByText('com.example.PaymentService.refund()V · 已匹配')).toBeTruthy()
-  expect(screen.getByText('com.example.PaymentService.process(Lcom/example/Unknown;)V · 存在歧义')).toBeTruthy()
-  expect(screen.getByText('com.example.PaymentService.missing()V · 未匹配')).toBeTruthy()
+  expect(await screen.findByText(/refund.*未覆盖.*源码已匹配/)).toBeTruthy()
+  expect(screen.getByText(/调用者：com.example.PaymentService.run/)).toBeTruthy()
+  expect(screen.getByText(/process.*未覆盖.*源码匹配有歧义/)).toBeTruthy()
+  expect(screen.getByText(/missing.*未覆盖.*源码未匹配/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-coverage', expect.any(Object))
 })
