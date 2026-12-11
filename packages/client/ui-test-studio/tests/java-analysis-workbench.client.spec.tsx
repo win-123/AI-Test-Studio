@@ -105,7 +105,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
             name: 'run', qualifiedName: 'com.example.PaymentService.run', signature: 'run()',
           }],
           edges: [{
-            id: 'call-charge', callSiteId: 'call-charge', sourceId: 'decl-run', targetId: null,
+            id: 'edge-charge', callSiteId: 'call-charge', sourceId: 'decl-run', targetId: null,
             resolution: 'unresolved', reason: 'external-or-dynamic-receiver',
           }],
           resolvedCount: 0, unresolvedCount: 1, ambiguousCount: 0,
