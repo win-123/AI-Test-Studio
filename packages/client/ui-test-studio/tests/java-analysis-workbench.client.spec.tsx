@@ -146,6 +146,8 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   const jacocoFile = new File(['<report name="payments-runtime"></report>'], 'jacoco.xml', { type: 'application/xml' })
   fireEvent.change(screen.getByLabelText('导入 JaCoCo XML（最大 20 MiB）'), { target: { files: [jacocoFile] } })
   expect(await screen.findByText('50.0%')).toBeTruthy()
+  expect(await screen.findByText('src/main/java/PaymentService.java:30 · 方法已定位')).toBeTruthy()
+  expect(screen.getByText(/com\.example\.PaymentService\.refund · 方法行 28–32/)).toBeTruthy()
   expect(screen.getByText('refund()V')).toBeTruthy()
   expect(await screen.findByText(/refund.*未覆盖.*源码已匹配/)).toBeTruthy()
   expect(screen.getByText(/调用者：com.example.PaymentService.run/)).toBeTruthy()
