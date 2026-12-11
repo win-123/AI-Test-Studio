@@ -149,6 +149,34 @@ describe('Java JUnit draft generation', () => {
     expect(generateJavaJUnitTestDrafts([recommendation()], [], [fixture, fixture])[0]?.fixtureStatus).toBe('manual-setup-required')
   })
 
+  it('generates constructor setup from parser-confirmed parameter names and JVM types', () => {
+    const parsedSource: JavaParsedSource = {
+      path: 'src/main/java/com/example/Payments.java',
+      parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+      packageName: 'com.example', imports: [], callSites: [], diagnostics: [],
+      declarations: [
+        {
+          id: 'owner', kind: 'classDeclaration', name: 'Payments', ownerId: null,
+          qualifiedName: 'com.example.Payments', signature: null, type: null,
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 20 },
+        },
+        {
+          id: 'ctor', kind: 'constructorDeclaration', name: 'Payments', ownerId: 'owner',
+          qualifiedName: 'com.example.Payments.Payments', signature: 'Payments(com.example.Gateway,int)',
+          type: null, parameterNames: ['gateway', 'retries'],
+          modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 20, endOffset: 50, startLine: 3, endLine: 5 },
+        },
+      ],
+    }
+    const [draft] = generateJavaJUnitTestDraftsFromParsedSources([recommendation()], [parsedSource])
+    expect(draft?.fixtureStatus).toBe('constructor-generated')
+    expect(draft?.source).toContain('target = new Payments(null, 0);')
+  })
+
   it('connects parsed Java injection declarations to generated JUnit setup', () => {
     const parsedSource: JavaParsedSource = {
       path: 'src/main/java/com/example/Payments.java',
