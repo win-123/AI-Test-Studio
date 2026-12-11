@@ -54,4 +54,14 @@ describe('JaCoCo uncovered source line mapping', () => {
     ], [file, duplicate])
     expect(row).toMatchObject({ status: 'ambiguous', sourcePath: null, declaration: null })
   })
+  it('normalizes single Windows path separators in both report and workspace paths', () => {
+    const windowsFile = { ...file, path: 'C:\\work\\payments\\src\\main\\java\\com\\example\\PaymentService.java' }
+    const [row] = mapUncoveredJavaLinesToDeclarations([
+      { className: 'com/example/PaymentService', sourceFile: 'C:\\agent\\jacoco\\PaymentService.java', line: 25 },
+    ], [windowsFile])
+    expect(row).toMatchObject({
+      status: 'matched', sourcePath: windowsFile.path, line: 25,
+      declaration: { id: 'refund' },
+    })
+  })
 })
