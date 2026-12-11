@@ -32,6 +32,12 @@ export async function handleJavaCoverageRequest(request: Request, dependencies: 
       headers: { 'cache-control': 'no-store' },
     })
   }
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed.' }, {
+      status: 405,
+      headers: { allow: 'GET, POST', 'cache-control': 'no-store' },
+    })
+  }
 
   try {
     if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
