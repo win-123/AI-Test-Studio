@@ -82,7 +82,7 @@ export function buildJavaTestGapRecommendations(
         },
         verificationPoints: ['验证返回结果', '验证可观察状态变化', '验证异常与边界行为'],
         evidenceRefs: [`JaCoCo METHOD:${method.methodCounter.missed}/${method.methodCounter.total} missed`,
-          `Source:${method.declaration.path ?? method.declaration.qualifiedName}:${method.declaration.range.startLine}-${method.declaration.range.endLine}`],
+          `Source lines:${method.declaration.range.startLine}-${method.declaration.range.endLine}`],
       }],
     }]
   })
