@@ -66,23 +66,34 @@ function splitParameters(value: string): string[] | null {
   return result
 }
 
+function consumeDescriptorType(descriptor: string, start: number, allowVoid: boolean): number | null {
+  let index = start
+  let dimensions = 0
+  while (descriptor[index] === '[') { dimensions += 1; index += 1 }
+  const token = descriptor[index]
+  if (token === 'L') {
+    const end = descriptor.indexOf(';', index)
+    if (end < 0 || end === index + 1 || descriptor.slice(index + 1, end).includes('.')) return null
+    return end + 1
+  }
+  if ('ZBCSIJFD'.includes(token ?? '')) return index + 1
+  if (token === 'V' && allowVoid && dimensions === 0) return index + 1
+  return null
+}
+
 function descriptorParameters(descriptor: string): string[] | null {
   if (!descriptor.startsWith('(')) return null
   const result: string[] = []
   let index = 1
   while (index < descriptor.length && descriptor[index] !== ')') {
-    const start = index
-    while (descriptor[index] === '[') index += 1
-    if (descriptor[index] === 'L') {
-      const end = descriptor.indexOf(';', index)
-      if (end < 0) return null
-      index = end + 1
-    } else if ('ZBCSIJFD'.includes(descriptor[index] ?? '')) {
-      index += 1
-    } else return null
-    result.push(descriptor.slice(start, index))
+    const next = consumeDescriptorType(descriptor, index, false)
+    if (next === null) return null
+    result.push(descriptor.slice(index, next))
+    index = next
   }
-  return descriptor[index] === ')' ? result : null
+  if (descriptor[index] !== ')') return null
+  const returnEnd = consumeDescriptorType(descriptor, index + 1, true)
+  return returnEnd === descriptor.length ? result : null
 }
 
 function javaTypeDescriptor(type: string): string | null {
