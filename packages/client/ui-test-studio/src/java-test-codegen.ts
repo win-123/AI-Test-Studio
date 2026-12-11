@@ -1,4 +1,6 @@
 import type { JavaTestGapRecommendation, JavaTestScenario } from './java-test-gap-recommendations.js'
+import type { JavaParsedSource } from '../../../test-studio/java-analysis/src/parser.js'
+import { extractJavaInjectionFixtureEvidence } from './java-test-fixture-evidence.js'
 
 export interface JavaConstructorFixtureEvidence {
   recommendationId: string
@@ -248,4 +250,22 @@ export function generateJavaJUnitTestDrafts(
       ],
     }]
   })
+}
+
+/**
+ * End-to-end bridge: derive safe injection fixtures from parser declarations,
+ * then feed the same conservative JUnit generator. Ambiguous targets remain TODOs.
+ */
+export function generateJavaJUnitTestDraftsFromParsedSources(
+  recommendations: JavaTestGapRecommendation[],
+  parsedSources: JavaParsedSource[],
+): GeneratedJavaTestDraft[] {
+  const injectionFixtures = recommendations.flatMap(recommendation => {
+    if (!recommendation.id || !recommendation.target) return []
+    const target = splitTarget(recommendation.target)
+    if (!target.className) return []
+    const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
+    return extractJavaInjectionFixtureEvidence(recommendation.id, parsedSources, targetClass)
+  })
+  return generateJavaJUnitTestDrafts(recommendations, [], injectionFixtures)
 }
