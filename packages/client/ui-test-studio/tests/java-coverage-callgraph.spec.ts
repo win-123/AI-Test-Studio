@@ -37,6 +37,51 @@ describe('JaCoCo and static call graph correlation', () => {
     })
   })
 
+  it('fails closed when node, edge, or call-site identifiers are duplicated', () => {
+    const duplicateNodeGraph = {
+      nodes: [...graph.nodes, { ...graph.nodes[0]! }],
+      edges: graph.edges,
+    }
+    const duplicateEdgeGraph = {
+      nodes: graph.nodes,
+      edges: [...graph.edges, { ...graph.edges[0]! }],
+    }
+    const duplicateSites = [...sites, { ...sites[0]! }]
+    for (const [invalidGraph, invalidSites] of [
+      [duplicateNodeGraph, sites],
+      [duplicateEdgeGraph, sites],
+      [graph, duplicateSites],
+    ] as const) {
+      const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], invalidGraph, invalidSites)
+      expect(row).toMatchObject({ coverageState: 'uncovered', graphState: 'unmatched', callers: [], callees: [] })
+    }
+  })
+
+  it('fails closed for dangling graph references and invalid resolution targets', () => {
+    const invalidGraphs = [
+      { ...graph, edges: [{ ...graph.edges[0]!, sourceId: 'missing-node' }, graph.edges[1]!] },
+      { ...graph, edges: [{ ...graph.edges[0]!, callSiteId: 'missing-call-site' }, graph.edges[1]!] },
+      { ...graph, edges: [{ ...graph.edges[0]!, targetId: 'missing-target' }, graph.edges[1]!] },
+      { ...graph, edges: [graph.edges[0]!, { ...graph.edges[1]!, targetId: 'service' }] },
+    ]
+    for (const invalidGraph of invalidGraphs) {
+      const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], invalidGraph, sites)
+      expect(row).toMatchObject({ coverageState: 'uncovered', graphState: 'unmatched', callers: [], callees: [] })
+    }
+  })
+
+  it('rejects malformed call-site ranges instead of displaying invalid locations', () => {
+    const invalidSites = [
+      { ...sites[0]!, range: { startLine: 0, endLine: 18 } },
+      { ...sites[0]!, range: { startLine: 20, endLine: 18 } },
+      { ...sites[0]!, range: { startLine: Number.NaN, endLine: 18 } },
+    ]
+    for (const invalidSite of invalidSites) {
+      const [row] = correlateJavaCoverageWithCallGraph([mapping('service', 1, 0)], graph, [invalidSite, sites[1]!])
+      expect(row).toMatchObject({ coverageState: 'uncovered', graphState: 'unmatched', callers: [], callees: [] })
+    }
+  })
+
   it('keeps methods with no graph edges as entry or isolated methods', () => {
     const [row] = correlateJavaCoverageWithCallGraph([mapping('isolated', 1, 0)], graph, sites)
     expect(row).toMatchObject({ coverageState: 'uncovered', graphState: 'entry-or-isolated', callers: [], callees: [] })
