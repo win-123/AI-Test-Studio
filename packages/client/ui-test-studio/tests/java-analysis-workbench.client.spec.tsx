@@ -21,6 +21,32 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
     const url = String(input)
     if (url === '/api/test-studio/state') return jsonResponse({ projects: [] })
     if (url === '/api/test-studio/projects') return jsonResponse({ projects: [project] })
+    if (url === '/api/test-studio/projects/java-coverage?projectId=payments') return jsonResponse({ reports: [] })
+    if (url === '/api/test-studio/projects/java-coverage') {
+      expect(init?.method).toBe('POST')
+      const body = JSON.parse(String(init?.body)) as { projectId: string; xml: string }
+      expect(body.projectId).toBe('payments')
+      expect(body.xml).toContain('<report name="payments-runtime">')
+      return jsonResponse({ report: {
+        id: 'coverage-1', projectId: 'payments', reportName: 'payments-runtime',
+        importedAt: '2026-12-11T00:00:00.000Z',
+        report: {
+          totals: {
+            lines: { missed: 1, covered: 1, total: 2, percentage: 50 },
+            branches: { missed: 0, covered: 0, total: 0, percentage: null },
+            instructions: { missed: 2, covered: 3, total: 5, percentage: 60 },
+            methods: { missed: 1, covered: 1, total: 2, percentage: 50 },
+            classes: { missed: 0, covered: 1, total: 1, percentage: 100 },
+          },
+          packages: [],
+          uncovered: {
+            methods: [{ className: 'com/example/PaymentService', methodName: 'refund', descriptor: '()V' }],
+            lines: [{ className: 'com/example/PaymentService', sourceFile: 'PaymentService.java', line: 30 }],
+            branches: [],
+          },
+        },
+      } })
+    }
     if (url === '/api/test-studio/projects/workspace') {
       expect(init?.method).toBe('POST')
       expect(JSON.parse(String(init?.body))).toEqual({ projectId: 'payments', workspacePath: '/work/payments' })
@@ -91,4 +117,10 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText(/src\/main\/java\/PaymentService\.java:13/)).toBeTruthy()
   expect(screen.getByText(/external-or-dynamic-receiver/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-analysis', expect.any(Object))
+
+  const jacocoFile = new File(['<report name="payments-runtime"></report>'], 'jacoco.xml', { type: 'application/xml' })
+  fireEvent.change(screen.getByLabelText('导入 JaCoCo XML（最大 20 MiB）'), { target: { files: [jacocoFile] } })
+  expect(await screen.findByText('50.0%')).toBeTruthy()
+  expect(screen.getByText(/com\.example\.PaymentService · refund/)).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-coverage', expect.any(Object))
 })
