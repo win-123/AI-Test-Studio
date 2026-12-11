@@ -4,6 +4,7 @@ import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations } from '../java-coverage-mapping.js'
+import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
 import css from './TestStudioPage.module.css'
 
 declare global {
@@ -1760,20 +1761,27 @@ function JavaAnalysisWorkspace(): ReactNode {
           {selectedCoverage.report.uncovered.lines.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖行记录。</p> : selectedCoverage.report.uncovered.lines.slice(0, 20).map((item, index) => <p key={`${item.sourceFile}:${item.line}:${index}`}>{item.className?.replaceAll('/', '.') ?? item.sourceFile} · 第 {item.line} 行</p>)}
         </div>
         <div className={css.editorField}>
-          <strong>静态方法关联</strong>
-          {!result ? <p className={css.apiStatus}>请先执行上方 Java 源码分析，再将 JaCoCo 类 / 方法与静态声明关联。</p> : (() => {
+          <strong>未覆盖方法与静态调用链</strong>
+          {!result ? <p className={css.apiStatus}>请先执行上方 Java 源码分析，再关联 JaCoCo 方法与静态调用图。</p> : (() => {
             const mappings = mapJavaCoverageToDeclarations(selectedCoverage.report, result.files)
-            return mappings.length === 0
+            const correlated = correlateJavaCoverageWithCallGraph(mappings, result.callGraph,
+              result.files.flatMap(file => file.callSites.map(call => ({ ...call, path: file.path }))))
+            const uncovered = correlated.filter(item => item.coverageState === 'uncovered' || item.coverageState === 'partial')
+            const visible = uncovered.length ? uncovered : correlated
+            return visible.length === 0
               ? <p className={css.apiStatus}>当前 JaCoCo 报告没有可关联的方法记录。</p>
-              : mappings.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
-                <span className={css.capabilityDot} />
-                <span>
-                  <strong>{item.className}.{item.methodName}{item.descriptor} · {item.status === 'matched' ? '已匹配' : item.status === 'ambiguous' ? '存在歧义' : '未匹配'}</strong>
-                  <small>{item.status === 'matched' && item.declaration
-                    ? `${item.declaration.qualifiedName} · 源码第 ${item.declaration.range.startLine}–${item.declaration.range.endLine} 行 · ${item.methodCounter ? `方法覆盖 ${item.methodCounter.covered}/${item.methodCounter.total}` : 'JaCoCo 未提供方法计数器'}`
-                    : item.status === 'ambiguous' ? `候选声明 ${item.candidates.length} 个 · ${item.reason}` : item.reason}</small>
-                </span>
-              </article>)
+              : <>
+                <p className={css.apiStatus}>未覆盖 / 部分覆盖 {uncovered.length} 个方法；展示最多 100 项。调用图仅显示静态分析可确认的关系。</p>
+                {visible.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                  <span className={css.capabilityDot} />
+                  <span>
+                    <strong>{item.className}.{item.methodName}{item.descriptor} · {item.coverageState === 'uncovered' ? '未覆盖' : item.coverageState === 'partial' ? '部分覆盖' : item.coverageState === 'covered' ? '已覆盖' : '覆盖数据未知'} · {item.status === 'matched' ? '源码已匹配' : item.status === 'ambiguous' ? '源码匹配有歧义' : '源码未匹配'}</strong>
+                    <small>{item.declaration ? item.declaration.qualifiedName + ' · ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine + ' 行 · ' + (item.methodCounter ? '方法计数 ' + item.methodCounter.covered + '/' + item.methodCounter.total : '无运行时方法计数') : item.reason}</small>
+                    <small>调用者：{item.callers.length ? item.callers.map(caller => caller.name + '（' + caller.callSite + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已解析入边（可能是入口 / 孤立方法）' : '无法建立可靠关联'}</small>
+                    <small>被调用：{item.callees.length ? item.callees.map(callee => callee.name + '（' + callee.callSite + ' · ' + callee.resolution + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已识别出边' : '无法建立可靠关联'}</small>
+                  </span>
+                </article>)}
+              </>
           })()}
         </div>
       </>}
