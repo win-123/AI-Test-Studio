@@ -150,6 +150,7 @@ export function generateJavaJUnitTestDrafts(
       ? parseMethodDescriptor(fixture.descriptor) : null
     const validFixture = Boolean(fixture && constructor && constructor.returnType === 'void'
       && constructor.parameters.length === fixture.parameters.length
+      && new Set(fixture.parameters.map(parameter => parameter.name)).size === fixture.parameters.length
       && constructor.parameters.every((type, index) => {
         const parameter = fixture.parameters[index]
         if (!parameter || type !== parameter.javaType || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(parameter.name)) return false
@@ -178,7 +179,7 @@ export function generateJavaJUnitTestDrafts(
       const args = fixture.parameters.map(parameter => parameter.role === 'dependency'
         ? `${javaIdentifier(parameter.name, 'dependency')}Mock` : placeholderFor(parameter.javaType))
       const dependencyMocks = fixture.parameters.filter(parameter => parameter.role === 'dependency').map(parameter =>
-        `        ${parameter.javaType} ${javaIdentifier(parameter.name, 'dependency')}Mock = org.mockito.Mockito.mock(${parameter.javaType}.class);${parameter.qualifier ? ` // qualifier: ${parameter.qualifier}` : ''}`)
+        `        ${parameter.javaType} ${javaIdentifier(parameter.name, 'dependency')}Mock = org.mockito.Mockito.mock(${parameter.javaType}.class);${parameter.qualifier && /^[A-Za-z0-9_.:-]{1,128}$/.test(parameter.qualifier) ? ` // qualifier: ${parameter.qualifier}` : ''}`)
       fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
         ...dependencyMocks,
         `        target = new ${safeClass}(${args.join(', ')});`, '    }', '')
