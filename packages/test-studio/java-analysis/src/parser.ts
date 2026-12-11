@@ -65,7 +65,7 @@ export interface JavaDeclaration {
   signature: string | null;
   type: string | null;
   /** Parameter names from the concrete syntax tree; absent when grammar metadata is incomplete. */
-  parameterNames: string[];
+  parameterNames?: string[];
   modifiers: string[];
   annotations: string[];
   isStatic: boolean;
