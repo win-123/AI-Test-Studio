@@ -91,23 +91,36 @@ function placeholderFor(javaType: string): string {
   return 'null'
 }
 
+const JAVA_KEYWORDS = new Set([
+  'abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class',
+  'const', 'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final',
+  'finally', 'float', 'for', 'goto', 'if', 'implements', 'import', 'instanceof', 'int',
+  'interface', 'long', 'native', 'new', 'package', 'private', 'protected', 'public',
+  'return', 'short', 'static', 'strictfp', 'super', 'switch', 'synchronized', 'this',
+  'throw', 'throws', 'transient', 'try', 'void', 'volatile', 'while', 'true', 'false', 'null', '_',
+])
+
+function isJavaIdentifier(value: string): boolean {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(value) && !JAVA_KEYWORDS.has(value)
+}
+
 function javaIdentifier(value: string, fallback: string): string {
   const normalized = value.replace(/[^A-Za-z0-9_$]/g, '_')
   const safe = /^[A-Za-z_$]/.test(normalized) ? normalized : `_${normalized}`
-  return safe || fallback
+  return JAVA_KEYWORDS.has(safe) ? safe + 'Generated' : safe || fallback
 }
 
-function splitTarget(target: string): { packageName: string | null; className: string; methodName: string } {
+function splitTarget(target: string): { packageName: string | null; className: string; methodName: string } | null {
   const qualified = target.trim()
   const lastDot = qualified.lastIndexOf('.')
   const owner = lastDot >= 0 ? qualified.slice(0, lastDot) : qualified
   const methodName = lastDot >= 0 ? qualified.slice(lastDot + 1) : 'targetMethod'
   const ownerDot = owner.lastIndexOf('.')
-  return {
-    packageName: ownerDot >= 0 ? owner.slice(0, ownerDot) : null,
-    className: ownerDot >= 0 ? owner.slice(ownerDot + 1).split('.').at(-1) ?? 'Target' : owner,
-    methodName,
-  }
+  const packageName = ownerDot >= 0 ? owner.slice(0, ownerDot) : null
+  const className = ownerDot >= 0 ? owner.slice(ownerDot + 1) : owner
+  if (!isJavaIdentifier(methodName) || !isJavaIdentifier(className)
+    || (packageName !== null && !packageName.split('.').every(isJavaIdentifier))) return null
+  return { packageName, className, methodName }
 }
 
 function scenarioMethodName(scenario: JavaTestScenario): string {
@@ -132,8 +145,9 @@ export function generateJavaJUnitTestDrafts(
   return recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target || !recommendation.methodName || !recommendation.methodDescriptor
       || !Array.isArray(recommendation.testScenarios) || recommendation.testScenarios.length === 0) return []
-    const { packageName, className, methodName } = splitTarget(recommendation.target)
-    if (!className || !methodName) return []
+    const targetParts = splitTarget(recommendation.target)
+    if (!targetParts) return []
+    const { packageName, className, methodName } = targetParts
     const safeClass = javaIdentifier(className, 'Target')
     const safeMethod = javaIdentifier(recommendation.methodName || methodName, 'targetMethod')
     const parsedMethod = parseMethodDescriptor(recommendation.methodDescriptor)
@@ -287,7 +301,7 @@ export function generateJavaJUnitTestDraftsFromParsedSources(
   const constructorFixtures = recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target) return []
     const target = splitTarget(recommendation.target)
-    if (!target.className) return []
+    if (!target) return []
     const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
     return extractJavaConstructorFixtureEvidence(recommendation.id, parsedSources, targetClass)
   })
