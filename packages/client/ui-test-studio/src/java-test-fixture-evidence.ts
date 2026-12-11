@@ -5,6 +5,14 @@ function hasInjectionAnnotation(annotations: string[]): boolean {
   return annotations.some(annotation => /(?:^|[.@])(?:Autowired|Inject|Resource)(?:$|\s|\()/i.test(annotation));
 }
 
+function qualifierAnnotation(annotations: string[]): string | undefined {
+  const values = annotations.flatMap(annotation => {
+    const match = annotation.match(/@?(?:[A-Za-z_$][\\w$]*\\.)?(?:Qualifier|Named)\\s*\\(\\s*[\"']([^\"']+)[\"']\\s*\\)/);
+    return match ? [match[1]!] : [];
+  });
+  return values.length === 1 && /^[A-Za-z0-9_.:-]{1,128}$/.test(values[0]!) ? values[0] : undefined;
+}
+
 function javaTypeDescriptor(type: string): string | null {
   const primitives: Record<string, string> = {
     boolean: 'Z', byte: 'B', char: 'C', short: 'S', int: 'I',
@@ -123,20 +131,24 @@ export function extractJavaConstructorFixtureEvidence(
       const javaType = constructorParameterType(type, constructor.isVarargs && index === types.length - 1);
       const annotations = constructor.parameterAnnotations?.[index] ?? [];
       const dependency = hasInjectionAnnotation(annotations);
+      const qualifier = qualifierAnnotation(annotations);
       const descriptor = javaType ? javaTypeDescriptor(javaType) : null;
       const mockable = Boolean(descriptor && !descriptor.startsWith('[') && !/^[ZBCSIJFD]$/.test(descriptor));
       return javaType ? {
         name: names[index]!, javaType,
         role: dependency && mockable ? 'dependency' as const : 'value' as const,
         ...(dependency && mockable ? { mockable: true } : {}),
+        ...(dependency && mockable && qualifier ? { qualifier } : {}),
       } : null;
     });
     if (parameters.some(item => item === null)) return [];
+    const qualifiedDependencies = parameters.filter(item => item?.role === 'dependency' && item.qualifier);
+    if (qualifiedDependencies.some((item, index) => qualifiedDependencies.findIndex(other => other!.qualifier === item!.qualifier && other!.javaType === item!.javaType) !== index)) return [];
     const descriptor = `(${parameters.map(item => {
       const value = javaTypeDescriptor(item!.javaType);
       return value ?? '';
     }).join('')})V`;
-    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean}> }];
+    return [{ recommendationId, targetClass, verified: true, descriptor, parameters: parameters as Array<{name:string;javaType:string;role:'dependency'|'value';mockable?:boolean;qualifier?:string}> }];
   });
   return candidates.length === 1 ? candidates : [];
 }
