@@ -107,7 +107,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
     if (url === '/api/test-studio/scenarios/review') {
       const body = JSON.parse(String(init?.body)) as { id: string; expectedVersion: number; reviewStatus: string }
       expect(body).toEqual({ id: 'scenario-java-gap-1', expectedVersion: 3, reviewStatus: 'in_review' })
-      return jsonResponse({ scenario: { id: body.id, reviewStatus: 'in_review', version: 4 } })
+      return jsonResponse({ scenario: { id: body.id, projectId: 'payments', title: 'com.example.PaymentService.refund', reviewStatus: 'in_review', version: 4, steps: [{ id: 'gap-1', title: '补充退款路径验证' }], assertions: [{ id: 'assert-refund-status', subject: 'response.status', operator: 'equals', expected: 200 }], sourceRefs: [whiteBoxSourceRef] } })
     }
     if (url === '/api/test-studio/projects/java-analysis') {
       expect(init?.method).toBe('POST')
