@@ -125,9 +125,32 @@ export function generateJavaJUnitTestDrafts(
       arguments: parsedMethod.parameters.map((javaType, index) => ({ name: `arg${index}`, javaType, placeholder: placeholderFor(javaType) })),
     }
     const testClassName = `${safeClass}${safeMethod[0]!.toUpperCase()}${safeMethod.slice(1)}GeneratedTest`
+    const candidates = fixtures.filter(item => item.recommendationId === recommendation.id)
+    const fixture = candidates.length === 1 ? candidates[0] : undefined
+    const expectedOwner = (packageName ? packageName + '.' : '') + safeClass
+    const constructor = fixture?.verified && fixture.targetClass === expectedOwner
+      ? parseMethodDescriptor(fixture.descriptor) : null
+    const validFixture = Boolean(fixture && constructor && constructor.returnType === 'void'
+      && constructor.parameters.length === fixture.parameters.length
+      && constructor.parameters.every((type, index) => {
+        const parameter = fixture.parameters[index]
+        if (!parameter || type !== parameter.javaType || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(parameter.name)) return false
+        if (parameter.role === 'dependency') {
+          return parameter.mockable === true && !/^(boolean|byte|char|short|int|long|float|double|void)(\\[\\])?$/.test(type)
+        }
+        return parameter.role === 'value'
+      }))
+    const fixtureLines: string[] = []
+    if (validFixture && fixture) {
+      const args = fixture.parameters.map(parameter => parameter.role === 'dependency'
+        ? `org.mockito.Mockito.mock(${parameter.javaType}.class)` : placeholderFor(parameter.javaType))
+      fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
+        `        target = new ${safeClass}(${args.join(', ')});`, '    }', '')
+    }
     const lines = [
       ...(packageName ? [`package ${packageName};`, ''] : []),
       'import org.junit.jupiter.api.Test;',
+      ...(validFixture ? ['import org.junit.jupiter.api.BeforeEach;', 'import org.mockito.Mockito;'] : []),
       '',
       '/**',
       ' * Generated review draft. Complete fixtures and assertions from confirmed contracts before execution.',
@@ -136,7 +159,7 @@ export function generateJavaJUnitTestDrafts(
       ' */',
       `class ${testClassName} {`,
       `    private ${safeClass} target;`,
-      '',
+      ...fixtureLines,
     ]
     for (const scenario of recommendation.testScenarios) {
       lines.push(
@@ -151,12 +174,14 @@ export function generateJavaJUnitTestDrafts(
         ]),
         '    @Test',
         `    void ${scenarioMethodName(scenario)}() {`,
-        '        // TODO: Arrange the target and its confirmed dependencies.',
+        ...(validFixture ? [] : ['        // TODO: Arrange the target and its confirmed dependencies.']),
         ...invocation.arguments.map(argument => `        ${argument.javaType} ${argument.name} = ${argument.placeholder};`),
         `        // Verified JVM descriptor: ${recommendation.methodDescriptor}`,
-        `        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.`,
-        `        // Invocation is guarded until the generated fixture initializes target.`,
-        `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
+        ...(validFixture ? [`        target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')});`] : [
+          '        // TODO: Initialize target using a confirmed constructor or dependency-injection fixture.',
+          '        // Invocation is guarded until the generated fixture initializes target.',
+          `        if (target != null) { target.${safeMethod}(${invocation.arguments.map(argument => argument.name).join(', ')}); }`,
+        ]),
         '        // TODO: Add assertions only after expected behavior is confirmed.',
       )
       if (scenario.kind === 'dependency-contract') {
@@ -178,8 +203,9 @@ export function generateJavaJUnitTestDrafts(
       source: lines.join('\n'),
       scenarioIds: recommendation.testScenarios.map(scenario => scenario.id),
       status: 'draft-needs-review' as const,
+      fixtureStatus: validFixture ? 'constructor-generated' as const : 'manual-setup-required' as const,
       warnings: [
-        'Generated invocation arguments are derived from the JVM descriptor; target construction remains a TODO until constructor evidence is available.',
+        validFixture ? 'Constructor fixture generated from verified descriptor and parameter evidence; review dependency behavior.' : 'Target construction remains a TODO because unique verified constructor evidence was not supplied.',
         'Expected results are not asserted until a business or interface contract is supplied.',
       ],
     }]
