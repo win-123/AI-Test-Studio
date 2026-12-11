@@ -110,17 +110,53 @@ function javaIdentifier(value: string, fallback: string): string {
   return JAVA_KEYWORDS.has(safe) ? safe + 'Generated' : safe || fallback
 }
 
-function splitTarget(target: string): { packageName: string | null; className: string; methodName: string } | null {
+interface JavaTargetParts {
+  packageName: string | null
+  className: string
+  methodName: string
+  ownerName: string
+}
+
+function splitTarget(target: string): JavaTargetParts | null {
   const qualified = target.trim()
   const lastDot = qualified.lastIndexOf('.')
-  const owner = lastDot >= 0 ? qualified.slice(0, lastDot) : qualified
+  const ownerName = lastDot >= 0 ? qualified.slice(0, lastDot) : qualified
   const methodName = lastDot >= 0 ? qualified.slice(lastDot + 1) : 'targetMethod'
-  const ownerDot = owner.lastIndexOf('.')
-  const packageName = ownerDot >= 0 ? owner.slice(0, ownerDot) : null
-  const className = ownerDot >= 0 ? owner.slice(ownerDot + 1) : owner
-  if (!methodName || !isJavaIdentifier(className)
+  const ownerDot = ownerName.lastIndexOf('.')
+  const packageName = ownerDot >= 0 ? ownerName.slice(0, ownerDot) : null
+  const className = ownerDot >= 0 ? ownerName.slice(ownerDot + 1) : ownerName
+  if (!methodName || !className.split('.').every(isJavaIdentifier)
     || (packageName !== null && !packageName.split('.').every(isJavaIdentifier))) return null
-  return { packageName, className, methodName }
+  return { packageName, className, methodName, ownerName }
+}
+
+function resolveTarget(target: string, parsedSources: JavaParsedSource[]): JavaTargetParts | null {
+  const fallback = splitTarget(target)
+  if (!fallback || parsedSources.length === 0) return fallback
+  const declarations = parsedSources.flatMap(source => source.diagnostics.length === 0
+    ? source.declarations.filter(item => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(item.kind))
+      .map(item => ({ source, declaration: item }))
+    : [])
+  const matches = declarations.filter(({ declaration }) => declaration.qualifiedName === fallback.ownerName)
+  if (matches.length !== 1) return fallback
+  const match = matches[0]!
+  const byId = new Map(match.source.declarations.map(item => [item.id, item]))
+  const names: string[] = []
+  let current: typeof match.declaration | JavaParsedSource['declarations'][number] | undefined = match.declaration
+  const visited = new Set<string>()
+  while (current) {
+    if (visited.has(current.id)) return null
+    visited.add(current.id)
+    if (['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(current.kind)) names.unshift(current.name)
+    current = current.ownerId ? byId.get(current.ownerId) : undefined
+  }
+  if (names.length === 0 || !names.every(isJavaIdentifier)) return null
+  return {
+    packageName: match.source.packageName,
+    className: names.join('.'),
+    methodName: fallback.methodName,
+    ownerName: match.declaration.qualifiedName,
+  }
 }
 
 function scenarioMethodName(scenario: JavaTestScenario): string {
@@ -141,14 +177,16 @@ export function generateJavaJUnitTestDrafts(
   recommendations: JavaTestGapRecommendation[],
   fixtures: JavaConstructorFixtureEvidence[] = [],
   injectionFixtures: JavaInjectionFixtureEvidence[] = [],
+  parsedSources: JavaParsedSource[] = [],
 ): GeneratedJavaTestDraft[] {
   return recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target || !recommendation.methodName || !recommendation.methodDescriptor
       || !Array.isArray(recommendation.testScenarios) || recommendation.testScenarios.length === 0) return []
-    const targetParts = splitTarget(recommendation.target)
+    const targetParts = resolveTarget(recommendation.target, parsedSources)
     if (!targetParts) return []
     const { packageName, className, methodName } = targetParts
-    const safeClass = javaIdentifier(className, 'Target')
+    const safeClass = className.split('.').map(part => javaIdentifier(part, 'Target')).join('.')
+    const testClassOwner = className.split('.').at(-1) ?? className
     const safeMethod = javaIdentifier(recommendation.methodName || methodName, 'targetMethod')
     const parsedMethod = parseMethodDescriptor(recommendation.methodDescriptor)
     if (!parsedMethod) return []
@@ -156,10 +194,10 @@ export function generateJavaJUnitTestDrafts(
       receiver: 'target', methodName: safeMethod,
       arguments: parsedMethod.parameters.map((javaType, index) => ({ name: `arg${index}`, javaType, placeholder: placeholderFor(javaType) })),
     }
-    const testClassName = `${safeClass}${safeMethod[0]!.toUpperCase()}${safeMethod.slice(1)}GeneratedTest`
+    const testClassName = `${javaIdentifier(testClassOwner, 'Target')}${safeMethod[0]!.toUpperCase()}${safeMethod.slice(1)}GeneratedTest`
     const candidates = fixtures.filter(item => item.recommendationId === recommendation.id)
     const fixture = candidates.length === 1 ? candidates[0] : undefined
-    const expectedOwner = (packageName ? packageName + '.' : '') + safeClass
+    const expectedOwner = (packageName ? packageName + '.' : '') + className.replaceAll('.', '.')
     const constructor = fixture?.verified && fixture.targetClass === expectedOwner
       ? parseMethodDescriptor(fixture.descriptor) : null
     const validFixture = Boolean(fixture && constructor && constructor.returnType === 'void'
@@ -300,9 +338,9 @@ export function generateJavaJUnitTestDraftsFromParsedSources(
 ): GeneratedJavaTestDraft[] {
   const constructorFixtures = recommendations.flatMap(recommendation => {
     if (!recommendation.id || !recommendation.target) return []
-    const target = splitTarget(recommendation.target)
+    const target = resolveTarget(recommendation.target, parsedSources)
     if (!target) return []
-    const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
+    const targetClass = target.ownerName
     return extractJavaConstructorFixtureEvidence(recommendation.id, parsedSources, targetClass)
   })
   const injectionFixtures = recommendations.flatMap(recommendation => {
@@ -312,5 +350,5 @@ export function generateJavaJUnitTestDraftsFromParsedSources(
     const targetClass = (target.packageName ? target.packageName + '.' : '') + target.className
     return extractJavaInjectionFixtureEvidence(recommendation.id, parsedSources, targetClass)
   })
-  return generateJavaJUnitTestDrafts(recommendations, constructorFixtures, injectionFixtures)
+  return generateJavaJUnitTestDrafts(recommendations, constructorFixtures, injectionFixtures, parsedSources)
 }
