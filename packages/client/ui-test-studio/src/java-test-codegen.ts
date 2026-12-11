@@ -7,7 +7,7 @@ export interface JavaConstructorFixtureEvidence {
   targetClass: string
   verified: boolean
   descriptor: string
-  parameters: Array<{ name: string; javaType: string; role: 'dependency' | 'value'; mockable?: boolean }>
+  parameters: Array<{ name: string; javaType: string; role: 'dependency' | 'value'; mockable?: boolean; qualifier?: string }>
 }
 
 export interface JavaInjectionFixtureEvidence {
@@ -176,8 +176,11 @@ export function generateJavaJUnitTestDrafts(
     const fixtureLines: string[] = []
     if (validFixture && fixture) {
       const args = fixture.parameters.map(parameter => parameter.role === 'dependency'
-        ? `org.mockito.Mockito.mock(${parameter.javaType}.class)` : placeholderFor(parameter.javaType))
+        ? `${javaIdentifier(parameter.name, 'dependency')}Mock` : placeholderFor(parameter.javaType))
+      const dependencyMocks = fixture.parameters.filter(parameter => parameter.role === 'dependency').map(parameter =>
+        `        ${parameter.javaType} ${javaIdentifier(parameter.name, 'dependency')}Mock = org.mockito.Mockito.mock(${parameter.javaType}.class);${parameter.qualifier ? ` // qualifier: ${parameter.qualifier}` : ''}`)
       fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
+        ...dependencyMocks,
         `        target = new ${safeClass}(${args.join(', ')});`, '    }', '')
     } else if (validInjection && injectionFixture) {
       fixtureLines.push('    @org.junit.jupiter.api.BeforeEach', '    void setUp() {',
