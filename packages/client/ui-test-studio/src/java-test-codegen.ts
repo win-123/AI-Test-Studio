@@ -205,7 +205,7 @@ function resolveParsedMethod(
       .map(item => ({ source: parsed, declaration: item }))
     : [])
   const findRelatedType = (name: string, from: JavaParsedSource): { source: JavaParsedSource; declaration: JavaParsedSource['declarations'][number] } | null => {
-    const normalized = normalizeJavaType(name).replace(/\\[\\]$/, '')
+    const normalized = normalizeJavaType(name).replace(/\[\]$/, '')
     const imported = from.imports.filter(item => !item.isStatic && !item.isWildcard && item.name.endsWith('.' + normalized))
     const candidates = typeDeclarations.filter(item => item.declaration.qualifiedName === normalized
       || item.declaration.qualifiedName === (from.packageName ? from.packageName + '.' + normalized : normalized)
