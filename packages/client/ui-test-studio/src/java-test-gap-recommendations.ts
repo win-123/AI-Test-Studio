@@ -51,7 +51,7 @@ export function buildJavaTestGapRecommendations(
 
     const target = method.declaration.qualifiedName
     const evidence = [
-      `JaCoCo METHOD counter: missed ${method.methodCounter.missed}, covered ${method.methodCounter.covered}, total ${method.methodCounter.total}`,
+      `JaCoCo METHOD counter: missed ${counter.missed}, covered ${counter.covered}, total ${counter.total}`,
       `Source declaration: ${target} (lines ${method.declaration.range.startLine}-${method.declaration.range.endLine})`,
     ]
     const suggestedChecks = [
@@ -83,7 +83,7 @@ export function buildJavaTestGapRecommendations(
           description: '预期返回值、状态变化及异常行为尚需依据需求或现有契约确认。',
         },
         verificationPoints: ['验证返回结果', '验证可观察状态变化', '验证异常与边界行为'],
-        evidenceRefs: [`JaCoCo METHOD:${method.methodCounter.missed}/${method.methodCounter.total} missed`,
+        evidenceRefs: [`JaCoCo METHOD:${counter.missed}/${counter.total} missed`,
           `Source lines:${method.declaration.range.startLine}-${method.declaration.range.endLine}`],
       }],
     }]
