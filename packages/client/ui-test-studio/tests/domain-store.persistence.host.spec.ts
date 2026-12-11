@@ -120,6 +120,15 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     status: 'passed', startedAt: now, finishedAt: now, durationMs: 8,
     total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
   })
+  await domain.table('java_coverage_reports').put('coverage-00000000-0000-4000-8000-000000000001', {
+    id: 'coverage-00000000-0000-4000-8000-000000000001',
+    projectId: 'project-1', reportName: 'payments-runtime', importedAt: now,
+    report: {
+      totals: { lines: { missed: 1, covered: 1, total: 2, percentage: 50 } },
+      packages: [],
+      uncovered: { classes: [], methods: [], lines: [], branches: [] },
+    },
+  })
 
   await domain.close()
   await first.backend.close()
@@ -139,6 +148,10 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     expect(restored.table('ui_automation_assets').get('asset-rev-1')?.assetId).toBe('asset-1')
     expect(restored.table('ui_automation_runs').get('ui-run-1')?.assetRevisionId).toBe('asset-rev-1')
     expect(restored.table('executions').get('api-run-1')?.scenarioVersion).toBe(1)
+    expect(restored.table('java_coverage_reports').get('coverage-00000000-0000-4000-8000-000000000001')?.reportName)
+      .toBe('payments-runtime')
+    expect(restored.table('java_coverage_reports').get('coverage-00000000-0000-4000-8000-000000000001')?.report)
+      .toMatchObject({ totals: { lines: { percentage: 50 } } })
     expect([...restored.table('projects').keys()]).toEqual(['project-1'])
   } finally {
     await reopened.domain.close()
@@ -195,7 +208,7 @@ async function verifyLegacyTableMigration(
   })
   await legacyBackend.close()
 
-  // Seed a partially migrated current-name record using the v7 descriptor.
+  // Seed a partially migrated current-name record using the current v8 descriptor.
   // This is a separate unit open: v5/v6 never declared the snake_case table.
   const currentBackend = createBackend(root)
   openedBackends.push(currentBackend)
