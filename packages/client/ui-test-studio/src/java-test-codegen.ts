@@ -212,6 +212,19 @@ function resolveParsedMethod(
       || imported.some(entry => entry.name === item.declaration.qualifiedName))
     return candidates.length === 1 ? candidates[0]! : null
   }
+  const isSubInterface = (candidateId: string | null, ancestorId: string | null, visited = new Set<string>()): boolean => {
+    if (!candidateId || !ancestorId || candidateId === ancestorId || visited.size >= 128 || visited.has(candidateId)) return false
+    visited.add(candidateId)
+    const candidate = typeDeclarations.filter(item => item.declaration.id === candidateId)
+    if (candidate.length !== 1 || candidate[0]!.declaration.kind !== 'interfaceDeclaration') return false
+    const parentNames = candidate[0]!.declaration.interfaces ?? candidate[0]!.declaration.superTypes ?? []
+    for (const parentName of parentNames) {
+      const parent = findRelatedType(parentName, candidate[0]!.source)
+      if (parent?.declaration.id === ancestorId
+        || (parent && isSubInterface(parent.declaration.id, ancestorId, new Set(visited)))) return true
+    }
+    return false
+  }
   const matchesInHierarchy = (
     ownerSource: JavaParsedSource,
     owner: JavaParsedSource['declarations'][number],
@@ -252,8 +265,11 @@ function resolveParsedMethod(
         const method = matchesInHierarchy(parent.source, parent.declaration, new Set(visited))
         if (method?.isDefault && !method.isStatic && !method.modifiers.includes('private')) defaults.push(method)
       }
-      if (defaults.length === 1) return defaults[0]!
-      if (defaults.length > 1) return null
+      const mostSpecific = defaults.filter(candidate => !defaults.some(other =>
+        other !== candidate && isSubInterface(other.ownerId, candidate.ownerId),
+      ))
+      if (mostSpecific.length === 1) return mostSpecific[0]!
+      if (mostSpecific.length > 1) return null
     }
     return null
   }
