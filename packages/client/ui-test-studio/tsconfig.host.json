@@ -15,7 +15,8 @@
     "src/ui-automation-executor.ts",
     "src/java-analysis-host.ts",
     "src/secret-protection.ts",
-    "src/evidence-file.ts"
+    "src/evidence-file.ts",
+    "src/java-coverage-host.ts"
   ],
   "references": [
     {
@@ -53,6 +54,9 @@
     },
     {
       "path": "../../../packages/test-studio/java-analysis"
+    },
+    {
+      "path": "../../../packages/test-studio/java-coverage"
     }
   ]
 }
