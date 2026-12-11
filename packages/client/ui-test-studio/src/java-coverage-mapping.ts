@@ -76,7 +76,7 @@ function consumeDescriptorType(descriptor: string, start: number, allowVoid: boo
     if (end < 0 || end === index + 1 || descriptor.slice(index + 1, end).includes('.')) return null
     return end + 1
   }
-  if ('ZBCSIJFD'.includes(token ?? '')) return index + 1
+  if (token && 'ZBCSIJFD'.includes(token)) return index + 1
   if (token === 'V' && allowVoid && dimensions === 0) return index + 1
   return null
 }
