@@ -109,7 +109,7 @@ function numberAttribute(node: XmlNode, key: string, required = false): number {
     if (required) throw new Error(`Missing required XML attribute "${key}"`);
     return 0;
   }
-  if (!/^\\d+$/.test(raw)) throw new Error(`Invalid non-negative integer for XML attribute "${key}"`);
+  if (!/^\d+$/.test(raw)) throw new Error(`Invalid non-negative integer for XML attribute "${key}"`);
   const value = Number(raw);
   if (!Number.isSafeInteger(value)) {
     throw new Error(`Invalid non-negative integer for XML attribute "${key}"`);
