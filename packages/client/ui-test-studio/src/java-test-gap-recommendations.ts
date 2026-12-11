@@ -1,3 +1,4 @@
+import { isValidJavaCoverageCounter } from './java-coverage-counter.js'
 import type { CorrelatedCoverageMethod } from './java-coverage-callgraph.js'
 
 export interface JavaTestGapRecommendation {
@@ -17,13 +18,7 @@ export function buildJavaTestGapRecommendations(
 ): JavaTestGapRecommendation[] {
   return methods.flatMap(method => {
     const counter = method.methodCounter
-    const validCounter = counter !== null
-      && Number.isSafeInteger(counter.missed) && counter.missed >= 0
-      && Number.isSafeInteger(counter.covered) && counter.covered >= 0
-      && Number.isSafeInteger(counter.total) && counter.total > 0
-      && counter.missed + counter.covered === counter.total
-      && (counter.percentage === null
-        || (Number.isFinite(counter.percentage) && counter.percentage >= 0 && counter.percentage <= 100))
+    const validCounter = isValidJavaCoverageCounter(counter)
     const evidenceState = !validCounter ? 'unknown'
       : counter.missed === counter.total ? 'uncovered'
         : counter.missed > 0 ? 'partial' : 'covered'
