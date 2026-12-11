@@ -136,6 +136,30 @@ describe('Java JUnit draft generation', () => {
     expect(draft?.source).toContain('target.refund(arg0, arg1);')
   })
 
+  it('creates one shared Mockito mock for same-type field and setter injection points', () => {
+    const fixture: JavaInjectionFixtureEvidence = {
+      recommendationId: 'java-gap:com.example.Payments#refund()V',
+      targetClass: 'com.example.Payments',
+      verified: true,
+      noArgConstructorDescriptor: '()V',
+      injectionPoints: [
+        { kind: 'field', name: 'gateway', javaType: 'com.example.Gateway', accessible: true, mockable: true },
+        { kind: 'setter', name: 'setGateway', javaType: 'com.example.Gateway', accessible: true, mockable: true,
+          setterDescriptor: '(Lcom/example/Gateway;)V' },
+        { kind: 'setter', name: 'setLedger', javaType: 'com.example.Ledger', accessible: true, mockable: true,
+          setterDescriptor: '(Lcom/example/Ledger;)V' },
+      ],
+    }
+    const [draft] = generateJavaJUnitTestDrafts([recommendation()], [], [fixture])
+    expect(draft?.fixtureStatus).toBe('injection-generated')
+    expect(draft?.source.match(/Mockito\.mock\(com\.example\.Gateway\.class\)/g)).toHaveLength(1)
+    expect(draft?.source).toContain('com.example.Gateway gatewayMock = org.mockito.Mockito.mock(com.example.Gateway.class);')
+    expect(draft?.source).toContain('target.gateway = gatewayMock;')
+    expect(draft?.source).toContain('target.setGateway(gatewayMock);')
+    expect(draft?.source).toContain('target.setLedger(ledgerMock);')
+    expect(draft?.source.match(/Mockito\.mock\(com\.example\.Ledger\.class\)/g)).toHaveLength(1)
+  })
+
   it('rejects inaccessible, malformed, or ambiguous injection evidence', () => {
     const fixture: JavaInjectionFixtureEvidence = {
       recommendationId: 'java-gap:com.example.Payments#refund()V',
