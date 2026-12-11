@@ -133,13 +133,13 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 7 migrates the three historical camelCase tables to canonical
- * snake_case names. Version 6 added optional project/scenario references.
+ * Version 8 adds durable project-scoped JaCoCo runtime coverage reports.
+ * Version 7 migrated historical camelCase tables to canonical snake_case names.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 7,
-  compatibleVersions: [1, 2, 3, 4, 5, 6],
+  version: 8,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
