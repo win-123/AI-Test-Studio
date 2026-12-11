@@ -361,6 +361,7 @@ describe('Java JUnit draft generation', () => {
       path: 'src/main/java/com/example/AlternateGateway.java',
       declarations: contract.declarations.map(item => ({
         ...item, id: item.id.replace('gateway', 'alternate'),
+        ownerId: item.ownerId === 'gateway' ? 'alternate' : item.ownerId,
         name: item.name === 'Gateway' ? 'AlternateGateway' : item.name,
         qualifiedName: item.qualifiedName.replace('Gateway', 'AlternateGateway'),
       })),
