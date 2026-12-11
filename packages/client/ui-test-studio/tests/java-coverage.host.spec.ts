@@ -78,6 +78,28 @@ describe('Java JaCoCo project coverage route', () => {
     expect(saved).toHaveLength(0)
   })
 
+  it('enforces the request byte limit while streaming when Content-Length is absent', async () => {
+    const { saved, deps } = dependencies()
+    let cancelled = false
+    const oversized = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(12 * 1024 * 1024))
+        controller.enqueue(new Uint8Array(10 * 1024 * 1024 + 1))
+      },
+      cancel() { cancelled = true },
+    })
+    const request = new Request('http://localhost/api/test-studio/projects/java-coverage', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: oversized,
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' })
+    const response = await handleJavaCoverageRequest(request, deps)
+    expect(response.status).toBe(413)
+    expect(cancelled).toBe(true)
+    expect(saved).toHaveLength(0)
+  })
+
   it('rejects unsupported HTTP methods without parsing or persisting a report', async () => {
     const { saved, deps } = dependencies()
     const response = await handleJavaCoverageRequest(new Request(
