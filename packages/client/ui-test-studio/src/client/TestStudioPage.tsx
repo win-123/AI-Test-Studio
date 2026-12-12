@@ -640,7 +640,7 @@ function ApiWorkspace(props: {
           if (!Array.isArray(value) || value.some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new Error('步骤必须是 JSON 对象数组。')
           steps = value as Array<Record<string, unknown>>
         } catch (error) { parseError = error instanceof Error ? error.message : String(error) }
-        const initialVariables = new Set<string>(['baseUrl', ...Object.keys(environments.find(item => item.id === environmentId)?.variables ?? {})])
+        const selectedEnvironment = environments.find(item => item.id === environmentId)\n        const initialVariables = new Set<string>([...(selectedEnvironment?.baseUrl ? ['baseUrl'] : []), ...Object.keys(selectedEnvironment?.variables ?? {})])
         const extractedAt = new Map<string, number>()
         steps.forEach((item, index) => {
           const extractions = Array.isArray(item.extract) ? item.extract : []
