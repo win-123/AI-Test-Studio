@@ -1757,7 +1757,36 @@ export async function apply(ctx: Context): Promise<void> {
       if (!id) return jsonError('Execution id is required.')
       const run = executions.get(id)
       if (!run) return jsonError('Execution history was not found.', 404)
-      return Response.json(await redactStoredValue({ run: { ...run, events: undefined }, events: run.events ?? [] }), { headers: { 'cache-control': 'no-store' } })
+      const workflowMatches = run.apiWorkflowAssetId && run.apiWorkflowAssetVersion !== undefined
+        ? [...api_workflow_asset_history.entries()].map(([, item]) => item).filter(item =>
+          item.projectId === run.projectId && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
+        : []
+      if (run.apiWorkflowAssetId && workflowMatches.length !== 1) {
+        return jsonError('The exact workflow revision for this execution is unavailable or ambiguous.', 409)
+      }
+      const workflowSnapshot = workflowMatches[0]?.snapshot
+      const requestRefs = Array.isArray(workflowSnapshot?.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
+      const directRequestRef = !run.apiWorkflowAssetId && run.apiAssetId && run.apiAssetVersion !== undefined
+        ? [{ id: run.apiAssetId, version: run.apiAssetVersion }] : []
+      const refs = [...requestRefs, ...directRequestRef]
+      const requestAssetSnapshots: Record<string, { version: number; snapshot: unknown }> = {}
+      for (const ref of refs) {
+        if (!isRecord(ref) || typeof ref.id !== 'string' || !Number.isInteger(ref.version)) {
+          return jsonError('The execution contains an invalid request asset revision reference.', 409)
+        }
+        const matches = [...api_request_asset_history.entries()].map(([, item]) => item).filter(item =>
+          item.projectId === run.projectId && item.assetId === ref.id && item.version === ref.version)
+        if (matches.length !== 1) return jsonError('An exact request asset revision for this execution is unavailable or ambiguous.', 409)
+        if (Object.prototype.hasOwnProperty.call(requestAssetSnapshots, ref.id)
+          && requestAssetSnapshots[ref.id].version !== ref.version) {
+          return jsonError('The execution references multiple revisions of one request asset; historical snapshots cannot be keyed unambiguously.', 409)
+        }
+        requestAssetSnapshots[ref.id] = { version: matches[0].version, snapshot: matches[0].snapshot }
+      }
+      return Response.json(await redactStoredValue({
+        run: { ...run, events: undefined }, events: run.events ?? [],
+        ...(workflowSnapshot ? { workflowSnapshot } : {}), requestAssetSnapshots,
+      }), { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read execution history.', 500) }
   }), 'ai-test-studio: execution history detail')
 
