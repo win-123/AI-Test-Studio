@@ -275,4 +275,21 @@ describe('buildApiExecutionHistoryView', () => {
     expect(diff?.steps.every(step => !step.alignmentAmbiguous)).toBe(true)
   })
 
+  it('fails closed when only one repeated-step history has stable identity metadata', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'partial-id-before', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-a', passed: true, assertions: [{ id: 'ready', passed: true }] } },
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-b', passed: false, assertions: [{ id: 'ready', passed: false }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'partial-id-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', passed: true, assertions: [{ id: 'ready', passed: true }] } },
+      { type: 'assertion', data: { requestId: 'poll', passed: false, assertions: [{ id: 'ready', passed: false }] } },
+    ] })
+
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps).toMatchObject([
+      { alignmentAmbiguous: true, statusChanged: true, assertions: [] },
+      { alignmentAmbiguous: true, statusChanged: true, assertions: [] },
+    ])
+  })
+
 })
