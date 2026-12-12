@@ -24,6 +24,7 @@ import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
+import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
@@ -759,6 +760,16 @@ export async function apply(ctx: Context): Promise<void> {
       const id = typeof value.id === 'string' && /^[a-z0-9-]{1,100}$/.test(value.id) ? value.id : `apiwf-${randomUUID()}`
       const current = api_workflow_assets.get(id)
       if (current && current.projectId !== value.projectId) return jsonError('An API workflow cannot move between projects.', 409)
+      const workflowHistory = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+      const nextRevision = resolveNextApiWorkflowRevision(
+        current,
+        workflowHistory,
+        value.projectId,
+        id,
+      )
+      if (nextRevision.status !== 'available') {
+        return jsonError('The API workflow history is missing, ambiguous, or inconsistent; save was rejected to protect revision identity.', 409)
+      }
       const refs = new Map<string, number>()
       const requestRevisions = [...api_request_asset_history.entries()].map(([, item]) => item)
       for (const step of workflowSteps) {
@@ -775,8 +786,8 @@ export async function apply(ctx: Context): Promise<void> {
       const candidate = {
         id, projectId: value.projectId, name: value.name.trim(), steps: workflowSteps,
         requestAssetRefs: [...refs].map(([assetId, version]) => ({ id: assetId, version })),
-        version: current ? current.version + 1 : 1,
-        createdAt: current?.createdAt ?? now, updatedAt: now,
+        version: nextRevision.version,
+        createdAt: nextRevision.createdAt ?? now, updatedAt: now,
       }
       const parsed = apiWorkflowAssetRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('API workflow asset failed durable record validation.')
