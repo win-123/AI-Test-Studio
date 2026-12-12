@@ -111,3 +111,60 @@ export function evaluateApiResponse(response: ReplayResponse, assertions: ApiRes
   }
   return { assertions: evaluated, extracted, ...(hasJson ? { responseJson: json } : {}) };
 }
+
+
+export interface ApiWorkflowDependencyIssue {
+  stepIndex: number;
+  code: 'DUPLICATE_STEP_ID' | 'DUPLICATE_VARIABLE' | 'UNRESOLVED_VARIABLE' | 'VARIABLE_NOT_YET_EXTRACTED' | 'INVALID_EXTRACTION';
+  variable?: string;
+  message: string;
+}
+
+/** Validate sequential variable availability before any network request is made. */
+export function validateApiWorkflowDependencies(
+  steps: import('./types.js').ApiReplayStep[],
+  initialVariables: Record<string, unknown> = {},
+): ApiWorkflowDependencyIssue[] {
+  const issues: ApiWorkflowDependencyIssue[] = [];
+  const available = new Set(Object.keys(initialVariables));
+  const allExtractedAt = new Map<string, number>();
+  const stepIds = new Set<string>();
+  for (let index = 0; index < steps.length; index += 1) {
+    for (const extraction of steps[index]?.extract ?? []) {
+      if (!isValidApiVariableExtraction(extraction)) continue;
+      if (!allExtractedAt.has(extraction.name)) allExtractedAt.set(extraction.name, index);
+    }
+  }
+  const templateReferences = (value: string): string[] => [...value.matchAll(/\\$\\{([A-Za-z_][A-Za-z0-9_.-]*)\\}/g)].map(match => match[1]!);
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index]!;
+    if (stepIds.has(step.id)) issues.push({ stepIndex: index, code: 'DUPLICATE_STEP_ID', message: `步骤 ${index + 1}：步骤 ID “${step.id}”重复。` });
+    stepIds.add(step.id);
+    const references = [
+      ...templateReferences(step.url),
+      ...(step.body === undefined ? [] : templateReferences(step.body)),
+      ...Object.values(step.headers ?? {}).flatMap(value => typeof value === 'string' ? templateReferences(value) : []),
+    ];
+    for (const name of references) {
+      if (available.has(name)) continue;
+      const extractionIndex = allExtractedAt.get(name);
+      if (extractionIndex !== undefined && extractionIndex >= index) {
+        issues.push({ stepIndex: index, code: 'VARIABLE_NOT_YET_EXTRACTED', variable: name, message: `步骤 ${index + 1}：变量 “${name}”在当前步骤或后续步骤才提取，不能提前引用。` });
+      } else {
+        issues.push({ stepIndex: index, code: 'UNRESOLVED_VARIABLE', variable: name, message: `步骤 ${index + 1}：变量 “${name}”未在环境、工作流输入或前序步骤中定义。` });
+      }
+    }
+    for (const extraction of step.extract ?? []) {
+      if (!isValidApiVariableExtraction(extraction)) {
+        issues.push({ stepIndex: index, code: 'INVALID_EXTRACTION', message: `步骤 ${index + 1}：变量提取配置无效（变量名或 JSONPath 不合法）。` });
+        continue;
+      }
+      if (available.has(extraction.name)) {
+        issues.push({ stepIndex: index, code: 'DUPLICATE_VARIABLE', variable: extraction.name, message: `步骤 ${index + 1}：变量 “${extraction.name}”已在环境、工作流输入或前序步骤中定义，不能重复提取。` });
+        continue;
+      }
+      available.add(extraction.name);
+    }
+  }
+  return issues;
+}
