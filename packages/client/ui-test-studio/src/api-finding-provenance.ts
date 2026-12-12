@@ -31,4 +31,5 @@ export function resolveApiWorkflowStepIndex(
     // A unique legacy step without stepId remains resolvable in mixed-version workflows.
     if (!stepId || typeof candidate.stepId !== 'string') return assetMatches[0]!
   }
+  return -1
 }
