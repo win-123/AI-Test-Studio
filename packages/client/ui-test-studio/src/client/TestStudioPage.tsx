@@ -401,7 +401,8 @@ function ApiWorkspace(props: {
         const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
         return [header.name, secret ? { $secret: secret[1] } : header.value]
       }))
-      const step = { ...(originalStep ?? {}), id: savedDraft.id, method: draftRequest.method, url: draftRequest.url, headers,
+      const { body: _originalBody, ...baseStep } = originalStep ?? {}
+      const step = { ...baseStep, id: savedDraft.id, method: draftRequest.method, url: draftRequest.url, headers,
         ...(draftRequest.body?.text ? { body: draftRequest.body.text } : {}) }
       const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
