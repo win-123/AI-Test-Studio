@@ -513,9 +513,11 @@ export async function apply(ctx: Context): Promise<void> {
       if (!run || run.projectId !== value.projectId) return jsonError('API execution was not found for this project.', 404)
       const stepEvents = run.events.filter(isRecord).filter(event => event.type === 'assertion' && isRecord(event.data)
         && typeof event.data.requestId === 'string')
-      const event = typeof value.requestId === 'string'
-        ? stepEvents.find(candidate => isRecord(candidate.data) && candidate.data.requestId === value.requestId)
-        : stepEvents[Number(value.stepIndex)]
+      const matchingEvents = typeof value.requestId === 'string'
+        ? stepEvents.filter(candidate => isRecord(candidate.data) && candidate.data.requestId === value.requestId)
+        : []
+      if (matchingEvents.length > 1) return jsonError('The execution contains ambiguous events for this request identity.', 409)
+      const event = typeof value.requestId === 'string' ? matchingEvents[0] : stepEvents[Number(value.stepIndex)]
       if (!event || !isRecord(event.data)) return jsonError('The selected execution request was not found.', 404)
       const data = event.data
       const assertions = Array.isArray(data.assertions) ? data.assertions.filter(isRecord) : []
