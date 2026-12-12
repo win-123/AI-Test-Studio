@@ -488,11 +488,12 @@ export async function apply(ctx: Context): Promise<void> {
         || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) {
         return jsonError('A workflow name and 1–100 valid API steps are required.')
       }
+      const workflowSteps = value.steps as ApiReplayStep[]
       const id = typeof value.id === 'string' && /^[a-z0-9-]{1,100}$/.test(value.id) ? value.id : `apiwf-${randomUUID()}`
       const current = api_workflow_assets.get(id)
       if (current && current.projectId !== value.projectId) return jsonError('An API workflow cannot move between projects.', 409)
       const refs = new Map<string, number>()
-      for (const step of value.steps) {
+      for (const step of workflowSteps) {
         const asset = api_request_assets.get(step.id)
         if (!asset || asset.projectId !== value.projectId) return jsonError('Every API workflow step must reference a saved request asset in this project.', 409)
         if (!matchesApiRequestAssetStep(step, asset)) return jsonError('An API workflow step differs from its referenced saved request asset.', 409)
@@ -500,7 +501,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const now = new Date().toISOString()
       const candidate = {
-        id, projectId: value.projectId, name: value.name.trim(), steps: value.steps,
+        id, projectId: value.projectId, name: value.name.trim(), steps: workflowSteps,
         requestAssetRefs: [...refs].map(([assetId, version]) => ({ id: assetId, version })),
         version: current ? current.version + 1 : 1,
         createdAt: current?.createdAt ?? now, updatedAt: now,
