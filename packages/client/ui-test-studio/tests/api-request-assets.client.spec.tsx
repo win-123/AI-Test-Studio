@@ -228,8 +228,8 @@ it('creates and updates a durable finding from a failed API workflow step', asyn
 
 it('creates an immutable correction request from a failed finding and reruns its saved assertions', async () => {
   const project = { id: 'payments', name: 'Payments' }
-  const request = { id: 'request-auth', name: 'Auth request', method: 'GET', url: 'https://api.example.test/auth', headers: [], body: { text: '' } }
-  const step = { id: request.id, method: request.method, url: request.url, headers: {}, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }
+  const request = { id: 'request-auth', name: 'Auth request', method: 'GET', url: 'https://api.example.test/auth', headers: [{ name: 'Authorization', value: '••••', redacted: true }], body: { text: '' } }
+  const step = { id: request.id, method: request.method, url: request.url, headers: { Authorization: { $secret: 'api-token' } }, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }
   let finding: Record<string, unknown> | undefined
   let correction: Record<string, unknown> | undefined
   let runCount = 0
@@ -267,6 +267,7 @@ it('creates an immutable correction request from a failed finding and reruns its
       expect(body.comparisonOfExecutionId).toBe('api-run-failed')
       expect(body.steps[0]?.id).toBe(correction?.id)
       expect(body.steps[0]?.assertions).toEqual(step.assertions)
+      expect(body.steps[0]?.headers).toEqual({ Authorization: { $secret: 'api-token' } })
       return jsonResponse({ run: { id: 'api-run-fixed', status: 'passed', message: 'assertion passed', total: 1, passed: 1, failed: 0, durationMs: 14 }, events: [{ type: 'assertion', data: { requestId: correction?.id, passed: true, actualStatus: 200, durationMs: 14, assertions: [{ id: 'status-ok', passed: true, message: 'status equals 200', actual: 200, expected: 200 }] } }] })
     }
     throw new Error(`Unexpected request: ${url}`)
