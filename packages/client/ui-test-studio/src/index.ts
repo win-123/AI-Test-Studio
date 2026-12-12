@@ -571,7 +571,7 @@ export async function apply(ctx: Context): Promise<void> {
         // Resolve the durable workflow position from the request ID carried by the
         // execution event. Never persist a renderer-supplied event-array offset as
         // the workflow step index: event streams may contain non-step events.
-        sourceStepIndex = resolveApiWorkflowStepIndex(workflow.steps, requestAssetId)
+        sourceStepIndex = resolveApiWorkflowStepIndex(workflow.steps as Array<{ id: string }>, requestAssetId)
         if (sourceStepIndex < 0) return jsonError('The failed request is not part of the saved workflow revision.', 409)
         const ref = workflow.requestAssetRefs.find(item => item.id === requestAssetId)
         requestAssetVersion = ref?.version
