@@ -399,7 +399,6 @@ function ApiWorkspace(props: {
       draftRequest.derivedFromFindingId = finding.id
       draftRequest.derivedFromRequestAssetId = finding.requestAssetId
       draftRequest.derivedFromRequestAssetVersion = finding.requestAssetVersion
-      const originalStep = correctionSource.workflowStep
       const draftResponse = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [draftRequest] }) })
       const draftResult = await draftResponse.json()
