@@ -343,7 +343,9 @@ function ApiWorkspace(props: {
 
 
   useEffect(() => {
-    if (!projectId) { setWorkflowAssets([]); setSelectedWorkflowAssetId(''); return }
+    setSelectedWorkflowAssetId('')
+    setWorkflowName('API 工作流')
+    if (!projectId) { setWorkflowAssets([]); return }
     let alive = true
     void fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId))
       .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 工作流失败'); return result as { workflows?: typeof workflowAssets } })
