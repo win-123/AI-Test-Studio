@@ -18,6 +18,12 @@ describe('resolveApiWorkflowStepIndex', () => {
     expect(resolveApiWorkflowStepIndex(steps, 'shared-request', 'missing-use')).toBe(-1);
   });
 
+  it('resolves a unique legacy step inside a mixed-version workflow', () => {
+    const steps = [{ id: 'legacy-only' }, { id: 'new-step', stepId: 'new-step-id' }];
+    expect(resolveApiWorkflowStepIndex(steps, 'legacy-only', 'legacy-only')).toBe(0);
+    expect(resolveApiWorkflowStepIndex(steps, 'new-step', 'wrong-step-id')).toBe(-1);
+  })
+
   it('falls back to unique request IDs for legacy workflow snapshots without step IDs', () => {
     expect(resolveApiWorkflowStepIndex([{ id: 'legacy-request' }], 'legacy-request', 'legacy-request')).toBe(0);
   })
