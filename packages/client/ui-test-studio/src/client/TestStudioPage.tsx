@@ -310,7 +310,7 @@ function ApiWorkspace(props: {
   const [workflowBusy, setWorkflowBusy] = useState(false)
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
-  const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
+  const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
   const [historyDetail, setHistoryDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
@@ -361,6 +361,47 @@ function ApiWorkspace(props: {
       if (!response.ok) throw new Error(result.error ?? '创建问题记录失败')
       setApiFindings(previous => [result.finding, ...previous.filter(item => item.id !== result.finding.id)])
       setSettingsMessage('失败证据已转为问题记录，并保留执行与请求版本来源。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const createCorrectionDraftAndRerun = async (finding: typeof apiFindings[number]) => {
+    try {
+      const revisionsResponse = await fetch('/api/test-studio/api-request-assets?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.requestAssetId))
+      const revisionsResult = await revisionsResponse.json()
+      if (!revisionsResponse.ok) throw new Error(revisionsResult.error ?? '读取原始请求版本失败')
+      const sourceRevision = (revisionsResult.revisions ?? []).find((item: { version: number }) => item.version === finding.requestAssetVersion)
+      if (!sourceRevision?.snapshot?.request) throw new Error('找不到问题记录引用的原始请求版本。')
+      const draftRequest = structuredClone(sourceRevision.snapshot.request) as ApiRequestCase
+      draftRequest.id = 'draft-' + crypto.randomUUID()
+      draftRequest.name = draftRequest.name + '（修正草稿）'
+      draftRequest.derivedFromFindingId = finding.id
+      draftRequest.derivedFromRequestAssetId = finding.requestAssetId
+      draftRequest.derivedFromRequestAssetVersion = finding.requestAssetVersion
+      let originalStep: Record<string, unknown> | undefined
+      if (finding.apiWorkflowAssetId && finding.apiWorkflowAssetVersion) {
+        const workflowResponse = await fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.apiWorkflowAssetId))
+        const workflowResult = await workflowResponse.json()
+        if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取原始工作流版本失败')
+        const workflowRevision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === finding.apiWorkflowAssetVersion)
+        originalStep = workflowRevision?.snapshot?.steps?.[finding.stepIndex] as Record<string, unknown> | undefined
+      }
+      const draftResponse = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [draftRequest] }) })
+      const draftResult = await draftResponse.json()
+      if (!draftResponse.ok) throw new Error(draftResult.error ?? '保存修正草稿失败')
+      const savedDraft = draftResult.assets?.[0]
+      if (!savedDraft) throw new Error('Host 未返回已保存的修正草稿。')
+      setRequestAssets(previous => [...previous.filter(item => item.id !== savedDraft.id), savedDraft])
+      const step = { ...(originalStep ?? {}), ...draftRequest, id: savedDraft.id }
+      const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
+          apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, steps: [step] }) })
+      const rerunResult = await rerunResponse.json()
+      if (!rerunResponse.ok) throw new Error(rerunResult.error ?? '修正草稿重新执行失败')
+      setWorkflowOutput(JSON.stringify(rerunResult, null, 2))
+      const refreshed = await fetch('/api/test-studio/state').then(response => response.json()) as { history?: typeof history }
+      setHistory(refreshed.history ?? [])
+      setSettingsMessage('已创建独立修正草稿并完成重新执行；原始请求资产和问题来源版本保持不变。')
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
 
@@ -760,7 +801,7 @@ function ApiWorkspace(props: {
       <div className={css.panelTitle}><h2>API 问题记录</h2><span>{apiFindings.length} FINDINGS</span></div>
       {apiFindings.length === 0 ? <p>尚无从失败执行中创建的问题记录。</p> : <div className={css.capabilityList}>{apiFindings.map(finding => <article className={css.historyItem} key={finding.id}>
         <span className={css.capabilityDot} /><span><strong>{finding.title} · {finding.status}</strong><small>{finding.description} · 执行 {finding.executionId} · 请求 {finding.requestAssetId} v{finding.requestAssetVersion}{finding.apiWorkflowAssetId ? ` · 工作流 ${finding.apiWorkflowAssetId} v${finding.apiWorkflowAssetVersion}` : ''}</small></span>
-        <button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void createCorrectionDraftAndRerun(finding)}>生成修正草稿并回归</button><button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button></div>
       </article>)}</div>}
     </section>
     <section className={css.panelCard}>
