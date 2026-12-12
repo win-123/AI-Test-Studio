@@ -173,6 +173,26 @@ export const apiWorkflowAssetHistoryRecordSchema = z.object({
 }).strict()
 export type StoredApiWorkflowAssetHistory = z.infer<typeof apiWorkflowAssetHistoryRecordSchema>
 
+export const apiTestFindingRecordSchema = z.object({
+  id: z.string().regex(/^api-finding-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  executionId: z.string().min(1).max(128),
+  apiWorkflowAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  apiWorkflowAssetVersion: z.number().int().positive().optional(),
+  requestAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  requestAssetVersion: z.number().int().positive(),
+  stepIndex: z.number().int().nonnegative(),
+  assertionId: z.string().max(128).optional(),
+  title: z.string().min(1).max(240),
+  description: z.string().max(4000),
+  actual: z.json().optional(),
+  expected: z.json().optional(),
+  status: z.enum(['open', 'resolved', 'ignored']),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredApiTestFinding = z.infer<typeof apiTestFindingRecordSchema>
+
 export const executionRecordSchema = z.object({
   apiAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
   apiAssetVersion: z.number().int().positive().optional(),
@@ -195,7 +215,7 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 12 adds versioned API workflow assets and immutable workflow revisions.
+ * Version 13 adds project-scoped API execution findings linked to immutable source revisions.\n * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
  * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
@@ -225,6 +245,6 @@ export const apiTestStudioDomain = defineDomain({
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
     api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
     api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
-    api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
+    api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),\n    api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
   },
 })
