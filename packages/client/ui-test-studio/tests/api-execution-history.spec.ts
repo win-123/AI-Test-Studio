@@ -47,9 +47,10 @@ describe('buildApiExecutionHistoryView', () => {
       steps: [
         { requestId: 'login', statusChanged: false, assertions: [{ id: 'token', changed: false }] },
         { requestId: 'payment', statusChanged: true, assertions: [{ id: 'created', changed: true }] },
-        { requestId: 'receipt', statusChanged: true, before: undefined, after: { passed: true } },
+        { requestId: 'receipt', statusChanged: true, after: { passed: true } },
       ],
     })
+    expect(diff?.steps[2]?.before).toBeUndefined()
     expect(buildApiExecutionRunDiff(undefined, after)).toBeUndefined()
   })
 
