@@ -112,3 +112,43 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     steps,
   }
 }
+
+export interface ApiExecutionRunDiffAssertion {
+  id: string
+  before?: ApiExecutionHistoryAssertion
+  after?: ApiExecutionHistoryAssertion
+  changed: boolean
+}
+export interface ApiExecutionRunDiffStep {
+  requestId: string
+  before?: ApiExecutionHistoryStep
+  after?: ApiExecutionHistoryStep
+  statusChanged: boolean
+  assertions: ApiExecutionRunDiffAssertion[]
+}
+
+/** Align two immutable execution histories by request asset ID and compare each assertion. */
+export function buildApiExecutionRunDiff(
+  before: ApiExecutionHistoryView | undefined,
+  after: ApiExecutionHistoryView | undefined,
+): { beforeExecutionId: string; afterExecutionId: string; steps: ApiExecutionRunDiffStep[] } | undefined {
+  if (!before || !after) return undefined
+  const ids = [...new Set([...before.steps.map(step => step.requestId), ...after.steps.map(step => step.requestId)])]
+  const steps = ids.map(requestId => {
+    const oldStep = before.steps.find(step => step.requestId === requestId)
+    const newStep = after.steps.find(step => step.requestId === requestId)
+    const assertionIds = [...new Set([...(oldStep?.assertions ?? []).map(item => item.id), ...(newStep?.assertions ?? []).map(item => item.id)])]
+    const assertions = assertionIds.map(id => {
+      const oldAssertion = oldStep?.assertions.find(item => item.id === id)
+      const newAssertion = newStep?.assertions.find(item => item.id === id)
+      const changed = !oldAssertion || !newAssertion || oldAssertion.passed !== newAssertion.passed
+        || JSON.stringify(oldAssertion.actual) !== JSON.stringify(newAssertion.actual)
+        || JSON.stringify(oldAssertion.expected) !== JSON.stringify(newAssertion.expected)
+      return { id, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
+    })
+    return { requestId, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
+      statusChanged: !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
+      assertions }
+  })
+  return { beforeExecutionId: before.id, afterExecutionId: after.id, steps }
+}
