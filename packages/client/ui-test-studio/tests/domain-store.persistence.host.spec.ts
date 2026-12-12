@@ -398,6 +398,45 @@ async function verifyLegacyTableMigration(
   }
 }
 
+async function verifyApiHistorySurvivesAssetDeletion(label: string, createBackend: BackendFactory) {
+  const root = await mkdtemp(join(tmpdir(), `ai-test-studio-history-delete-${label}-`))
+  roots.push(root)
+  const now = new Date('2026-12-12T00:00:00.000Z').toISOString()
+  const first = await openDomain(label, createBackend(root))
+  const asset = {
+    id: 'request-kept-in-history', collectionId: 'collection-1', projectId: 'project-1',
+    name: 'Historical request', request: { id: 'request-kept-in-history', method: 'GET', url: 'https://api.example.test/history' },
+    sourceType: 'manual' as const, sourceMetadata: {}, version: 1, createdAt: now, updatedAt: now,
+  }
+  await first.domain.table('api_request_assets').put(asset.id, asset)
+  await first.domain.table('api_request_asset_history').put('api-history-delete-check', {
+    id: 'api-history-delete-check', projectId: asset.projectId, assetId: asset.id,
+    version: 1, changedAt: now, snapshot: asset,
+  })
+  await first.domain.close()
+  await first.backend.close()
+
+  const reopened = await openDomain(`${label}-reopen`, createBackend(root))
+  try {
+    await reopened.domain.table('api_request_assets').delete(asset.id)
+    await reopened.domain.close()
+    await reopened.backend.close()
+    const afterDelete = await openDomain(`${label}-after-delete`, createBackend(root))
+    try {
+      expect(afterDelete.domain.table('api_request_assets').get(asset.id)).toBeUndefined()
+      expect(afterDelete.domain.table('api_request_asset_history').get('api-history-delete-check')?.snapshot)
+        .toEqual(asset)
+    } finally {
+      await afterDelete.domain.close()
+      await afterDelete.backend.close()
+    }
+  } finally {
+    // The domain/backend may already have been closed before the second reopen.
+    await reopened.domain.close()
+    await reopened.backend.close()
+  }
+}
+
 describe('AI Test Studio domain persistence across backend restart', () => {
   it('restores all business records with the JSON file backend', async () => {
     await verifyRestart('json', root => new JsonStorageBackend(join(root, 'json')))
@@ -405,6 +444,14 @@ describe('AI Test Studio domain persistence across backend restart', () => {
 
   it('restores all business records with the SQLite database backend', async () => {
     await verifyRestart('sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
+  })
+
+  it('keeps immutable API request revisions readable after deleting the current asset (JSON)', async () => {
+    await verifyApiHistorySurvivesAssetDeletion('json', root => new JsonStorageBackend(join(root, 'json')))
+  })
+
+  it('keeps immutable API request revisions readable after deleting the current asset (SQLite)', async () => {
+    await verifyApiHistorySurvivesAssetDeletion('sqlite', root => new SqliteStorageBackend(new SqliteConfig({ path: join(root, 'studio.db') })))
   })
 
   it('persists secret references and metadata only in the JSON backend', async () => {
