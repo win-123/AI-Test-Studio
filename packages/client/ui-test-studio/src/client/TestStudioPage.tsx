@@ -401,6 +401,21 @@ function ApiWorkspace(props: {
         const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
         return [header.name, secret ? { $secret: secret[1] } : header.value]
       }))
+      // Request-asset history may redact a credential value for display. Keep
+      // only the original workflow's opaque secret reference for that header;
+      // never copy a masked placeholder or a resolved credential into the rerun.
+      const originalHeaders = originalStep && originalStep.headers && typeof originalStep.headers === 'object'
+        ? originalStep.headers as Record<string, unknown> : {}
+      for (const header of draftRequest.headers.filter(item => item.redacted)) {
+        const originalName = Object.keys(originalHeaders).find(name => name.toLowerCase() === header.name.toLowerCase())
+        const originalValue = originalName ? originalHeaders[originalName] : undefined
+        const secretReference = typeof originalValue === 'string'
+          ? /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(originalValue)
+          : undefined
+        if (secretReference) headers[header.name] = { $secret: secretReference[1] }
+        else if (originalValue && typeof originalValue === 'object' && '$secret' in originalValue
+          && typeof (originalValue as { $secret?: unknown }).$secret === 'string') headers[header.name] = originalValue
+      }
       const { body: _originalBody, ...baseStep } = originalStep ?? {}
       const step = { ...baseStep, id: savedDraft.id, method: draftRequest.method, url: draftRequest.url, headers,
         ...(draftRequest.body?.text ? { body: draftRequest.body.text } : {}) }
