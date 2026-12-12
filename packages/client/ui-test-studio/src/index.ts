@@ -26,7 +26,7 @@ import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
-import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, containsSecretReference } from './domain-store.js'
+import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -189,6 +189,7 @@ export async function apply(ctx: Context): Promise<void> {
   const api_request_asset_history = domain.table('api_request_asset_history')
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
+  const api_test_findings = domain.table('api_test_findings')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -455,6 +456,81 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
   }), 'ai-test-studio: durable project API request collections')
+
+  ctx.effect(() => register('/api/test-studio/api-findings', ['GET', 'POST', 'PATCH'], async request => {
+    try {
+      if (request.method === 'GET') {
+        const projectId = new URL(request.url).searchParams.get('projectId')
+        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        const findings = [...api_test_findings.entries()].map(([, item]) => item)
+          .filter(item => item.projectId === projectId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        return Response.json({ findings }, { headers: { 'cache-control': 'no-store' } })
+      }
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      if (request.method === 'PATCH') {
+        if (typeof value.id !== 'string') return jsonError('Finding id is required.')
+        const current = api_test_findings.get(value.id)
+        if (!current || current.projectId !== value.projectId) return jsonError('Finding was not found.', 404)
+        if ((value.status !== undefined && !['open', 'resolved', 'ignored'].includes(String(value.status)))
+          || (value.title !== undefined && (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 240))
+          || (value.description !== undefined && (typeof value.description !== 'string' || value.description.length > 4000))) return jsonError('Invalid finding edits.')
+        const updated = { ...current,
+          ...(typeof value.title === 'string' ? { title: value.title.trim() } : {}),
+          ...(typeof value.description === 'string' ? { description: value.description } : {}),
+          ...(typeof value.status === 'string' ? { status: value.status as 'open' | 'resolved' | 'ignored' } : {}),
+          updatedAt: new Date().toISOString(),
+        }
+        const parsed = apiTestFindingRecordSchema.safeParse(updated)
+        if (!parsed.success) return jsonError('Finding failed durable record validation.')
+        await api_test_findings.put(parsed.data.id, parsed.data)
+        return Response.json({ finding: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+      }
+      if (typeof value.executionId !== 'string' || !Number.isInteger(value.stepIndex) || Number(value.stepIndex) < 0
+        || (value.assertionId !== undefined && typeof value.assertionId !== 'string')) return jsonError('Execution id and step index are required.')
+      const run = executions.get(value.executionId)
+      if (!run || run.projectId !== value.projectId) return jsonError('API execution was not found for this project.', 404)
+      const stepEvents = run.events.filter(isRecord).filter(event => event.type === 'assertion' && isRecord(event.data)
+        && typeof event.data.requestId === 'string')
+      const event = stepEvents[Number(value.stepIndex)]
+      if (!event || !isRecord(event.data)) return jsonError('The selected execution step was not found.', 404)
+      const data = event.data
+      const assertions = Array.isArray(data.assertions) ? data.assertions.filter(isRecord) : []
+      const assertion = typeof value.assertionId === 'string' ? assertions.find(item => item.id === value.assertionId && item.passed === false) : undefined
+      const failed = data.passed === false || assertions.some(item => item.passed === false)
+      if (!failed || (value.assertionId !== undefined && !assertion)) return jsonError('Only a failed step or failed assertion can become a finding.', 409)
+      const requestAssetId = String(data.requestId)
+      let requestAssetVersion = run.apiAssetId === requestAssetId ? run.apiAssetVersion : undefined
+      if (run.apiWorkflowAssetId && run.apiWorkflowAssetVersion) {
+        const workflowSnapshot = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+          .find(item => item.projectId === run.projectId && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
+        const workflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
+        if (!workflow || workflow.projectId !== run.projectId || workflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
+        const ref = workflow.requestAssetRefs.find(item => item.id === requestAssetId)
+        requestAssetVersion = ref?.version
+      }
+      if (!requestAssetVersion) return jsonError('The failed step has no verified saved request asset revision.', 409)
+      const requestSnapshot = [...api_request_asset_history.entries()].map(([, item]) => item)
+        .find(item => item.projectId === run.projectId && item.assetId === requestAssetId && item.version === requestAssetVersion)
+      if (!requestSnapshot) return jsonError('The source request asset revision is unavailable.', 409)
+      const now = new Date().toISOString()
+      const record = {
+        id: 'api-finding-' + randomUUID(), projectId: run.projectId!, executionId: run.id,
+        ...(run.apiWorkflowAssetId ? { apiWorkflowAssetId: run.apiWorkflowAssetId, apiWorkflowAssetVersion: run.apiWorkflowAssetVersion } : {}),
+        requestAssetId, requestAssetVersion, stepIndex: Number(value.stepIndex),
+        ...(assertion ? { assertionId: String(assertion.id) } : {}),
+        title: typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 240) : `API 步骤失败：${requestSnapshot.snapshot.name}`,
+        description: typeof value.description === 'string' ? value.description.slice(0, 4000) : (assertion?.message as string | undefined) ?? run.message,
+        ...(assertion?.actual !== undefined ? { actual: assertion.actual } : {}),
+        ...(assertion?.expected !== undefined ? { expected: assertion.expected } : {}),
+        status: 'open' as const, createdAt: now, updatedAt: now,
+      }
+      const parsed = apiTestFindingRecordSchema.safeParse(record)
+      if (!parsed.success) return jsonError('API finding failed durable record validation.')
+      await api_test_findings.put(parsed.data.id, parsed.data)
+      return Response.json({ finding: parsed.data }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API findings.') }
+  }), 'ai-test-studio: durable API execution findings')
 
   ctx.effect(() => register('/api/test-studio/api-workflows', ['GET', 'POST', 'DELETE'], async request => {
     try {
