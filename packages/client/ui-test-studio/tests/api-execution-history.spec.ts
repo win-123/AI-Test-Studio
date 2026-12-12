@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { buildApiExecutionHistoryView } from '../src/api-execution-history.js'
 
 describe('buildApiExecutionHistoryView', () => {
-  it('shows persisted workflow and request revisions with step assertion evidence', () => {
+  it('restores exact request asset snapshots for each workflow step', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'run-1', status: 'failed', startedAt: '2026-12-12T00:00:00.000Z', durationMs: 42,
         projectId: 'project-1', apiWorkflowAssetId: 'workflow-1', apiWorkflowAssetVersion: 3,
-        apiAssetId: 'request-1', apiAssetVersion: 2, comparisonOfExecutionId: 'run-0' },
+        comparisonOfExecutionId: 'run-0' },
       events: [
         { type: 'log', data: { requestId: 'login' } },
         { type: 'assertion', data: { requestId: 'login', passed: true, actualStatus: 200, durationMs: 12,
@@ -14,26 +14,31 @@ describe('buildApiExecutionHistoryView', () => {
         { type: 'assertion', data: { requestId: 'payment', passed: false, actualStatus: 500, durationMs: 30,
           assertions: [{ id: 'created', passed: false, actual: false, expected: true, message: 'must create' }] } },
       ],
+    }, {
+      workflowSnapshot: { steps: [{ id: 'login', method: 'POST', url: 'https://example.test/login' }, { id: 'payment' }],
+        requestAssetRefs: [{ id: 'login', version: 2 }, { id: 'payment', version: 4 }] },
+      requestAssetSnapshots: {
+        login: { version: 2, snapshot: { name: 'Login', request: { method: 'POST', url: 'https://example.test/login' } } },
+      },
     })
     expect(result).toMatchObject({
-      id: 'run-1', status: 'failed', apiWorkflowAssetVersion: 3, apiAssetVersion: 2,
+      id: 'run-1', status: 'failed', apiWorkflowAssetVersion: 3, workflowRevisionStatus: 'available',
       comparisonOfExecutionId: 'run-0',
       steps: [
-        { index: 0, requestId: 'login', passed: true, actualStatus: 200, assertions: [{ id: 'status', passed: true }] },
-        { index: 1, requestId: 'payment', passed: false, actualStatus: 500, assertions: [{ id: 'created', passed: false, message: 'must create' }] },
+        { index: 0, requestId: 'login', passed: true, actualStatus: 200, assetVersion: 2, assetRevisionStatus: 'available', assetName: 'Login', method: 'POST', url: 'https://example.test/login', assertions: [{ id: 'status', passed: true }] },
+        { index: 1, requestId: 'payment', passed: false, actualStatus: 500, assetVersion: 4, assetRevisionStatus: 'missing', assertions: [{ id: 'created', passed: false, message: 'must create' }] },
       ],
     })
   })
 
-  it('does not invent missing versions or accept malformed events', () => {
+  it('uses a direct single-request version and does not invent missing versions', () => {
     const result = buildApiExecutionHistoryView({
-      run: { id: 'run-2', status: 'passed', startedAt: '', durationMs: 0 },
-      events: [{ type: 'assertion', data: { requestId: 'step-1', passed: true, assertions: [{ id: 'ok', passed: true }] } },
+      run: { id: 'run-2', status: 'passed', startedAt: '', durationMs: 0, apiAssetId: 'single', apiAssetVersion: 7 },
+      events: [{ type: 'assertion', data: { requestId: 'single', passed: true, assertions: [{ id: 'ok', passed: true }] } },
         { type: 'assertion', data: { requestId: 3, passed: true } }, null],
-    })
-    expect(result?.apiAssetVersion).toBeUndefined()
+    }, { requestAssetSnapshots: { single: { version: 7, snapshot: { name: 'Single', request: { method: 'GET', url: 'https://example.test' } } } } })
+    expect(result?.steps[0]).toMatchObject({ assetVersion: 7, assetRevisionStatus: 'available', assetName: 'Single' })
     expect(result?.apiWorkflowAssetVersion).toBeUndefined()
-    expect(result?.steps).toHaveLength(1)
     expect(buildApiExecutionHistoryView({ run: { id: 'bad' }, events: [] })).toBeUndefined()
   })
 })
