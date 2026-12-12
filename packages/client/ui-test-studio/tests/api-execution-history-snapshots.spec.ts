@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { resolveApiExecutionHistorySnapshots } from '../src/api-execution-history-snapshots.js'
+
+const workflow = { id: 'wf-1', projectId: 'p-1', version: 4, requestAssetRefs: [{ id: 'req-1', version: 2 }] }
+const request = { id: 'req-1', projectId: 'p-1', version: 2, name: 'Pinned', request: { method: 'GET', url: 'https://example.test/pinned' } }
+const workflows = [{ projectId: 'p-1', assetId: 'wf-1', version: 4, snapshot: workflow }]
+const requests = [{ projectId: 'p-1', assetId: 'req-1', version: 2, snapshot: request }]
+
+describe('resolveApiExecutionHistorySnapshots', () => {
+  it('resolves the exact workflow and every pinned request revision', () => {
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }, workflows, requests))
+      .toMatchObject({ status: 'available', workflowSnapshot: workflow, requestAssetSnapshots: { 'req-1': { version: 2, snapshot: request } } })
+  })
+  it('resolves direct request executions without a workflow', () => {
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiAssetId: 'req-1', apiAssetVersion: 2 }, [], requests))
+      .toMatchObject({ status: 'available', requestAssetSnapshots: { 'req-1': { version: 2, snapshot: request } } })
+  })
+  it('fails closed for missing or duplicate workflow revisions', () => {
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 3 }, workflows, requests).status).toBe('missing')
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }, [...workflows, ...workflows], requests).status).toBe('ambiguous')
+  })
+  it('fails closed for missing, duplicate, cross-project, and mismatched request snapshots', () => {
+    const run = { projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }
+    expect(resolveApiExecutionHistorySnapshots(run, workflows, []).status).toBe('missing')
+    expect(resolveApiExecutionHistorySnapshots(run, workflows, [...requests, ...requests]).status).toBe('ambiguous')
+    expect(resolveApiExecutionHistorySnapshots(run, workflows, [{ ...requests[0], projectId: 'p-2' }]).status).toBe('missing')
+    expect(resolveApiExecutionHistorySnapshots(run, workflows, [{ ...requests[0], snapshot: { ...request, version: 8 } }]).status).toBe('invalid')
+  })
+  it('rejects mixed versions of the same asset in one workflow', () => {
+    const mixed = { ...workflow, requestAssetRefs: [{ id: 'req-1', version: 2 }, { id: 'req-1', version: 3 }] }
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 },
+      [{ ...workflows[0], snapshot: mixed }], requests).status).toBe('ambiguous')
+  })
+  it('returns detached immutable snapshots', () => {
+    const mutable = structuredClone(request)
+    const result = resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiAssetId: 'req-1', apiAssetVersion: 2 }, [],
+      [{ ...requests[0], snapshot: mutable }])
+    mutable.name = 'Changed'
+    expect(result.status).toBe('available')
+    if (result.status === 'available') expect((result.requestAssetSnapshots['req-1'].snapshot as typeof request).name).toBe('Pinned')
+  })
+})
