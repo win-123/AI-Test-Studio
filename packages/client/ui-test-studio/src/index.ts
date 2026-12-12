@@ -26,7 +26,7 @@ import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
-import { apiTestStudioDomain, apiRequestAssetRecordSchema, containsSecretReference } from './domain-store.js'
+import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -165,6 +165,8 @@ export async function apply(ctx: Context): Promise<void> {
   const java_coverage_reports = domain.table('java_coverage_reports')
   const api_request_assets = domain.table('api_request_assets')
   const api_request_asset_history = domain.table('api_request_asset_history')
+  const api_workflow_assets = domain.table('api_workflow_assets')
+  const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -305,7 +307,8 @@ export async function apply(ctx: Context): Promise<void> {
       const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
       const hasUiAssets = [...ui_automation_assets.entries()].some(([, item]) => item.projectId === value.id)
       const hasApiAssets = [...api_request_assets.entries()].some(([, item]) => item.projectId === value.id)
-      if (hasRequirements || hasScenarios || hasUiAssets || hasApiAssets) return jsonError('Delete or reassign this project’s requirements, scenarios, UI automation assets, and API request assets before deleting the project.', 409)
+      const hasApiWorkflows = [...api_workflow_assets.entries()].some(([, item]) => item.projectId === value.id)
+      if (hasRequirements || hasScenarios || hasUiAssets || hasApiAssets || hasApiWorkflows) return jsonError('Delete or reassign this project’s requirements, scenarios, UI automation assets, API request assets, and API workflows before deleting the project.', 409)
       await projects.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
@@ -427,6 +430,57 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
   }), 'ai-test-studio: durable project API request collections')
+
+  ctx.effect(() => register('/api/test-studio/api-workflows', ['GET', 'POST', 'DELETE'], async request => {
+    try {
+      if (request.method === 'GET') {
+        const params = new URL(request.url).searchParams
+        const projectId = params.get('projectId')
+        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        const workflows = [...api_workflow_assets.entries()].map(([, item]) => item)
+          .filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name))
+        return Response.json({ workflows }, { headers: { 'cache-control': 'no-store' } })
+      }
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      if (request.method === 'DELETE') {
+        if (typeof value.id !== 'string') return jsonError('API workflow asset id is required.')
+        const current = api_workflow_assets.get(value.id)
+        if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
+        await api_workflow_assets.delete(current.id)
+        return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+      }
+      if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
+        || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) {
+        return jsonError('A workflow name and 1–100 valid API steps are required.')
+      }
+      const id = typeof value.id === 'string' && /^[a-z0-9-]{1,100}$/.test(value.id) ? value.id : `apiwf-${randomUUID()}`
+      const current = api_workflow_assets.get(id)
+      if (current && current.projectId !== value.projectId) return jsonError('An API workflow cannot move between projects.', 409)
+      const refs = new Map<string, number>()
+      for (const step of value.steps) {
+        const asset = api_request_assets.get(step.id)
+        if (!asset || asset.projectId !== value.projectId) return jsonError('Every API workflow step must reference a saved request asset in this project.', 409)
+        refs.set(asset.id, asset.version)
+      }
+      const now = new Date().toISOString()
+      const candidate = {
+        id, projectId: value.projectId, name: value.name.trim(), steps: value.steps,
+        requestAssetRefs: [...refs].map(([assetId, version]) => ({ id: assetId, version })),
+        version: current ? current.version + 1 : 1,
+        createdAt: current?.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = apiWorkflowAssetRecordSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('API workflow asset failed durable record validation.')
+      await api_workflow_assets.put(id, parsed.data)
+      const historyId = 'api-workflow-history-' + randomUUID()
+      await api_workflow_asset_history.put(historyId, {
+        id: historyId, projectId: parsed.data.projectId, assetId: parsed.data.id,
+        version: parsed.data.version, changedAt: parsed.data.updatedAt, snapshot: parsed.data,
+      })
+      return Response.json({ workflow: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API workflows.') }
+  }), 'ai-test-studio: versioned multi-step API workflow assets')
 
   ctx.effect(() => register('/api/test-studio/requirements', ['POST'], async request => {
     try {
