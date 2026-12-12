@@ -1622,6 +1622,7 @@ export async function apply(ctx: Context): Promise<void> {
       const requestedApiAssetVersion = typeof value.apiAssetVersion === 'number' ? value.apiAssetVersion : undefined
       const requestedApiWorkflowId = typeof value.apiWorkflowAssetId === 'string' ? value.apiWorkflowAssetId : undefined
       const requestedApiWorkflowVersion = typeof value.apiWorkflowAssetVersion === 'number' ? value.apiWorkflowAssetVersion : undefined
+      const requestedComparisonExecutionId = typeof value.comparisonOfExecutionId === 'string' ? value.comparisonOfExecutionId : undefined
       const selectedApiWorkflow = requestedApiWorkflowId ? api_workflow_assets.get(requestedApiWorkflowId) : undefined
       if (requestedApiWorkflowId && (!selectedApiWorkflow || selectedApiWorkflow.projectId !== requestedProjectId
         || requestedApiWorkflowVersion !== selectedApiWorkflow.version)) return jsonError('The selected API workflow revision is unavailable or does not belong to this project.', 409)
@@ -1645,6 +1646,8 @@ export async function apply(ctx: Context): Promise<void> {
       if (selectedScenario && (!['api', 'mixed'].includes(selectedScenario.scenarioType) || selectedScenario.reviewStatus !== 'approved')) return jsonError('Select an approved API or mixed scenario.', 409)
       if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
+      const comparisonRun = requestedComparisonExecutionId ? executions.get(requestedComparisonExecutionId) : undefined
+      if (requestedComparisonExecutionId && (!comparisonRun || !linkedProjectId || comparisonRun.projectId !== linkedProjectId)) return jsonError('The comparison execution must belong to the same project.', 409)
       const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
@@ -1706,6 +1709,7 @@ export async function apply(ctx: Context): Promise<void> {
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
         ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
         ...(selectedApiWorkflow ? { apiWorkflowAssetId: selectedApiWorkflow.id, apiWorkflowAssetVersion: selectedApiWorkflow.version } : {}),
+        ...(comparisonRun ? { comparisonOfExecutionId: comparisonRun.id } : {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
