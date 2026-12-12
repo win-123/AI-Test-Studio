@@ -146,7 +146,7 @@ it('visually reorders and removes API workflow steps before saving the exact sna
   fireEvent.click(screen.getByRole('button', { name: '保存请求集合' }))
   await waitFor(() => expect(assets).toHaveLength(2))
   await waitFor(() => expect(screen.getAllByRole('button', { name: '下移' })).toHaveLength(2))
-  const initialIds = (savedSteps as Array<{id:string}>).map(step => step.id)
+  const initialIds = assets.map(item => item.id)
   fireEvent.click(screen.getAllByRole('button', { name: '下移' })[0]!)
   fireEvent.click(screen.getAllByRole('button', { name: '移除步骤' })[1]!)
   await waitFor(() => expect(screen.getAllByRole('button', { name: '下移' })).toHaveLength(0))
