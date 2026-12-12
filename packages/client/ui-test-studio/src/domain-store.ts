@@ -218,7 +218,8 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 13 adds project-scoped API execution findings linked to immutable source revisions.\n * Version 12 adds versioned API workflow assets and immutable workflow revisions.
+  * Version 13 adds project-scoped API execution findings and correction draft provenance.
+ * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
  * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
@@ -248,6 +249,7 @@ export const apiTestStudioDomain = defineDomain({
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
     api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
     api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
-    api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),\n    api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
+    api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
+    api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
   },
 })
