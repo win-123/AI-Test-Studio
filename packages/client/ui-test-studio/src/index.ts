@@ -543,6 +543,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (typeof value.executionId !== 'string'
         || (value.requestId !== undefined && (typeof value.requestId !== 'string' || !value.requestId))
         || (value.requestId === undefined && (!Number.isInteger(value.stepIndex) || Number(value.stepIndex) < 0))
+        || (value.stepId !== undefined && (typeof value.stepId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.stepId)))
         || (value.assertionId !== undefined && typeof value.assertionId !== 'string')) return jsonError('Execution id and request identity are required.')
       const run = executions.get(value.executionId)
       if (!run || run.projectId !== value.projectId) return jsonError('API execution was not found for this project.', 404)
@@ -569,8 +570,8 @@ export async function apply(ctx: Context): Promise<void> {
           .find(item => item.projectId === run.projectId && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
         const workflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
         if (!workflow || workflow.projectId !== run.projectId || workflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
-        // Resolve the durable workflow position from the request ID carried by the
-        // execution event. Never persist a renderer-supplied event-array offset as
+        // Resolve the durable workflow position from the stable step ID carried by the
+        // execution event (or the unique request ID for legacy events). Never persist a renderer-supplied event-array offset as
         // the workflow step index: event streams may contain non-step events.
         sourceStepIndex = resolveApiWorkflowStepIndex(workflow.steps as Array<{ id: string; stepId?: string }>, requestAssetId, typeof data.stepId === 'string' ? data.stepId : undefined)
         if (sourceStepIndex < 0) return jsonError('The failed request is not part of the saved workflow revision.', 409)
