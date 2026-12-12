@@ -163,6 +163,7 @@ export async function apply(ctx: Context): Promise<void> {
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
   const java_coverage_reports = domain.table('java_coverage_reports')
+  const api_request_assets = domain.table('api_request_assets')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -319,6 +320,73 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ requirements: projectRequirements, scenarios: projectScenarios }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read project assets.', 500) }
   }), 'ai-test-studio: project assets')
+
+  ctx.effect(() => register('/api/test-studio/api-request-assets', ['GET', 'POST', 'DELETE'], async request => {
+    try {
+      if (request.method === 'GET') {
+        const params = new URL(request.url).searchParams
+        const projectId = params.get('projectId')
+        const collectionId = params.get('collectionId')
+        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        const assets = [...api_request_assets.entries()].map(([, item]) => item)
+          .filter(item => item.projectId === projectId && (!collectionId || item.collectionId === collectionId))
+          .sort((a, b) => a.name.localeCompare(b.name))
+        return Response.json({ assets }, { headers: { 'cache-control': 'no-store' } })
+      }
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      if (request.method === 'DELETE') {
+        if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
+        const current = api_request_assets.get(value.id)
+        if (!current || current.projectId !== value.projectId) return jsonError('API request asset was not found.', 404)
+        await api_request_assets.delete(current.id)
+        return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+      }
+      if (typeof value.collectionId !== 'string' || !/^[a-z0-9-]{1,100}$/.test(value.collectionId)
+        || !['har', 'openapi', 'manual'].includes(String(value.sourceType))
+        || !Array.isArray(value.requests) || value.requests.length < 1 || value.requests.length > 200) {
+        return jsonError('A collection, source type and 1–200 requests are required.')
+      }
+      const sourceMetadata = isRecord(value.sourceMetadata) ? value.sourceMetadata : {}
+      if (JSON.stringify(sourceMetadata).length > 4096) return jsonError('API import source metadata is too large.')
+      const now = new Date().toISOString()
+      const saved = []
+      const seen = new Set<string>()
+      for (const candidate of value.requests) {
+        if (!isRecord(candidate) || typeof candidate.id !== 'string' || !/^[a-z0-9-]{1,100}$/.test(candidate.id)
+          || typeof candidate.name !== 'string' || !candidate.name.trim() || candidate.name.length > 240
+          || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(String(candidate.method))
+          || typeof candidate.url !== 'string' || candidate.url.length > 4096
+          || !Array.isArray(candidate.headers) || candidate.headers.length > 80
+          || (candidate.body !== undefined && JSON.stringify(candidate.body).length > 65_536)) return jsonError('An API request asset failed schema validation.')
+        if (seen.has(candidate.id)) return jsonError('Duplicate API request ids are not allowed.')
+        seen.add(candidate.id)
+        for (const header of candidate.headers) {
+          if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string' || header.name.length > 128 || header.value.length > 16_384) return jsonError('An API request header is invalid.')
+          if (SENSITIVE_FIELD.test(header.name) && header.value !== '[REDACTED]'
+            && !/^\\{\\{secret:[a-z0-9-]{1,80}\\}\\}$/.test(header.value) && header.redacted !== true) {
+            return jsonError('Sensitive API headers must be redacted or represented by a secret reference.')
+          }
+        }
+        const id = candidate.id
+        const current = api_request_assets.get(id)
+        if (current && (current.projectId !== value.projectId || current.collectionId !== value.collectionId)) return jsonError('An API request asset cannot move between projects or collections.', 409)
+        const record = {
+          id, collectionId: value.collectionId, projectId: value.projectId,
+          name: candidate.name.trim(), request: candidate,
+          sourceType: value.sourceType as 'har' | 'openapi' | 'manual',
+          sourceMetadata: sourceMetadata as Record<string, unknown>,
+          version: current ? current.version + 1 : 1,
+          createdAt: current?.createdAt ?? now, updatedAt: now,
+        }
+        const parsed = (await import('./domain-store.js')).apiRequestAssetRecordSchema.safeParse(record)
+        if (!parsed.success) return jsonError('API request asset failed durable record validation.')
+        saved.push(parsed.data)
+      }
+      for (const item of saved) await api_request_assets.put(item.id, item)
+      return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
+  }), 'ai-test-studio: durable project API request collections')
 
   ctx.effect(() => register('/api/test-studio/requirements', ['POST'], async request => {
     try {
@@ -1326,6 +1394,11 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
       const requestedProjectId = typeof value.projectId === 'string' ? value.projectId : undefined
       const requestedScenarioId = typeof value.scenarioId === 'string' ? value.scenarioId : undefined
+      const requestedApiAssetId = typeof value.apiAssetId === 'string' ? value.apiAssetId : undefined
+      const requestedApiAssetVersion = typeof value.apiAssetVersion === 'number' ? value.apiAssetVersion : undefined
+      const selectedApiAsset = requestedApiAssetId ? api_request_assets.get(requestedApiAssetId) : undefined
+      if (requestedApiAssetId && (!selectedApiAsset || selectedApiAsset.projectId !== requestedProjectId
+        || requestedApiAssetVersion !== selectedApiAsset.version)) return jsonError('The selected API request asset version is unavailable or does not belong to this project.', 409)
       const selectedProject = requestedProjectId ? projects.get(requestedProjectId) : undefined
       if (requestedProjectId && !selectedProject) return jsonError('Selected project was not found.', 404)
       const selectedScenario = requestedScenarioId ? scenarios.get(requestedScenarioId) : undefined
@@ -1392,6 +1465,7 @@ export async function apply(ctx: Context): Promise<void> {
       const run: StoredRun = {
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
+        ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
