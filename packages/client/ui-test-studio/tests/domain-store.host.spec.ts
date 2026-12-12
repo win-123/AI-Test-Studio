@@ -66,6 +66,8 @@ describe('AI Test Studio durable records', () => {
     expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', scenarioId: 'case-1', scenarioVersion: 2 }).success).toBe(true)
     expect(executionRecordSchema.safeParse({ ...base, projectId: '../outside' }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, scenarioVersion: 0 }).success).toBe(false)
+    expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', comparisonOfExecutionId: 'api-run-before' }).success).toBe(true)
+    expect(executionRecordSchema.safeParse({ ...base, comparisonOfExecutionId: '' }).success).toBe(false)
   })
 
   it('validates API finding provenance and immutable correction request links', () => {
