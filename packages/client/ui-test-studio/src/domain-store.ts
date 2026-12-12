@@ -141,6 +141,16 @@ export const apiRequestAssetRecordSchema = z.object({
 }).strict()
 export type StoredApiRequestAsset = z.infer<typeof apiRequestAssetRecordSchema>
 
+export const apiRequestAssetHistoryRecordSchema = z.object({
+  id: z.string().regex(/^api-history-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  assetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  version: z.number().int().positive(),
+  changedAt: z.string(),
+  snapshot: apiRequestAssetRecordSchema,
+}).strict()
+export type StoredApiRequestAssetHistory = z.infer<typeof apiRequestAssetHistoryRecordSchema>
+
 export const executionRecordSchema = z.object({
   apiAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
   apiAssetVersion: z.number().int().positive().optional(),
@@ -161,13 +171,14 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
+ * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
  * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 10,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+  version: 11,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
@@ -187,5 +198,6 @@ export const apiTestStudioDomain = defineDomain({
     executions: domainTable<string, StoredRun>(executionRecordSchema),
     java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
+    api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
   },
 })
