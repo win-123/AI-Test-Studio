@@ -181,8 +181,6 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
               if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
               setApiResponse(JSON.stringify(result, null, 2))
               setApiStatus(result.run?.status === 'passed' ? '请求完成：断言通过，执行记录已保存' : `请求完成：${result.run?.status ?? '未知状态'}，执行记录已保存`)
-              const refreshed = await fetch('/api/test-studio/state').then(value => value.json()) as { history?: Array<{ id: string; projectId?: string; scenarioId?: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }> }
-              setApiHistoryRefresh(refreshed.history ?? [])
             } catch (error) { setApiStatus(`执行未完成：${error instanceof Error ? error.message : String(error)}`) }
             finally { setApiBusy(false) }
           }}
@@ -409,6 +407,19 @@ function ApiWorkspace(props: {
     } catch (error) { setWorkflowOutput(error instanceof DOMException && error.name === 'AbortError' ? '已发送取消请求；Host 正在结束当前请求并保存执行状态。' : `执行失败：${error instanceof Error ? error.message : String(error)}`) }
     finally { workflowAbortRef.current = null; setWorkflowBusy(false) }
   }
+  const runSelectedRequest = async () => {
+    if (!request || !projectId) { setSettingsMessage('请选择一个测试项目，单请求执行结果才能进入项目历史和报告。'); return }
+    try {
+      const assertions = JSON.parse(assertionsJson) as unknown
+      if (!Array.isArray(assertions)) throw new Error('响应断言必须是 JSON 数组。')
+      await props.onRun(request, projectId, environmentId, assertions)
+      const refreshed = await fetch('/api/test-studio/state').then(async response => {
+        if (!response.ok) throw new Error('执行已提交，但刷新历史记录失败。')
+        return response.json() as Promise<{ history?: typeof history }>
+      })
+      setHistory(refreshed.history ?? [])
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
   const update = (patch: Partial<ApiRequestCase>) => { if (request) props.onChange({ ...request, ...patch }) }
   return <div className={css.content}>
     <section className={css.apiToolbar}>
@@ -416,7 +427,7 @@ function ApiWorkspace(props: {
       <div className={css.apiActions}>
         <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
-        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId} onClick={() => { try { const assertions = JSON.parse(assertionsJson) as unknown; if (!Array.isArray(assertions)) throw new Error('断言必须是 JSON 数组'); void props.onRun(request!, projectId, environmentId, assertions) } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) } }}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
+        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId} onClick={() => void runSelectedRequest()}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
       </div>
     </section>
     <section className={css.apiWorkspace}>
