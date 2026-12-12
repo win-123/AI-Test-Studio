@@ -25,7 +25,7 @@ import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
-import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations } from './api-asset-revision-persistence.js'
+import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -686,7 +686,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsedWorkflow = apiWorkflowAssetRecordSchema.safeParse(candidate)
       if (!parsedWorkflow.success) return jsonError('Restored API workflow failed durable record validation.', 422)
-      const restoreOperations = []
+      const restoreOperations: ApiAssetRevisionOperation[] = []
       for (const item of restoredRequests) {
         const record = item.record as StoredApiRequestAsset
         const historyId = 'api-history-' + randomUUID()
