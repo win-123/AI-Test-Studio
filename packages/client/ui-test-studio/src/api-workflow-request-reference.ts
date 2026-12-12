@@ -24,3 +24,23 @@ export function resolveApiWorkflowRequestReference(
   }
   return { status: 'available', reference: { id: stepId, version: reference.version } }
 }
+
+
+/** Build the workflow's unique pinned request references in first-step order. */
+export function buildApiWorkflowRequestAssetReferences(
+  steps: readonly { id: string }[],
+  versionForId: (id: string) => number,
+): ApiWorkflowRequestAssetReference[] {
+  const versions = new Map<string, number>()
+  for (const step of steps) {
+    if (!step.id) throw new Error('Workflow steps must reference a request asset id.')
+    const version = versionForId(step.id)
+    if (!Number.isInteger(version) || version < 1) throw new Error('Workflow request asset versions must be positive integers.')
+    const existing = versions.get(step.id)
+    if (existing !== undefined && existing !== version) {
+      throw new Error('A workflow cannot pin multiple versions of the same request asset.')
+    }
+    versions.set(step.id, version)
+  }
+  return [...versions].map(([id, version]) => ({ id, version }))
+}
