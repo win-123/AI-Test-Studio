@@ -361,6 +361,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const sourceMetadata = isRecord(value.sourceMetadata) ? value.sourceMetadata : {}
       if (JSON.stringify(sourceMetadata).length > 4096) return jsonError('API import source metadata is too large.')
+      if (redactText(JSON.stringify(sourceMetadata)) !== JSON.stringify(sourceMetadata)) return jsonError('Sensitive values are not allowed in API import source metadata.')
       const now = new Date().toISOString()
       const saved = []
       const seen = new Set<string>()
@@ -379,7 +380,20 @@ export async function apply(ctx: Context): Promise<void> {
         for (const [key, item] of requestUrl.searchParams) {
           if (SENSITIVE_FIELD.test(key) && item !== '[REDACTED]' && !/^\{\{secret:[a-z0-9-]{1,80}\}\}$/.test(item)) return jsonError('Sensitive URL query values must be redacted.')
         }
+        if (Array.isArray(candidate.query)) {
+          if (candidate.query.length > 100) return jsonError('An API request has too many query parameters.')
+          for (const parameter of candidate.query) {
+            if (!isRecord(parameter) || typeof parameter.name !== 'string' || typeof parameter.value !== 'string') return jsonError('An API request query parameter is invalid.')
+            if (SENSITIVE_FIELD.test(parameter.name) && parameter.value !== '[REDACTED]' && !/^\\{\\{secret:[a-z0-9-]{1,80}\\}\\}$/.test(parameter.value)) return jsonError('Sensitive query parameter values must be redacted.')
+          }
+        }
         if (isRecord(candidate.body) && typeof candidate.body.text === 'string' && redactText(candidate.body.text) !== candidate.body.text) return jsonError('Sensitive request body values must be redacted before saving.')
+        if (isRecord(candidate.body) && Array.isArray(candidate.body.params)) {
+          for (const parameter of candidate.body.params) {
+            if (!isRecord(parameter) || typeof parameter.name !== 'string' || typeof parameter.value !== 'string') return jsonError('An API request body parameter is invalid.')
+            if (SENSITIVE_FIELD.test(parameter.name) && parameter.value !== '[REDACTED]') return jsonError('Sensitive body parameter values must be redacted.')
+          }
+        }
         for (const header of candidate.headers) {
           if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string' || header.name.length > 128 || header.value.length > 16_384) return jsonError('An API request header is invalid.')
           if (SENSITIVE_FIELD.test(header.name) && header.value !== '[REDACTED]'
