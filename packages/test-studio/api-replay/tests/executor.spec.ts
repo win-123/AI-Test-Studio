@@ -54,4 +54,47 @@ describe('ApiReplayExecutor', () => {
     vi.unstubAllGlobals()
   })
 
+  it('emits stable request identities in order for every workflow step', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })))
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'request-login', method: 'GET', url: 'https://example.com/login' },
+      { id: 'request-payment', method: 'POST', url: 'https://example.com/payment' },
+      { id: 'request-confirm', method: 'GET', url: 'https://example.com/confirm' },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(events.filter(event => event.type === 'assertion').map(event => event.data?.requestId))
+      .toEqual(['request-login', 'request-payment', 'request-confirm'])
+    expect(events.filter(event => event.type === 'progress').map(event => event.progress?.current))
+      .toEqual([1, 2, 3])
+    vi.unstubAllGlobals()
+  })
+
+  it('rejects duplicate request identities before any network request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'same-request', method: 'GET', url: 'https://example.com/first' },
+      { id: 'same-request', method: 'GET', url: 'https://example.com/second' },
+    ] })
+    const validation = await executor.validate(value)
+    expect(validation.valid).toBe(false)
+    expect(validation.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'DUPLICATE_STEP_ID', stepIndex: 1 }),
+    ]))
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
 })
