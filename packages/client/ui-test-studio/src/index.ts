@@ -304,7 +304,8 @@ export async function apply(ctx: Context): Promise<void> {
       const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
       const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
       const hasUiAssets = [...ui_automation_assets.entries()].some(([, item]) => item.projectId === value.id)
-      if (hasRequirements || hasScenarios || hasUiAssets) return jsonError('Delete or reassign this project’s requirements, scenarios, and UI automation assets before deleting the project.', 409)
+      const hasApiAssets = [...api_request_assets.entries()].some(([, item]) => item.projectId === value.id)
+      if (hasRequirements || hasScenarios || hasUiAssets || hasApiAssets) return jsonError('Delete or reassign this project’s requirements, scenarios, UI automation assets, and API request assets before deleting the project.', 409)
       await projects.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
