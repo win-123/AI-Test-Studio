@@ -179,37 +179,52 @@ export function buildApiExecutionRunDiff(
   after: ApiExecutionHistoryView | undefined,
 ): { beforeExecutionId: string; afterExecutionId: string; steps: ApiExecutionRunDiffStep[] } | undefined {
   if (!before || !after) return undefined
+  // Normalize identities at the comparison boundary. Older persisted views may
+  // not contain occurrence fields, and malformed values must not make steps vanish.
+  const normalizeSteps = (view: ApiExecutionHistoryView): ApiExecutionHistoryStep[] => {
+    const requestOccurrences = new Map<string, number>()
+    return view.steps.map(step => {
+      const occurrence = (requestOccurrences.get(step.requestId) ?? 0) + 1
+      requestOccurrences.set(step.requestId, occurrence)
+      const assertionOccurrences = new Map<string, number>()
+      const assertions = step.assertions.map(assertion => {
+        const assertionOccurrence = (assertionOccurrences.get(assertion.id) ?? 0) + 1
+        assertionOccurrences.set(assertion.id, assertionOccurrence)
+        return { ...assertion, occurrence: assertionOccurrence }
+      })
+      return { ...step, occurrence, assertions }
+    })
+  }
+  const beforeSteps = normalizeSteps(before)
+  const afterSteps = normalizeSteps(after)
   // A request asset may legitimately be executed more than once in one workflow.
-  // Align each occurrence independently instead of collapsing all repetitions to the first.
-  const requestIds = [...new Set([...before.steps, ...after.steps].map(step => step.requestId))]
+  const requestIds = [...new Set([...beforeSteps, ...afterSteps].map(step => step.requestId))]
   const steps = requestIds.flatMap(requestId => {
-    const oldOccurrences = before.steps.filter(step => step.requestId === requestId)
-    const newOccurrences = after.steps.filter(step => step.requestId === requestId)
+    const oldOccurrences = beforeSteps.filter(step => step.requestId === requestId)
+    const newOccurrences = afterSteps.filter(step => step.requestId === requestId)
     const alignmentAmbiguous = Math.max(oldOccurrences.length, newOccurrences.length) > 1
       && oldOccurrences.length !== newOccurrences.length
     const maxOccurrence = Math.max(oldOccurrences.length, newOccurrences.length)
     return Array.from({ length: maxOccurrence }, (_, offset) => {
-    const occurrence = offset + 1
-    const oldStep = oldOccurrences.find(step => step.occurrence === occurrence)
-    const newStep = newOccurrences.find(step => step.occurrence === occurrence)
-    // Assertion IDs should be unique in normal output, but malformed/legacy events can
-    // repeat them. Preserve each occurrence rather than silently comparing the first.
-    const assertionKeys = [...new Set([
-      ...(oldStep?.assertions ?? []).map((item, index) => JSON.stringify([item.id, item.occurrence ?? index + 1])),
-      ...(newStep?.assertions ?? []).map((item, index) => JSON.stringify([item.id, item.occurrence ?? index + 1])),
-    ])]
-    const assertions = alignmentAmbiguous ? [] : assertionKeys.map(key => {
-      const [id, assertionOccurrence] = JSON.parse(key) as [string, number]
-      const oldAssertion = oldStep?.assertions.find((item, index) => item.id === id && (item.occurrence ?? index + 1) === assertionOccurrence)
-      const newAssertion = newStep?.assertions.find((item, index) => item.id === id && (item.occurrence ?? index + 1) === assertionOccurrence)
-      const changed = !oldAssertion || !newAssertion || oldAssertion.passed !== newAssertion.passed
-        || !areExecutionValuesEqual(oldAssertion.actual, newAssertion.actual)
-        || !areExecutionValuesEqual(oldAssertion.expected, newAssertion.expected)
-      return { id, occurrence: assertionOccurrence, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
-    })
-    return { requestId, occurrence, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
-      statusChanged: alignmentAmbiguous || !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
-      alignmentAmbiguous, assertions }
+      const occurrence = offset + 1
+      const oldStep = oldOccurrences.find(step => step.occurrence === occurrence)
+      const newStep = newOccurrences.find(step => step.occurrence === occurrence)
+      const assertionKeys = [...new Set([
+        ...(oldStep?.assertions ?? []).map(item => JSON.stringify([item.id, item.occurrence])),
+        ...(newStep?.assertions ?? []).map(item => JSON.stringify([item.id, item.occurrence])),
+      ])]
+      const assertions = alignmentAmbiguous ? [] : assertionKeys.map(key => {
+        const [id, assertionOccurrence] = JSON.parse(key) as [string, number]
+        const oldAssertion = oldStep?.assertions.find(item => item.id === id && item.occurrence === assertionOccurrence)
+        const newAssertion = newStep?.assertions.find(item => item.id === id && item.occurrence === assertionOccurrence)
+        const changed = !oldAssertion || !newAssertion || oldAssertion.passed !== newAssertion.passed
+          || !areExecutionValuesEqual(oldAssertion.actual, newAssertion.actual)
+          || !areExecutionValuesEqual(oldAssertion.expected, newAssertion.expected)
+        return { id, occurrence: assertionOccurrence, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
+      })
+      return { requestId, occurrence, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
+        statusChanged: alignmentAmbiguous || !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
+        alignmentAmbiguous, assertions }
     })
   })
   return { beforeExecutionId: before.id, afterExecutionId: after.id, steps }
