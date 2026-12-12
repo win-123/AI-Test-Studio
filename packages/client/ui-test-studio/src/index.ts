@@ -376,6 +376,9 @@ export async function apply(ctx: Context): Promise<void> {
         if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
         const current = api_request_assets.get(value.id)
         if (!current || current.projectId !== value.projectId) return jsonError('API request asset was not found.', 404)
+        if ([...api_workflow_assets.entries()].some(([, workflow]) => workflow.projectId === value.projectId && workflow.requestAssetRefs.some(ref => ref.id === current.id))) {
+          return jsonError('This request asset is referenced by a saved API workflow. Delete or revise the workflow before deleting the request.', 409)
+        }
         await api_request_assets.delete(current.id)
         return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
       }
@@ -458,7 +461,16 @@ export async function apply(ctx: Context): Promise<void> {
       if (request.method === 'GET') {
         const params = new URL(request.url).searchParams
         const projectId = params.get('projectId')
+        const assetId = params.get('assetId')
         if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        if (assetId) {
+          const asset = api_workflow_assets.get(assetId)
+          if (asset && asset.projectId !== projectId) return jsonError('API workflow was not found.', 404)
+          const revisions = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+            .filter(item => item.projectId === projectId && item.assetId === assetId).sort((a, b) => b.version - a.version)
+          if (!asset && revisions.length === 0) return jsonError('API workflow history was not found.', 404)
+          return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
+        }
         const workflows = [...api_workflow_assets.entries()].map(([, item]) => item)
           .filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name))
         return Response.json({ workflows }, { headers: { 'cache-control': 'no-store' } })
