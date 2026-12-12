@@ -631,34 +631,10 @@ function ApiWorkspace(props: {
       setHistoryDetail(JSON.stringify(result, null, 2))
       const initialView = buildApiExecutionHistoryView(result)
       if (!initialView) { setHistoryDetailView(null); return }
-      let workflowSnapshot: unknown
-      const requestAssetSnapshots: Record<string, { version: number; snapshot?: unknown }> = {}
-      if (initialView.apiWorkflowAssetId && initialView.apiWorkflowAssetVersion && initialView.projectId) {
-        try {
-          const workflowResponse = await fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(initialView.projectId) + '&assetId=' + encodeURIComponent(initialView.apiWorkflowAssetId))
-          const workflowResult = await workflowResponse.json()
-          if (workflowResponse.ok) {
-            const revision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === initialView.apiWorkflowAssetVersion)
-            workflowSnapshot = revision?.snapshot
-          }
-        } catch { /* The view marks an unavailable exact revision as missing; it never substitutes the current revision. */ }
-      }
-      const refs = workflowSnapshot && typeof workflowSnapshot === 'object'
-        && Array.isArray((workflowSnapshot as { requestAssetRefs?: unknown }).requestAssetRefs)
-        ? (workflowSnapshot as { requestAssetRefs: Array<{ id?: unknown; version?: unknown }> }).requestAssetRefs : []
-      const assetRefs = refs.length ? refs : initialView.apiAssetId && initialView.apiAssetVersion
-        ? [{ id: initialView.apiAssetId, version: initialView.apiAssetVersion }] : []
-      await Promise.all(assetRefs.filter((item): item is { id: string; version: number } =>
-        typeof item.id === 'string' && typeof item.version === 'number').map(async item => {
-        try {
-          const assetResponse = await fetch('/api/test-studio/api-request-assets?projectId=' + encodeURIComponent(initialView.projectId ?? '') + '&assetId=' + encodeURIComponent(item.id))
-          const assetResult = await assetResponse.json()
-          if (!assetResponse.ok) return
-          const revision = (assetResult.revisions ?? []).find((candidate: { version: number }) => candidate.version === item.version)
-          if (revision?.snapshot) requestAssetSnapshots[item.id] = { version: item.version, snapshot: revision.snapshot }
-        } catch { /* Missing exact snapshots are surfaced per step below. */ }
-      }))
-      const currentView = buildApiExecutionHistoryView(result, { workflowSnapshot, requestAssetSnapshots })
+      const currentView = buildApiExecutionHistoryView(result, {
+        workflowSnapshot: result.workflowSnapshot,
+        requestAssetSnapshots: result.requestAssetSnapshots ?? {},
+      })
       setHistoryDetailView(currentView ?? null)
       if (currentView?.comparisonOfExecutionId) {
         try {
