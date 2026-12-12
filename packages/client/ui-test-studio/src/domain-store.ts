@@ -225,6 +225,9 @@ export const executionRecordSchema = z.object({
   if (supplied !== 0 && supplied !== provenanceFields.length) {
     context.addIssue({ code: 'custom', message: 'Correction execution provenance must include finding ID and source request asset ID/version.' })
   }
+  if (supplied === provenanceFields.length && !record.comparisonOfExecutionId) {
+    context.addIssue({ code: 'custom', message: 'A correction execution must reference its original execution.' })
+  }
 })
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
