@@ -219,7 +219,13 @@ export const executionRecordSchema = z.object({
   failed: z.number().int().nonnegative(),
   message: z.string().max(2000),
   events: z.array(z.json()).max(150),
-}).strict()
+}).strict().superRefine((record, context) => {
+  const provenanceFields = [record.derivedFromFindingId, record.derivedFromRequestAssetId, record.derivedFromRequestAssetVersion]
+  const supplied = provenanceFields.filter(value => value !== undefined).length
+  if (supplied !== 0 && supplied !== provenanceFields.length) {
+    context.addIssue({ code: 'custom', message: 'Correction execution provenance must include finding ID and source request asset ID/version.' })
+  }
+})
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
