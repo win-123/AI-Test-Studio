@@ -151,9 +151,33 @@ export const apiRequestAssetHistoryRecordSchema = z.object({
 }).strict()
 export type StoredApiRequestAssetHistory = z.infer<typeof apiRequestAssetHistoryRecordSchema>
 
+export const apiWorkflowAssetRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  name: z.string().min(1).max(240),
+  steps: z.array(z.json()).min(1).max(100),
+  requestAssetRefs: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,100}$/), version: z.number().int().positive() }).strict()).max(100),
+  version: z.number().int().positive(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredApiWorkflowAsset = z.infer<typeof apiWorkflowAssetRecordSchema>
+
+export const apiWorkflowAssetHistoryRecordSchema = z.object({
+  id: z.string().regex(/^api-workflow-history-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  assetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  version: z.number().int().positive(),
+  changedAt: z.string(),
+  snapshot: apiWorkflowAssetRecordSchema,
+}).strict()
+export type StoredApiWorkflowAssetHistory = z.infer<typeof apiWorkflowAssetHistoryRecordSchema>
+
 export const executionRecordSchema = z.object({
   apiAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
   apiAssetVersion: z.number().int().positive().optional(),
+  apiWorkflowAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  apiWorkflowAssetVersion: z.number().int().positive().optional(),
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioVersion: z.number().int().positive().optional(),
@@ -171,14 +195,15 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
+ * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
  * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 11,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  version: 12,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
@@ -199,5 +224,7 @@ export const apiTestStudioDomain = defineDomain({
     java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
     api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
+    api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
+    api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
   },
 })
