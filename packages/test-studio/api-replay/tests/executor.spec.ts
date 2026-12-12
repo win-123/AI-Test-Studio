@@ -42,11 +42,16 @@ describe('ApiReplayExecutor', () => {
   })
 
   it('reports the exact step when a response extraction fails', async () => {
-    const executor = new ApiReplayExecutor({ getPolicy: async () => ({ allowedOrigins: [] }), resolveSecret: async () => 'unused' })
-    const validation = await executor.validate(input({ apiRequests: [
-      { id: 'auth-step', method: 'GET', url: 'https://example.com/auth', extract: [{ name: 'token', path: '$.token' }] },
-    ] }))
-    expect(validation.valid).toBe(true)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })))
+    const executor = new ApiReplayExecutor({ getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }), resolveSecret: async () => 'unused' })
+    const value = input({ apiRequests: [
+      { id: 'auth-step', method: 'GET', url: 'https://example.com/auth', extract: [{ name: 'token', path: '$.missing' }] },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(events.some(event => event.type === 'error' && event.message?.includes('Step 1 (auth-step)'))).toBe(true)
+    vi.unstubAllGlobals()
   })
 
 })
