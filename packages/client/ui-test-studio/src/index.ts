@@ -549,7 +549,7 @@ export async function apply(ctx: Context): Promise<void> {
         id: historyId, projectId: parsed.data.projectId, assetId: id,
         version: 1, changedAt: now, snapshot: parsed.data,
       })
-      return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.assetId, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
+      return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
   }), 'ai-test-studio: restore historical API request as independent draft')
 
