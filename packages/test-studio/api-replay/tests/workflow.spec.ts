@@ -76,7 +76,7 @@ describe('API workflow utilities', () => {
     ], { baseUrl: 'https://api.example.test' });
     expect(issues).toEqual(expect.arrayContaining([
       expect.objectContaining({ stepIndex: 0, code: 'UNRESOLVED_VARIABLE', variable: 'missing' }),
-      expect.objectContaining({ stepIndex: 0, code: 'DUPLICATE_VARIABLE', variable: 'token' }),
+      expect.objectContaining({ stepIndex: 0, code: 'VARIABLE_NOT_YET_EXTRACTED', variable: 'token' }),
       expect.objectContaining({ stepIndex: 1, code: 'DUPLICATE_VARIABLE', variable: 'token' }),
     ]));
   });
