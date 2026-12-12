@@ -116,6 +116,7 @@ it('visually reorders and removes API workflow steps before saving the exact sna
   const project = { id: 'payments', name: 'Payments' }
   let assets: Array<{ id: string; version: number; request: Record<string, unknown> }> = []
   let savedSteps: unknown[] = []
+  let runBody: Record<string, unknown> | undefined
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input)
     if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
@@ -132,7 +133,7 @@ it('visually reorders and removes API workflow steps before saving the exact sna
       savedSteps = body.steps
       return jsonResponse({ workflow: { id: 'apiwf-visual', name: 'Visual workflow', version: 1, steps: body.steps, requestAssetRefs: assets.map(item => ({ id: item.id, version: item.version })) } })
     }
-    if (url === '/api/test-studio/workflow') return jsonResponse({ run: { id: 'visual-run', status: 'passed' } })
+    if (url === '/api/test-studio/workflow') { runBody = JSON.parse(String(init?.body)) as Record<string, unknown>; return jsonResponse({ run: { id: 'visual-run', status: 'passed' } }) }
     throw new Error(`Unexpected request: ${url}`)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -164,4 +165,10 @@ it('visually reorders and removes API workflow steps before saving the exact sna
   expect((savedSteps[1] as {id:string}).id).toBe(initialIds[0])
   expect((savedSteps[0] as {assertions:Array<{id:string}>}).assertions[0]?.id).toBe('status-ok')
   expect((savedSteps[0] as {extract:Array<{name:string}>}).extract[0]?.name).toBe('token')
+  await waitFor(() => expect(screen.getByRole('button', { name: '执行工作流（2 步）' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: '执行工作流（2 步）' }))
+  await waitFor(() => expect(runBody).toBeDefined())
+  expect(runBody?.apiWorkflowAssetId).toBe('apiwf-visual')
+  expect(runBody?.apiWorkflowAssetVersion).toBe(1)
+  expect(runBody?.steps).toEqual(savedSteps)
 })
