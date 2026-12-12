@@ -73,6 +73,7 @@ export async function handleJavaTestDraftExportRequest(
     if (!project) return errorResponse('Project was not found.', 404)
     if (!project.workspacePath) return errorResponse('Authorize a project workspace before exporting Java test drafts.', 409)
     const workspaceRoot = await realpath(project.workspacePath)
+    if (workspaceRoot !== project.workspacePath) return errorResponse('The authorized workspace path changed. Select it again before exporting.', 409)
     const exportId = (dependencies.createExportId ?? randomUUID)()
     if (!/^[a-zA-Z0-9-]{8,80}$/.test(exportId)) return errorResponse('Unable to create a safe export identifier.', 500)
 
