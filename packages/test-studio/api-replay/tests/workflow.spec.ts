@@ -81,6 +81,18 @@ describe('API workflow utilities', () => {
     ]));
   });
 
+  it('allows one request asset to appear in multiple uniquely identified workflow steps', () => {
+    const issues = validateApiWorkflowDependencies([
+      { id: 'shared-request', stepId: 'login-attempt', method: 'GET', url: 'https://api.example.test/login' },
+      { id: 'shared-request', stepId: 'retry-login', method: 'GET', url: 'https://api.example.test/login' },
+    ]);
+    expect(issues).toEqual([]);
+    expect(validateApiWorkflowDependencies([
+      { id: 'shared-request', stepId: 'same-step', method: 'GET', url: 'https://api.example.test/login' },
+      { id: 'shared-request', stepId: 'same-step', method: 'GET', url: 'https://api.example.test/login' },
+    ])).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'DUPLICATE_STEP_ID', stepIndex: 1 })]));
+  });
+
   it('rejects duplicate step ids and invalid extraction paths', () => {
     const issues = validateApiWorkflowDependencies([
       { id: 'same', method: 'GET', url: 'https://api.example.test', extract: [{ name: 'bad', path: '$.constructor' }] },
