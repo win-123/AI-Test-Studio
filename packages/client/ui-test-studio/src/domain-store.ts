@@ -232,7 +232,7 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
-  * Version 13 adds project-scoped API execution findings and correction draft provenance.
+  * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
  * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
