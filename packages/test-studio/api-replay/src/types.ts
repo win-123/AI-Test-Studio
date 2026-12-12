@@ -50,6 +50,8 @@ export interface ApiVariableExtraction {
 }
 
 export interface ApiReplayStep {
+  /** Stable identity of this workflow occurrence; id remains the referenced request asset ID. */
+  stepId?: string;
   id: string;
   method: string;
   url: string;

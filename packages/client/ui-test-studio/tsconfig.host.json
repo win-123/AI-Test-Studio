@@ -7,6 +7,7 @@
   },
   "files": [
     "src/index.ts",
+    "src/api-finding-provenance.ts",
     "src/domain-store.ts",
     "src/requirement-analysis.ts",
     "src/case-generation.ts",
@@ -15,7 +16,16 @@
     "src/ui-automation-executor.ts",
     "src/java-analysis-host.ts",
     "src/secret-protection.ts",
-    "src/evidence-file.ts"
+    "src/evidence-file.ts",
+    "src/java-coverage-host.ts",
+    "src/java-test-draft-export-host.ts",
+    "src/java-test-draft-generation-host.ts",
+    "src/java-test-codegen.ts",
+    "src/java-test-fixture-evidence.ts",
+    "src/java-coverage-counter.ts",
+    "src/java-coverage-mapping.ts",
+    "src/java-coverage-callgraph.ts",
+    "src/java-test-gap-recommendations.ts"
   ],
   "references": [
     {
@@ -53,6 +63,12 @@
     },
     {
       "path": "../../../packages/test-studio/java-analysis"
+    },
+    {
+      "path": "../../../packages/test-studio/java-coverage"
     }
+  ],
+  "include": [
+    "src/**/*.ts"
   ]
 }

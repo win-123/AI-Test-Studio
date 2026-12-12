@@ -15,17 +15,28 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-credentials'
 import { validateRequirement, validateScenario } from '@ai-test-studio/domain'
-import { ApiReplayExecutor, replayHttpRequest } from '@ai-test-studio/api-replay'
+import { ApiReplayExecutor, replayHttpRequest, isValidApiResponseAssertion, isValidApiVariableExtraction } from '@ai-test-studio/api-replay'
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from '@ai-test-studio/api-replay'
 import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '@ai-test-studio/domain'
 import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
+import { resolveApiFindingSource } from './api-finding-source.js'
+import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
+import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
+import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference, resolveApiWorkflowRequestReferencesForSteps } from './api-workflow-request-reference.js'
+import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
+import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
+import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
+import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
+import { handleJavaCoverageRequest } from './java-coverage-host.js'
+import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
+import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
-import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
+import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
-import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret } from './domain-store.js'
+import type { StoredApiRequestAsset, StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
 import { analyzePerformanceOutput, evaluatePerformanceQualityGate } from '@ai-test-studio/performance-engine'
 import type { PerformanceMetrics, PerformanceScenario } from '@ai-test-studio/performance-engine'
@@ -59,6 +70,10 @@ const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 // Serialize persisted secret-reference mutations with secret deletion in this Host process.
 const withSecretReferenceMutationLock = createAsyncMutationLock()
+// Serialize request-asset read/validate/write cycles so concurrent imports cannot reuse a revision.
+const withApiRequestAssetMutationLock = createAsyncMutationLock()
+// Serialize workflow restoration commits so their pinned request drafts and workflow stay atomic against other restorations.
+const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
 
 type JsonRecord = Record<string, unknown>
 
@@ -120,10 +135,12 @@ async function readJson(request: Request): Promise<unknown> {
   return JSON.parse(text) as unknown
 }
 function validStep(value: unknown): value is ApiReplayStep {
-  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length > 128 || typeof value.method !== 'string' || !METHODS.has(value.method.toUpperCase()) || typeof value.url !== 'string' || value.url.length > 8192) return false
-  try { new URL(value.url.replace(/\$\{baseUrl\}/g, 'https://workflow-placeholder.invalid')) } catch { return false }
+  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length > 128 || (value.stepId !== undefined && (typeof value.stepId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.stepId))) || typeof value.method !== 'string' || !METHODS.has(value.method.toUpperCase()) || typeof value.url !== 'string' || value.url.length > 8192) return false
+  try { new URL(value.url.replace(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (_match, name: string) => name === 'baseUrl' ? 'https://workflow-placeholder.invalid' : 'workflow-placeholder')) } catch { return false }
   if (value.body !== undefined && (typeof value.body !== 'string' || value.body.length > MAX_REQUEST_BYTES)) return false
   if (value.expectedStatus !== undefined && (!Number.isInteger(value.expectedStatus) || Number(value.expectedStatus) < 100 || Number(value.expectedStatus) > 599)) return false
+  if (value.assertions !== undefined && (!Array.isArray(value.assertions) || value.assertions.length > 50 || !value.assertions.every(isValidApiResponseAssertion))) return false
+  if (value.extract !== undefined && (!Array.isArray(value.extract) || value.extract.length > 50 || !value.extract.every(isValidApiVariableExtraction))) return false
   if (value.headers !== undefined) {
     if (!isRecord(value.headers) || Object.keys(value.headers).length > 80) return false
     for (const [key, item] of Object.entries(value.headers)) {
@@ -134,6 +151,37 @@ function validStep(value: unknown): value is ApiReplayStep {
   }
   return true
 }
+function matchesApiRequestAssetStep(step: ApiReplayStep, asset: { request: unknown }): boolean {
+  if (!isRecord(asset.request)) return false
+  const request = asset.request
+  if (step.id !== request.id || step.method !== request.method || step.url !== request.url) return false
+  const expectedHeaders: JsonRecord = Object.create(null) as JsonRecord
+  const redactedHeaderNames = new Set<string>()
+  if (Array.isArray(request.headers)) {
+    for (const header of request.headers) {
+      if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string') continue
+      if (header.redacted === true) {
+        redactedHeaderNames.add(header.name.toLowerCase())
+        continue
+      }
+      const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
+      expectedHeaders[header.name] = secret ? { $secret: secret[1] } : header.value
+    }
+  }
+  const suppliedHeaders = step.headers ?? {}
+  const headerKeys = Object.keys(expectedHeaders)
+  if (headerKeys.some(key => JSON.stringify(suppliedHeaders[key]) !== JSON.stringify(expectedHeaders[key]))) return false
+  for (const [key, value] of Object.entries(suppliedHeaders)) {
+    if (Object.prototype.hasOwnProperty.call(expectedHeaders, key)) continue
+    if (!redactedHeaderNames.has(key.toLowerCase()) || !isRecord(value)
+      || typeof value.$secret !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.$secret)) return false
+  }
+  const expectedBody = isRecord(request.body) && typeof request.body.text === 'string' && request.body.text ? request.body.text : undefined
+  if (step.body !== expectedBody) return false
+  const expectedStatus = isRecord(request.expectedResponse) && typeof request.expectedResponse.status === 'number' && request.expectedResponse.status ? request.expectedResponse.status : undefined
+  return step.expectedStatus === expectedStatus
+}
+
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
 
 function uiAssetIdentity(asset: { assetId?: string | undefined; id: string }): string { return asset.assetId ?? asset.id }
@@ -144,12 +192,25 @@ export async function apply(ctx: Context): Promise<void> {
   const projects = domain.table('projects')
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
+  const scenario_history = domain.table('scenario_history')
+  const recordScenarioHistory = async (scenario: StoredScenario, action: 'created' | 'updated' | 'submitted' | 'approved' | 'rejected' | 'restored') => {
+    const exists = [...scenario_history.entries()].some(([, item]) => item.scenarioId === scenario.id && item.version === scenario.version)
+    if (exists) return
+    const id = `sh-${randomUUID()}`
+    await scenario_history.put(id, { id, projectId: scenario.projectId, scenarioId: scenario.id, version: scenario.version, action, changedAt: scenario.updatedAt, snapshot: scenario })
+  }
   const ui_automation_assets = domain.table('ui_automation_assets')
   const ui_automation_runs = domain.table('ui_automation_runs')
   const requirement_analyses = domain.table('requirement_analyses')
   const environments = domain.table('environments')
   const secrets = domain.table('secrets')
   const executions = domain.table('executions')
+  const java_coverage_reports = domain.table('java_coverage_reports')
+  const api_request_assets = domain.table('api_request_assets')
+  const api_request_asset_history = domain.table('api_request_asset_history')
+  const api_workflow_assets = domain.table('api_workflow_assets')
+  const api_workflow_asset_history = domain.table('api_workflow_asset_history')
+  const api_test_findings = domain.table('api_test_findings')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -199,6 +260,30 @@ export async function apply(ctx: Context): Promise<void> {
       isParserInitializationFailed: () => javaParserInitializationFailed,
     }),
   ), 'ai-test-studio: workspace-confined Java source analysis')
+
+  ctx.effect(() => register('/api/test-studio/java/test-drafts/generate', ['POST'], request =>
+    handleJavaTestDraftGenerationRequest(request, {
+      getProject: id => projects.get(id),
+      getParserBackend: () => javaParserBackend,
+      isParserInitializationFailed: () => javaParserInitializationFailed,
+    }),
+  ), 'ai-test-studio: generate Java JUnit drafts from authorized source evidence')
+
+  ctx.effect(() => register('/api/test-studio/java/test-drafts/export', ['POST'], request =>
+    handleJavaTestDraftExportRequest(request, {
+      getProject: id => projects.get(id),
+    }),
+  ), 'ai-test-studio: workspace-confined Java test draft export')
+
+  ctx.effect(() => register('/api/test-studio/projects/java-coverage', ['GET', 'POST'], request =>
+    handleJavaCoverageRequest(request, {
+      getProject: id => projects.get(id),
+      listReports: projectId => [...java_coverage_reports.entries()]
+        .map(([, record]) => record).filter(record => record.projectId === projectId)
+        .sort((a, b) => b.importedAt.localeCompare(a.importedAt)),
+      saveReport: async record => { await java_coverage_reports.put(record.id, record) },
+    }),
+  ), 'ai-test-studio: project-scoped JaCoCo runtime coverage import')
 
 
   ctx.effect(() => register('/api/test-studio/projects', ['GET', 'POST'], async request => {
@@ -265,7 +350,9 @@ export async function apply(ctx: Context): Promise<void> {
       const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
       const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
       const hasUiAssets = [...ui_automation_assets.entries()].some(([, item]) => item.projectId === value.id)
-      if (hasRequirements || hasScenarios || hasUiAssets) return jsonError('Delete or reassign this project’s requirements, scenarios, and UI automation assets before deleting the project.', 409)
+      const hasApiAssets = [...api_request_assets.entries()].some(([, item]) => item.projectId === value.id)
+      const hasApiWorkflows = [...api_workflow_assets.entries()].some(([, item]) => item.projectId === value.id)
+      if (hasRequirements || hasScenarios || hasUiAssets || hasApiAssets || hasApiWorkflows) return jsonError('Delete or reassign this project’s requirements, scenarios, UI automation assets, API request assets, and API workflows before deleting the project.', 409)
       await projects.delete(value.id)
       return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
@@ -282,6 +369,492 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ requirements: projectRequirements, scenarios: projectScenarios }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read project assets.', 500) }
   }), 'ai-test-studio: project assets')
+
+  ctx.effect(() => register('/api/test-studio/api-request-assets', ['GET', 'POST', 'DELETE'], async request => {
+    try {
+      if (request.method === 'GET') {
+        const params = new URL(request.url).searchParams
+        const projectId = params.get('projectId')
+        const collectionId = params.get('collectionId')
+        const assetId = params.get('assetId')
+        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        if (assetId) {
+          const asset = api_request_assets.get(assetId)
+          if (asset && asset.projectId !== projectId) return jsonError('API request asset was not found.', 404)
+          const revisions = [...api_request_asset_history.entries()].map(([, item]) => item)
+            .filter(item => item.projectId === projectId && item.assetId === assetId)
+            .sort((a, b) => b.version - a.version)
+          if (!asset && revisions.length === 0) return jsonError('API request asset history was not found.', 404)
+          return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
+        }
+        const assets = [...api_request_assets.entries()].map(([, item]) => item)
+          .filter(item => item.projectId === projectId && (!collectionId || item.collectionId === collectionId))
+          .sort((a, b) => a.name.localeCompare(b.name))
+        return Response.json({ assets }, { headers: { 'cache-control': 'no-store' } })
+      }
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      return await withApiRequestAssetMutationLock(async () => {
+      if (request.method === 'DELETE') {
+        if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
+        const current = api_request_assets.get(value.id)
+        if (!current || current.projectId !== value.projectId) return jsonError('API request asset was not found.', 404)
+        if ([...api_workflow_assets.entries()].some(([, workflow]) => workflow.projectId === value.projectId && workflow.requestAssetRefs.some(ref => ref.id === current.id))) {
+          return jsonError('This request asset is referenced by a saved API workflow. Delete or revise the workflow before deleting the request.', 409)
+        }
+        await api_request_assets.delete(current.id)
+        return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+      }
+      if (typeof value.collectionId !== 'string' || !/^[a-z0-9-]{1,100}$/.test(value.collectionId)
+        || !['har', 'openapi', 'manual'].includes(String(value.sourceType))
+        || !Array.isArray(value.requests) || value.requests.length < 1 || value.requests.length > 200) {
+        return jsonError('A collection, source type and 1–200 requests are required.')
+      }
+      const sourceMetadata = isRecord(value.sourceMetadata) ? value.sourceMetadata : {}
+      if (JSON.stringify(sourceMetadata).length > 4096) return jsonError('API import source metadata is too large.')
+      if (redactText(JSON.stringify(sourceMetadata)) !== JSON.stringify(sourceMetadata)) return jsonError('Sensitive values are not allowed in API import source metadata.')
+      const now = new Date().toISOString()
+      const saved = []
+      const seen = new Set<string>()
+      for (const candidate of value.requests) {
+        if (!isRecord(candidate) || typeof candidate.id !== 'string' || !/^[a-z0-9-]{1,100}$/.test(candidate.id)
+          || typeof candidate.name !== 'string' || !candidate.name.trim() || candidate.name.length > 240
+          || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(String(candidate.method))
+          || typeof candidate.url !== 'string' || candidate.url.length > 4096
+          || !Array.isArray(candidate.headers) || candidate.headers.length > 80
+          || (candidate.body !== undefined && JSON.stringify(candidate.body).length > 65_536)) return jsonError('An API request asset failed schema validation.')
+        if (seen.has(candidate.id)) return jsonError('Duplicate API request ids are not allowed.')
+        seen.add(candidate.id)
+        let requestUrl: URL
+        try { requestUrl = new URL(candidate.url) } catch { return jsonError('API request URLs must be absolute HTTP(S) URLs.') }
+        if (!['http:', 'https:'].includes(requestUrl.protocol) || requestUrl.username || requestUrl.password) return jsonError('API request URLs must use HTTP(S) and cannot embed credentials.')
+        for (const [key, item] of requestUrl.searchParams) {
+          if (SENSITIVE_FIELD.test(key) && item !== '[REDACTED]' && !/^\{\{secret:[a-z0-9-]{1,80}\}\}$/.test(item)) return jsonError('Sensitive URL query values must be redacted.')
+        }
+        if (Array.isArray(candidate.query)) {
+          if (candidate.query.length > 100) return jsonError('An API request has too many query parameters.')
+          for (const parameter of candidate.query) {
+            if (!isRecord(parameter) || typeof parameter.name !== 'string' || typeof parameter.value !== 'string') return jsonError('An API request query parameter is invalid.')
+            if (SENSITIVE_FIELD.test(parameter.name) && parameter.value !== '[REDACTED]') return jsonError('Sensitive query parameter values must be redacted.')
+          }
+        }
+        if (isRecord(candidate.body) && typeof candidate.body.text === 'string' && redactText(candidate.body.text) !== candidate.body.text) return jsonError('Sensitive request body values must be redacted before saving.')
+        if (isRecord(candidate.body) && Array.isArray(candidate.body.params)) {
+          for (const parameter of candidate.body.params) {
+            if (!isRecord(parameter) || typeof parameter.name !== 'string' || typeof parameter.value !== 'string') return jsonError('An API request body parameter is invalid.')
+            if (SENSITIVE_FIELD.test(parameter.name) && parameter.value !== '[REDACTED]') return jsonError('Sensitive body parameter values must be redacted.')
+          }
+        }
+        for (const header of candidate.headers) {
+          if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string' || header.name.length > 128 || header.value.length > 16_384) return jsonError('An API request header is invalid.')
+          if (SENSITIVE_FIELD.test(header.name) && header.value !== '[REDACTED]'
+            && !/^\{\{secret:[a-z0-9-]{1,80}\}\}$/.test(header.value)) {
+            return jsonError('Sensitive API headers must be redacted or represented by a secret reference.')
+          }
+        }
+        const id = candidate.id
+        const current = api_request_assets.get(id)
+        if (current && (current.projectId !== value.projectId || current.collectionId !== value.collectionId)) return jsonError('An API request asset cannot move between projects or collections.', 409)
+        const nextRevision = resolveNextApiRequestAssetRevision(
+          current,
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+          value.projectId,
+          id,
+          value.collectionId,
+        )
+        if (nextRevision.status !== 'available') {
+          return jsonError('The API request asset history is missing, ambiguous, or inconsistent; save was rejected to protect revision identity.', 409)
+        }
+        let draftProvenance: { derivedFromFindingId: string; derivedFromRequestAssetId: string; derivedFromRequestAssetVersion: number } | undefined
+        if (candidate.derivedFromFindingId !== undefined) {
+          if (typeof candidate.derivedFromFindingId !== 'string' || typeof candidate.derivedFromRequestAssetId !== 'string'
+            || !Number.isInteger(candidate.derivedFromRequestAssetVersion)) return jsonError('Correction draft provenance is incomplete.')
+          if (current && (current.derivedFromFindingId !== candidate.derivedFromFindingId
+            || current.derivedFromRequestAssetId !== candidate.derivedFromRequestAssetId
+            || current.derivedFromRequestAssetVersion !== candidate.derivedFromRequestAssetVersion)) return jsonError('A correction draft cannot be detached from or reassigned to its source finding.', 409)
+          const finding = api_test_findings.get(candidate.derivedFromFindingId)
+          if (!finding || finding.projectId !== value.projectId || finding.requestAssetId !== candidate.derivedFromRequestAssetId
+            || finding.requestAssetVersion !== candidate.derivedFromRequestAssetVersion) return jsonError('Correction draft provenance does not match its source finding.', 409)
+          const sourceRevision = [...api_request_asset_history.entries()].map(([, item]) => item)
+            .find(item => item.projectId === value.projectId && item.assetId === finding.requestAssetId && item.version === finding.requestAssetVersion)
+          if (!sourceRevision) return jsonError('The source request revision for this correction draft is unavailable.', 409)
+          draftProvenance = { derivedFromFindingId: finding.id, derivedFromRequestAssetId: finding.requestAssetId, derivedFromRequestAssetVersion: finding.requestAssetVersion as number }
+        } else if (candidate.derivedFromRequestAssetId !== undefined || candidate.derivedFromRequestAssetVersion !== undefined) {
+          return jsonError('Correction draft source metadata must be complete.')
+        }
+        const record = {
+          id, collectionId: value.collectionId, projectId: value.projectId,
+          name: candidate.name.trim(), request: candidate,
+          sourceType: value.sourceType as 'har' | 'openapi' | 'manual',
+          sourceMetadata: sourceMetadata as Record<string, unknown>,
+          ...(draftProvenance ?? {}),
+          version: nextRevision.version,
+          createdAt: nextRevision.createdAt ?? now, updatedAt: now,
+        }
+        const parsed = apiRequestAssetRecordSchema.safeParse(record)
+        if (!parsed.success) return jsonError('API request asset failed durable record validation.')
+        saved.push(parsed.data)
+      }
+      const revisionWrites = saved.map(item => {
+        const historyId = 'api-history-' + randomUUID()
+        return {
+          assetId: item.id,
+          historyId,
+          asset: item,
+          history: {
+            id: historyId, projectId: item.projectId, assetId: item.id,
+            version: item.version, changedAt: item.updatedAt, snapshot: item,
+          },
+        }
+      })
+      await persistApiAssetRevisionBatch(revisionWrites, api_request_assets, api_request_asset_history)
+      return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
+      })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
+  }), 'ai-test-studio: durable project API request collections')
+
+  ctx.effect(() => register('/api/test-studio/api-request-assets/restore', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.assetId !== 'string'
+        || !Number.isInteger(value.version) || Number(value.version) < 1) {
+        return jsonError('projectId, assetId and a positive historical version are required.')
+      }
+      if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      const sourceResolution = resolveApiRequestAssetRevision(
+        [...api_request_asset_history.entries()].map(([, item]) => item),
+        value.projectId, value.assetId, Number(value.version),
+      )
+      if (sourceResolution.status === 'missing') return jsonError('The requested historical API request revision is unavailable.', 404)
+      if (sourceResolution.status === 'ambiguous') return jsonError('The requested historical API request revision is ambiguous; restoration was rejected.', 409)
+      if (sourceResolution.status !== 'available') return jsonError('The historical request snapshot identity is invalid.', 422)
+      const parsedSource = apiRequestAssetRecordSchema.safeParse(sourceResolution.snapshot)
+      if (!parsedSource.success) return jsonError('The historical request snapshot failed durable record validation.', 422)
+      const source = parsedSource.data
+      const snapshot = source
+      const restoredRequest = snapshot.request
+      if (!isRecord(restoredRequest)) return jsonError('The historical request snapshot is invalid.', 422)
+      const id = 'api-restore-' + randomUUID()
+      const now = new Date().toISOString()
+      const requestSnapshot = { ...restoredRequest, id, name: String(restoredRequest.name ?? snapshot.name) + '（历史恢复草稿）', reviewRequired: true }
+      const record = {
+        id, collectionId: snapshot.collectionId, projectId: snapshot.projectId,
+        name: requestSnapshot.name, request: requestSnapshot, sourceType: 'manual' as const,
+        sourceMetadata: { restoredFromAssetId: snapshot.id, restoredFromVersion: snapshot.version },
+        version: 1, createdAt: now, updatedAt: now,
+      }
+      const parsed = apiRequestAssetRecordSchema.safeParse(record)
+      if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
+      const historyId = 'api-history-' + randomUUID()
+      await withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations([
+        {
+          table: api_request_asset_history,
+          id: historyId,
+          value: {
+            id: historyId, projectId: parsed.data.projectId, assetId: id,
+            version: 1, changedAt: now, snapshot: parsed.data,
+          },
+        },
+        { table: api_request_assets, id, value: parsed.data },
+      ]))
+      return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
+  }), 'ai-test-studio: restore historical API request as independent draft')
+
+  ctx.effect(() => register('/api/test-studio/api-findings', ['GET', 'POST', 'PATCH'], async request => {
+    try {
+      if (request.method === 'GET') {
+        const projectId = new URL(request.url).searchParams.get('projectId')
+        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        const findings = [...api_test_findings.entries()].map(([, item]) => item)
+          .filter(item => item.projectId === projectId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        return Response.json({ findings }, { headers: { 'cache-control': 'no-store' } })
+      }
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      if (request.method === 'PATCH') {
+        if (typeof value.id !== 'string') return jsonError('Finding id is required.')
+        const current = api_test_findings.get(value.id)
+        if (!current || current.projectId !== value.projectId) return jsonError('Finding was not found.', 404)
+        if ((value.status !== undefined && !['open', 'resolved', 'ignored'].includes(String(value.status)))
+          || (value.title !== undefined && (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 240))
+          || (value.description !== undefined && (typeof value.description !== 'string' || value.description.length > 4000))) return jsonError('Invalid finding edits.')
+        const updated = { ...current,
+          ...(typeof value.title === 'string' ? { title: value.title.trim() } : {}),
+          ...(typeof value.description === 'string' ? { description: value.description } : {}),
+          ...(typeof value.status === 'string' ? { status: value.status as 'open' | 'resolved' | 'ignored' } : {}),
+          updatedAt: new Date().toISOString(),
+        }
+        const parsed = apiTestFindingRecordSchema.safeParse(updated)
+        if (!parsed.success) return jsonError('Finding failed durable record validation.')
+        await api_test_findings.put(parsed.data.id, parsed.data)
+        return Response.json({ finding: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+      }
+      if (typeof value.executionId !== 'string'
+        || (value.requestId !== undefined && (typeof value.requestId !== 'string' || !value.requestId))
+        || (value.requestId === undefined && (!Number.isInteger(value.stepIndex) || Number(value.stepIndex) < 0))
+        || (value.stepId !== undefined && (typeof value.stepId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.stepId)))
+        || (value.assertionId !== undefined && typeof value.assertionId !== 'string')) return jsonError('Execution id and request identity are required.')
+      const run = executions.get(value.executionId)
+      if (!run || run.projectId !== value.projectId) return jsonError('API execution was not found for this project.', 404)
+      const stepEvents = (run.events as unknown[]).filter((event): event is JsonRecord => isRecord(event)
+        && event.type === 'assertion' && isRecord(event.data)
+        && typeof event.data.requestId === 'string')
+      const matchingEvents = typeof value.requestId === 'string'
+        ? stepEvents.filter(candidate => isRecord(candidate.data) && candidate.data.requestId === value.requestId
+          && (value.stepId === undefined || candidate.data.stepId === value.stepId))
+        : []
+      if (matchingEvents.length > 1) return jsonError('The execution contains ambiguous events for this request identity.', 409)
+      const event = typeof value.requestId === 'string' ? matchingEvents[0] : stepEvents[Number(value.stepIndex)]
+      if (!event || !isRecord(event.data)) return jsonError('The selected execution request was not found.', 404)
+      const data = event.data
+      const assertions = Array.isArray(data.assertions) ? data.assertions.filter(isRecord) : []
+      const assertion = typeof value.assertionId === 'string' ? assertions.find(item => item.id === value.assertionId && item.passed === false) : undefined
+      const failed = data.passed === false || assertions.some(item => item.passed === false)
+      if (!failed || (value.assertionId !== undefined && !assertion)) return jsonError('Only a failed step or failed assertion can become a finding.', 409)
+      const requestAssetId = String(data.requestId)
+      let sourceWorkflow: ReturnType<typeof api_workflow_assets.get> | undefined
+      if (run.apiWorkflowAssetId && run.apiWorkflowAssetVersion) {
+        const workflowSnapshot = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+          .find(item => item.projectId === run.projectId && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
+        sourceWorkflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
+        if (!sourceWorkflow || sourceWorkflow.projectId !== run.projectId || sourceWorkflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
+      }
+      const source = resolveApiFindingSource(run, value.projectId, requestAssetId,
+        typeof data.stepId === 'string' ? data.stepId : undefined, sourceWorkflow)
+      if (!source) return jsonError('The failed step does not match its immutable workflow and request asset provenance.', 409)
+      const requestAssetVersion = source.requestAssetVersion
+      const requestSnapshot = [...api_request_asset_history.entries()].map(([, item]) => item)
+        .find(item => item.projectId === run.projectId && item.assetId === requestAssetId && item.version === requestAssetVersion)
+      if (!requestSnapshot) return jsonError('The source request asset revision is unavailable.', 409)
+      const now = new Date().toISOString()
+      const record = {
+        id: 'api-finding-' + randomUUID(), projectId: run.projectId!, executionId: run.id,
+        ...(source.apiWorkflowAssetId ? { apiWorkflowAssetId: source.apiWorkflowAssetId, apiWorkflowAssetVersion: source.apiWorkflowAssetVersion } : {}),
+        requestAssetId, requestAssetVersion, stepIndex: source.stepIndex,
+        ...(source.stepId ? { stepId: source.stepId } : {}),
+        ...(assertion ? { assertionId: String(assertion.id) } : {}),
+        title: typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 240) : `API 步骤失败：${requestSnapshot.snapshot.name}`,
+        description: typeof value.description === 'string' ? value.description.slice(0, 4000) : (assertion?.message as string | undefined) ?? run.message,
+        ...(assertion?.actual !== undefined ? { actual: assertion.actual } : {}),
+        ...(assertion?.expected !== undefined ? { expected: assertion.expected } : {}),
+        status: 'open' as const, createdAt: now, updatedAt: now,
+      }
+      const parsed = apiTestFindingRecordSchema.safeParse(record)
+      if (!parsed.success) return jsonError('API finding failed durable record validation.')
+      await api_test_findings.put(parsed.data.id, parsed.data)
+      return Response.json({ finding: parsed.data }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API findings.') }
+  }), 'ai-test-studio: durable API execution findings')
+
+  ctx.effect(() => register('/api/test-studio/api-workflows/restore', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.assetId !== 'string'
+        || !Number.isInteger(value.version) || Number(value.version) < 1) {
+        return jsonError('projectId, assetId and a positive historical workflow version are required.')
+      }
+      if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      const matchingSources = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+        .filter(item => item.projectId === value.projectId && item.assetId === value.assetId && item.version === value.version)
+      if (matchingSources.length === 0) return jsonError('The requested historical API workflow revision is unavailable.', 404)
+      if (matchingSources.length !== 1) return jsonError('The requested historical API workflow revision is ambiguous; restoration was rejected.', 409)
+      const source = matchingSources[0]
+      const snapshot = source.snapshot
+      if (!isRecord(snapshot) || snapshot.id !== value.assetId || snapshot.projectId !== value.projectId
+        || snapshot.version !== value.version) return jsonError('The historical workflow snapshot identity is invalid.', 422)
+      if (!Array.isArray(snapshot.steps) || !Array.isArray(snapshot.requestAssetRefs)
+        || snapshot.steps.length < 1 || snapshot.steps.length > 100
+        || snapshot.steps.length !== snapshot.requestAssetRefs.length) {
+        return jsonError('The historical workflow snapshot has invalid step/reference structure.', 422)
+      }
+      const restoredBySource = new Map<string, { id: string; version: number }>()
+      const restoredRequests: Array<{ id: string; record: unknown }> = []
+      const restoredRequestById = new Map<string, unknown>()
+      const restoredSteps: ApiReplayStep[] = []
+      for (let index = 0; index < snapshot.steps.length; index += 1) {
+        const originalStep = snapshot.steps[index]
+        if (!isRecord(originalStep) || typeof originalStep.id !== 'string') {
+          return jsonError('A historical workflow step has no valid request asset identity.', 422)
+        }
+        const referenceResolution = resolveApiWorkflowRequestReference(snapshot.requestAssetRefs, originalStep.id)
+        if (referenceResolution.status === 'missing') {
+          return jsonError('A historical workflow step has no matching request asset version reference.', 422)
+        }
+        if (referenceResolution.status === 'ambiguous') {
+          return jsonError('A historical workflow step has ambiguous request asset references.', 422)
+        }
+        if (referenceResolution.status !== 'available') {
+          return jsonError('A historical workflow step has an invalid request asset version reference.', 422)
+        }
+        const reference = referenceResolution.reference
+        const sourceReferenceKey = reference.id + '@' + reference.version
+        let restoredRef = restoredBySource.get(sourceReferenceKey)
+        if (!restoredRef) {
+          const requestRevision = resolveApiRequestAssetRevision(
+            [...api_request_asset_history.entries()].map(([, item]) => item),
+            value.projectId, reference.id, Number(reference.version),
+          )
+          if (requestRevision.status === 'missing') return jsonError('Missing historical request asset ' + reference.id + ' v' + reference.version + '; workflow restoration was not created.', 409)
+          if (requestRevision.status === 'ambiguous') return jsonError('Historical request asset ' + reference.id + ' v' + reference.version + ' is ambiguous; workflow restoration was not created.', 409)
+          if (requestRevision.status !== 'available') return jsonError('A referenced historical request snapshot has invalid identity.', 422)
+          const parsedOriginalAsset = apiRequestAssetRecordSchema.safeParse(requestRevision.snapshot)
+          if (!parsedOriginalAsset.success) return jsonError('A referenced historical request snapshot failed durable validation.', 422)
+          const originalAsset = parsedOriginalAsset.data
+          const id = 'api-restore-' + randomUUID()
+          const now = new Date().toISOString()
+          const originalRequest = originalAsset.request
+          const restoredRequest = { ...originalRequest, id, name: String(originalRequest.name ?? originalAsset.name) + '（工作流恢复草稿）', reviewRequired: true }
+          const candidate = {
+            id, collectionId: originalAsset.collectionId, projectId: value.projectId,
+            name: restoredRequest.name, request: restoredRequest, sourceType: 'manual' as const,
+            sourceMetadata: { restoredFromAssetId: reference.id, restoredFromVersion: reference.version, restoredFromWorkflowId: value.assetId, restoredFromWorkflowVersion: value.version },
+            version: 1, createdAt: now, updatedAt: now,
+          }
+          const parsed = apiRequestAssetRecordSchema.safeParse(candidate)
+          if (!parsed.success) return jsonError('A referenced historical request failed durable validation.', 422)
+          restoredRequests.push({ id, record: parsed.data })
+          restoredRequestById.set(id, parsed.data)
+          restoredRef = { id, version: 1 }
+          restoredBySource.set(sourceReferenceKey, restoredRef)
+        }
+        const originalRequest = restoredRequestById.get(restoredRef.id)
+        if (!isRecord(originalRequest) || !isRecord(originalRequest.request)) return jsonError('Unable to resolve restored request draft.', 422)
+        const step = { ...originalStep, id: restoredRef.id } as unknown as ApiReplayStep
+        if (!matchesApiRequestAssetStep(step, originalRequest as { request: unknown })) {
+          return jsonError('Historical workflow step ' + (index + 1) + ' does not match its referenced request snapshot.', 409)
+        }
+        restoredSteps.push(step)
+      }
+      const now = new Date().toISOString()
+      const workflowId = 'apiwf-restore-' + randomUUID()
+      const candidate = {
+        id: workflowId, projectId: value.projectId,
+        name: snapshot.name + '（历史恢复草稿）',
+        steps: restoredSteps,
+        requestAssetRefs: buildApiWorkflowRequestAssetReferences(restoredSteps, () => 1),
+        version: 1, createdAt: now, updatedAt: now,
+      }
+      const parsedWorkflow = apiWorkflowAssetRecordSchema.safeParse(candidate)
+      if (!parsedWorkflow.success) return jsonError('Restored API workflow failed durable record validation.', 422)
+      const restoreOperations: ApiAssetRevisionOperation[] = []
+      for (const item of restoredRequests) {
+        const record = item.record as StoredApiRequestAsset
+        const historyId = 'api-history-' + randomUUID()
+        restoreOperations.push(
+          {
+            table: api_request_asset_history,
+            id: historyId,
+            value: {
+              id: historyId, projectId: record.projectId, assetId: item.id, version: 1,
+              changedAt: now, snapshot: record,
+            },
+          },
+          { table: api_request_assets, id: item.id, value: record },
+        )
+      }
+      const workflowHistoryId = 'api-workflow-history-' + randomUUID()
+      restoreOperations.push(
+        {
+          table: api_workflow_asset_history,
+          id: workflowHistoryId,
+          value: {
+            id: workflowHistoryId, projectId: value.projectId, assetId: workflowId,
+            version: 1, changedAt: now, snapshot: parsedWorkflow.data,
+          },
+        },
+        { table: api_workflow_assets, id: workflowId, value: parsedWorkflow.data },
+      )
+      await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations(restoreOperations)))
+      return Response.json({
+        workflow: parsedWorkflow.data,
+        restoredFrom: { assetId: value.assetId, version: value.version },
+        requestAssets: restoredRequests.map(item => item.record),
+      }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API workflow revision.') }
+  }), 'ai-test-studio: restore historical API workflow and pinned request revisions as independent drafts')
+
+  ctx.effect(() => register('/api/test-studio/api-workflows', ['GET', 'POST', 'DELETE'], async request => {
+    try {
+      if (request.method === 'GET') {
+        const params = new URL(request.url).searchParams
+        const projectId = params.get('projectId')
+        const assetId = params.get('assetId')
+        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        if (assetId) {
+          const asset = api_workflow_assets.get(assetId)
+          if (asset && asset.projectId !== projectId) return jsonError('API workflow was not found.', 404)
+          const revisions = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+            .filter(item => item.projectId === projectId && item.assetId === assetId).sort((a, b) => b.version - a.version)
+          if (!asset && revisions.length === 0) return jsonError('API workflow history was not found.', 404)
+          return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
+        }
+        const workflows = [...api_workflow_assets.entries()].map(([, item]) => item)
+          .filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name))
+        return Response.json({ workflows }, { headers: { 'cache-control': 'no-store' } })
+      }
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      if (request.method === 'DELETE') {
+        if (typeof value.id !== 'string') return jsonError('API workflow asset id is required.')
+        const current = api_workflow_assets.get(value.id)
+        if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
+        await withApiWorkflowRestoreMutationLock(() => api_workflow_assets.delete(current.id))
+        return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+      }
+      return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
+      if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
+        || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) {
+        return jsonError('A workflow name and 1–100 valid API steps are required.')
+      }
+      const workflowSteps = value.steps as ApiReplayStep[]
+      const id = typeof value.id === 'string' && /^[a-z0-9-]{1,100}$/.test(value.id) ? value.id : `apiwf-${randomUUID()}`
+      const current = api_workflow_assets.get(id)
+      if (current && current.projectId !== value.projectId) return jsonError('An API workflow cannot move between projects.', 409)
+      const workflowHistory = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+      const nextRevision = resolveNextApiWorkflowRevision(
+        current,
+        workflowHistory,
+        value.projectId,
+        id,
+      )
+      if (nextRevision.status !== 'available') {
+        return jsonError('The API workflow history is missing, ambiguous, or inconsistent; save was rejected to protect revision identity.', 409)
+      }
+      const refs = new Map<string, number>()
+      const requestRevisions = [...api_request_asset_history.entries()].map(([, item]) => item)
+      for (const step of workflowSteps) {
+        const asset = api_request_assets.get(step.id)
+        if (!asset || asset.projectId !== value.projectId) return jsonError('Every API workflow step must reference a saved request asset in this project.', 409)
+        const revision = resolveApiRequestAssetRevision(requestRevisions, value.projectId, asset.id, asset.version)
+        if (revision.status !== 'available') return jsonError('A request asset revision required by this workflow is missing, ambiguous, or invalid.', 409)
+        if (!matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset)) {
+          return jsonError('An API workflow step differs from its exact immutable request asset revision.', 409)
+        }
+        refs.set(asset.id, asset.version)
+      }
+      const now = new Date().toISOString()
+      const candidate = {
+        id, projectId: value.projectId, name: value.name.trim(), steps: workflowSteps,
+        requestAssetRefs: [...refs].map(([assetId, version]) => ({ id: assetId, version })),
+        version: nextRevision.version,
+        createdAt: nextRevision.createdAt ?? now, updatedAt: now,
+      }
+      const parsed = apiWorkflowAssetRecordSchema.safeParse(candidate)
+      if (!parsed.success) return jsonError('API workflow asset failed durable record validation.')
+      const historyId = 'api-workflow-history-' + randomUUID()
+      const historyRecord = {
+        id: historyId, projectId: parsed.data.projectId, assetId: parsed.data.id,
+        version: parsed.data.version, changedAt: parsed.data.updatedAt, snapshot: parsed.data,
+      }
+      await persistApiAssetRevisionOperations([
+        { table: api_workflow_asset_history, id: historyId, value: historyRecord },
+        { table: api_workflow_assets, id, value: parsed.data },
+      ])
+      return Response.json({ workflow: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+      }))
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API workflows.') }
+  }), 'ai-test-studio: versioned multi-step API workflow assets')
 
   ctx.effect(() => register('/api/test-studio/requirements', ['POST'], async request => {
     try {
@@ -641,7 +1214,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       const saved = await withSecretReferenceMutationLock(async () => {
         if (hasUnavailableSecretReference(parsed.data, secrets)) return false
+        if (current) await recordScenarioHistory(current, 'updated')
         await scenarios.put(id, parsed.data)
+        await recordScenarioHistory(parsed.data, current ? 'updated' : 'created')
         return true
       })
       if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
@@ -649,6 +1224,51 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to save scenario.') }
   }), 'ai-test-studio: scenario management')
 
+
+  ctx.effect(() => register('/api/test-studio/scenarios/history', ['GET'], async request => {
+    const url = new URL(request.url)
+    const scenarioId = url.searchParams.get('scenarioId')
+    const projectId = url.searchParams.get('projectId')
+    if (!scenarioId || !projectId) return jsonError('scenarioId and projectId are required.')
+    const scenario = scenarios.get(scenarioId)
+    if (!scenario || scenario.projectId !== projectId) return jsonError('Scenario was not found in this project.', 404)
+    const history = [...scenario_history.entries()].map(([, item]) => item)
+      .filter(item => item.scenarioId === scenarioId && item.projectId === projectId)
+      .sort((a, b) => b.version - a.version || b.changedAt.localeCompare(a.changedAt))
+    return Response.json({ history }, { headers: { 'cache-control': 'no-store' } })
+  }), 'ai-test-studio: scenario version history')
+
+  ctx.effect(() => register('/api/test-studio/scenarios/restore', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.id !== 'string' || typeof value.projectId !== 'string'
+        || typeof value.expectedVersion !== 'number' || typeof value.targetVersion !== 'number') {
+        return jsonError('Scenario id, projectId, expectedVersion, and targetVersion are required.')
+      }
+      const current = scenarios.get(value.id)
+      if (!current || current.projectId !== value.projectId) return jsonError('Scenario was not found in this project.', 404)
+      if (current.version !== value.expectedVersion) return jsonError('Scenario version conflict. Reload before restoring.', 409)
+      const target = [...scenario_history.entries()].map(([, item]) => item)
+        .find(item => item.scenarioId === value.id && item.projectId === value.projectId && item.version === value.targetVersion)
+      if (!target) return jsonError('The requested historical scenario version was not found.', 404)
+      const restored = scenarioRecordSchema.safeParse({
+        ...target.snapshot, id: current.id, projectId: current.projectId, version: current.version + 1,
+        reviewStatus: 'draft', createdAt: current.createdAt, updatedAt: new Date().toISOString(),
+      })
+      if (!restored.success) return jsonError('Historical scenario snapshot failed validation.', 422)
+      const validation = validateScenario(restored.data as TestScenario)
+      if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '), 422)
+      const saved = await withSecretReferenceMutationLock(async () => {
+        if (hasUnavailableSecretReference(restored.data, secrets)) return false
+        await recordScenarioHistory(current, 'restored')
+        await scenarios.put(current.id, restored.data)
+        await recordScenarioHistory(restored.data, 'restored')
+        return true
+      })
+      if (!saved) return jsonError('Historical scenario references a secret that is not configured.', 422)
+      return Response.json({ scenario: restored.data }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore scenario revision.') }
+  }), 'ai-test-studio: scenario revision restore')
 
   ctx.effect(() => register('/api/test-studio/scenarios/review', ['POST'], async request => {
     try {
@@ -667,7 +1287,9 @@ export async function apply(ctx: Context): Promise<void> {
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       const saved = await withSecretReferenceMutationLock(async () => {
         if (hasUnavailableSecretReference(parsed.data, secrets)) return false
+        await recordScenarioHistory(current, value.reviewStatus === 'in_review' ? 'submitted' : value.reviewStatus as 'approved' | 'rejected')
         await scenarios.put(parsed.data.id, parsed.data)
+        await recordScenarioHistory(parsed.data, value.reviewStatus === 'in_review' ? 'submitted' : value.reviewStatus as 'approved' | 'rejected')
         return true
       })
       if (!saved) return jsonError('Scenario references a secret that is not configured.', 422)
@@ -1227,7 +1849,35 @@ export async function apply(ctx: Context): Promise<void> {
       if (!id) return jsonError('Execution id is required.')
       const run = executions.get(id)
       if (!run) return jsonError('Execution history was not found.', 404)
-      return Response.json(await redactStoredValue({ run: { ...run, events: undefined }, events: run.events ?? [] }), { headers: { 'cache-control': 'no-store' } })
+      const hasEmbeddedWorkflowSnapshots = run.apiWorkflowSnapshot !== undefined
+        || run.apiWorkflowRequestSnapshots !== undefined
+      const embeddedWorkflowRevisions = hasEmbeddedWorkflowSnapshots && isRecord(run.apiWorkflowSnapshot)
+        && typeof run.apiWorkflowAssetId === 'string' && typeof run.apiWorkflowAssetVersion === 'number'
+        && typeof run.projectId === 'string'
+        ? [{ projectId: run.projectId, assetId: run.apiWorkflowAssetId, version: run.apiWorkflowAssetVersion, snapshot: run.apiWorkflowSnapshot }]
+        : []
+      const embeddedRequestRevisions = Array.isArray(run.apiWorkflowRequestSnapshots)
+        ? run.apiWorkflowRequestSnapshots.flatMap(item => isRecord(item)
+          && typeof item.id === 'string' && typeof item.version === 'number'
+          && item.snapshot !== undefined && typeof run.projectId === 'string'
+          ? [{ projectId: run.projectId, assetId: item.id, version: item.version, snapshot: item.snapshot }]
+          : [])
+        : []
+      const resolvedSnapshots = hasEmbeddedWorkflowSnapshots
+        ? resolveApiExecutionHistorySnapshots(run, embeddedWorkflowRevisions, embeddedRequestRevisions)
+        : resolveApiExecutionHistorySnapshots(
+          run,
+          [...api_workflow_asset_history.entries()].map(([, item]) => item),
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+        )
+      if (resolvedSnapshots.status !== 'available') {
+        return jsonError('The exact workflow or request asset revisions for this execution are unavailable, ambiguous, or invalid.', 409)
+      }
+      return Response.json(await redactStoredValue({
+        run: { ...run, events: undefined }, events: run.events ?? [],
+        ...(resolvedSnapshots.workflowSnapshot ? { workflowSnapshot: resolvedSnapshots.workflowSnapshot } : {}),
+        requestAssetSnapshots: resolvedSnapshots.requestAssetSnapshots,
+      }), { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read execution history.', 500) }
   }), 'ai-test-studio: execution history detail')
 
@@ -1240,6 +1890,53 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
       const requestedProjectId = typeof value.projectId === 'string' ? value.projectId : undefined
       const requestedScenarioId = typeof value.scenarioId === 'string' ? value.scenarioId : undefined
+      const requestedApiAssetId = typeof value.apiAssetId === 'string' ? value.apiAssetId : undefined
+      const requestedApiAssetVersion = typeof value.apiAssetVersion === 'number' ? value.apiAssetVersion : undefined
+      const requestedApiWorkflowId = typeof value.apiWorkflowAssetId === 'string' ? value.apiWorkflowAssetId : undefined
+      const requestedApiWorkflowVersion = typeof value.apiWorkflowAssetVersion === 'number' ? value.apiWorkflowAssetVersion : undefined
+      const requestedComparisonExecutionId = typeof value.comparisonOfExecutionId === 'string' ? value.comparisonOfExecutionId : undefined
+      const selectedApiWorkflow = requestedApiWorkflowId ? api_workflow_assets.get(requestedApiWorkflowId) : undefined
+      let selectedWorkflowRequestSnapshots: Array<{ id: string; version: number; snapshot: unknown }> = []
+      if (requestedApiWorkflowId && (!selectedApiWorkflow || selectedApiWorkflow.projectId !== requestedProjectId
+        || requestedApiWorkflowVersion !== selectedApiWorkflow.version)) return jsonError('The selected API workflow revision is unavailable or does not belong to this project.', 409)
+      if (selectedApiWorkflow) {
+        if (JSON.stringify(value.steps) !== JSON.stringify(selectedApiWorkflow.steps)) return jsonError('Executed steps do not match the saved API workflow revision.', 409)
+        const referenceSet = resolveApiWorkflowRequestReferencesForSteps(selectedApiWorkflow.requestAssetRefs, value.steps as ApiReplayStep[])
+        if (referenceSet.status !== 'available') return jsonError('The saved API workflow has missing, duplicate, orphaned, or invalid request asset references.', 409)
+        for (const ref of referenceSet.references) {
+          const revision = resolveApiRequestAssetRevision(
+            [...api_request_asset_history.entries()].map(([, item]) => item),
+            selectedApiWorkflow.projectId, ref.id, ref.version,
+          )
+          if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
+          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: sanitizeApiExecutionHistorySnapshot(revision.snapshot, knownSecrets) ?? (() => { throw new Error('A request snapshot contains unsupported or oversized data.') })() })
+          const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
+          if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
+            return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
+          }
+        }
+      }
+      const selectedApiWorkflowSnapshot = selectedApiWorkflow
+        ? sanitizeApiExecutionHistorySnapshot(selectedApiWorkflow, knownSecrets)
+        : undefined
+      if (selectedApiWorkflow && !selectedApiWorkflowSnapshot) return jsonError('The workflow snapshot contains unsupported or oversized data.', 413)
+      const boundedSnapshotSet = selectedApiWorkflowSnapshot
+        ? sanitizeApiExecutionHistorySnapshot({ workflow: selectedApiWorkflowSnapshot, requests: selectedWorkflowRequestSnapshots }, knownSecrets)
+        : undefined
+      if (selectedApiWorkflowSnapshot && !boundedSnapshotSet) return jsonError('The selected API workflow and request snapshots exceed the 512 KiB execution-history limit. Reduce the saved request payload before running.', 413)
+      const selectedApiAssetResolution = requestedApiAssetId && requestedProjectId && requestedApiAssetVersion !== undefined
+        ? resolveApiRequestAssetRevision(
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+          requestedProjectId, requestedApiAssetId, requestedApiAssetVersion,
+        )
+        : undefined
+      if (requestedApiAssetId && (!selectedApiAssetResolution || selectedApiAssetResolution.status !== 'available')) {
+        return jsonError('The selected API request asset revision is unavailable, ambiguous, or does not belong to this project.', 409)
+      }
+      const selectedApiAsset = selectedApiAssetResolution?.status === 'available'
+        ? selectedApiAssetResolution.snapshot as unknown as StoredApiRequestAsset
+        : undefined
+      if (selectedApiAsset && (value.steps.length !== 1 || !matchesApiRequestAssetStep(value.steps[0] as ApiReplayStep, selectedApiAsset))) return jsonError('The executed API step does not match the selected request asset revision.', 409)
       const selectedProject = requestedProjectId ? projects.get(requestedProjectId) : undefined
       if (requestedProjectId && !selectedProject) return jsonError('Selected project was not found.', 404)
       const selectedScenario = requestedScenarioId ? scenarios.get(requestedScenarioId) : undefined
@@ -1247,6 +1944,23 @@ export async function apply(ctx: Context): Promise<void> {
       if (selectedScenario && (!['api', 'mixed'].includes(selectedScenario.scenarioType) || selectedScenario.reviewStatus !== 'approved')) return jsonError('Select an approved API or mixed scenario.', 409)
       if (selectedScenario && selectedProject && selectedScenario.projectId !== selectedProject.id) return jsonError('Scenario does not belong to the selected project.', 409)
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
+      const comparisonRun = requestedComparisonExecutionId ? executions.get(requestedComparisonExecutionId) : undefined
+      if (requestedComparisonExecutionId && (!comparisonRun || !linkedProjectId || comparisonRun.projectId !== linkedProjectId)) return jsonError('The comparison execution must belong to the same project.', 409)
+      const correctionSourceFinding = selectedApiAsset?.derivedFromFindingId
+        ? api_test_findings.get(selectedApiAsset.derivedFromFindingId)
+        : undefined
+      const correctionResolution = resolveApiCorrectionExecutionProvenance({
+        asset: selectedApiAsset,
+        finding: correctionSourceFinding,
+        comparisonExecution: comparisonRun,
+      })
+      if (!correctionResolution.valid) {
+        const message = correctionResolution.reason === 'incomplete-source'
+          ? 'The correction request asset has incomplete source provenance.'
+          : 'The correction execution must reference its exact source finding, request revision, and original execution.'
+        return jsonError(message, 409)
+      }
+      const correctionProvenance = correctionResolution.provenance
       const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
@@ -1287,10 +2001,10 @@ export async function apply(ctx: Context): Promise<void> {
           return record.key
         },
       })
-      const policy = hostPolicy()
-      if (!policy.allowedOrigins.length) return jsonError('Workflow execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
       const validation = await executor.validate(input)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length) return jsonError('Workflow execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
       const controller = new AbortController()
       const abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
@@ -1304,8 +2018,13 @@ export async function apply(ctx: Context): Promise<void> {
       const summary = isRecord(terminal?.data) ? terminal.data : {}
       const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
       const run: StoredRun = {
+        ...(selectedApiWorkflowSnapshot ? { apiWorkflowSnapshot: selectedApiWorkflowSnapshot, apiWorkflowRequestSnapshots: selectedWorkflowRequestSnapshots } : {}),
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
+        ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
+        ...(selectedApiWorkflow ? { apiWorkflowAssetId: selectedApiWorkflow.id, apiWorkflowAssetVersion: selectedApiWorkflow.version } : {}),
+        ...(comparisonRun ? { comparisonOfExecutionId: comparisonRun.id } : {}),
+        ...(correctionProvenance ?? {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,

@@ -103,23 +103,45 @@ function children(node: XmlNode, name: string): XmlNode[] {
   return node.children.filter((child) => child.name === name);
 }
 
-function numberAttribute(node: XmlNode, key: string, fallback = 0): number {
+function numberAttribute(node: XmlNode, key: string, required = false): number {
   const raw = node.attributes[key];
-  if (raw === undefined) return fallback;
+  if (raw === undefined) {
+    if (required) throw new Error(`Missing required XML attribute "${key}"`);
+    return 0;
+  }
+  if (!/^\d+$/.test(raw)) throw new Error(`Invalid non-negative integer for XML attribute "${key}"`);
   const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0) {
+  if (!Number.isSafeInteger(value)) {
     throw new Error(`Invalid non-negative integer for XML attribute "${key}"`);
   }
   return value;
 }
 
+function safeAdd(left: number, right: number, label: string): number {
+  const value = left + right;
+  if (!Number.isSafeInteger(value)) throw new Error(`JaCoCo ${label} counter exceeds the safe integer range`);
+  return value;
+}
+
+function assertUnique<T>(items: T[], key: (item: T) => string, label: string): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const value = key(item);
+    if (seen.has(value)) throw new Error(`Duplicate JaCoCo ${label}: ${value}`);
+    seen.add(value);
+  }
+}
+
 function counters(node: XmlNode): CoverageCounter[] {
+  const seen = new Set<JaCoCoCounterType>();
   return children(node, 'counter').map((counter) => {
     const type = counter.attributes.type as JaCoCoCounterType | undefined;
     if (!type || !COUNTER_TYPES.has(type)) throw new Error('Unknown JaCoCo counter type');
-    const missed = numberAttribute(counter, 'missed');
-    const covered = numberAttribute(counter, 'covered');
-    const total = missed + covered;
+    if (seen.has(type)) throw new Error(`Duplicate JaCoCo counter type: ${type}`);
+    seen.add(type);
+    const missed = numberAttribute(counter, 'missed', true);
+    const covered = numberAttribute(counter, 'covered', true);
+    const total = safeAdd(missed, covered, type);
     return { type, missed, covered, total, percentage: total === 0 ? null : covered / total * 100 };
   });
 }
@@ -129,38 +151,83 @@ function counterFor(items: CoverageCounter[], type: JaCoCoCounterType): Coverage
 }
 
 function parseLines(nodes: XmlNode[]): JavaCoverageLine[] {
-  return nodes.flatMap((node) => children(node, 'line').map((line) => {
-    const missedBranches = numberAttribute(line, 'mb');
-    const coveredBranches = numberAttribute(line, 'cb');
+  const lines = nodes.flatMap((node) => children(node, 'line').map((line) => {
+    const missedBranches = numberAttribute(line, 'mb', true);
+    const coveredBranches = numberAttribute(line, 'cb', true);
+    const missedInstructions = numberAttribute(line, 'mi', true);
+    const coveredInstructions = numberAttribute(line, 'ci', true);
+    const branchTotal = safeAdd(missedBranches, coveredBranches, 'BRANCH');
+    const lineNumber = numberAttribute(line, 'nr', true);
+    if (lineNumber < 1) throw new Error('JaCoCo line number must be greater than zero');
     return {
-      line: numberAttribute(line, 'nr'),
-      missedInstructions: numberAttribute(line, 'mi'),
-      coveredInstructions: numberAttribute(line, 'ci'),
+      line: lineNumber,
+      missedInstructions,
+      coveredInstructions,
       missedBranches,
       coveredBranches,
-      instructionCovered: numberAttribute(line, 'ci') > 0,
-      branchCovered: missedBranches + coveredBranches === 0
-        ? null
-        : missedBranches === 0,
+      instructionCovered: coveredInstructions > 0,
+      branchCovered: branchTotal === 0 ? null : missedBranches === 0,
     };
   }));
+  assertUnique(lines, (line) => String(line.line), 'source line');
+  return lines;
 }
 
+function isValidMethodDescriptor(descriptor: string): boolean {
+  let index = 0;
+  if (descriptor[index++] !== '(') return false;
+  const parseType = (allowVoid: boolean): boolean => {
+    let dimensions = 0;
+    while (descriptor[index] === '[') {
+      dimensions += 1;
+      index += 1;
+      if (dimensions > 255) return false;
+    }
+    const type = descriptor[index++];
+    if (!type) return false;
+    if ('BCDFIJSZ'.includes(type)) return true;
+    if (type === 'V') return allowVoid && dimensions === 0;
+    if (type !== 'L') return false;
+    const end = descriptor.indexOf(';', index);
+    if (end < 0) return false;
+    const internalName = descriptor.slice(index, end);
+    if (!internalName || internalName.startsWith('/') || internalName.endsWith('/')
+      || internalName.includes('//') || ['.', ';', '['].some((part) => internalName.includes(part))) return false;
+    index = end + 1;
+    return true;
+  };
+  while (descriptor[index] !== ')') {
+    if (index >= descriptor.length || !parseType(false)) return false;
+  }
+  index += 1;
+  if (!parseType(true)) return false;
+  return index === descriptor.length;
+}
 function parseMethod(node: XmlNode): JavaCoverageMethod {
+  const name = node.attributes.name;
+  const descriptor = node.attributes.desc;
+  if (!name || !descriptor) throw new Error('JaCoCo method requires name and desc attributes');
+  if (!isValidMethodDescriptor(descriptor)) throw new Error(`Invalid JVM method descriptor for ${name}: ${descriptor}`);
+  const firstLine = node.attributes.line === undefined ? null : numberAttribute(node, 'line', true);
+  if (firstLine !== null && firstLine < 1) throw new Error('JaCoCo method first line must be greater than zero');
   return {
-    name: node.attributes.name ?? '',
-    descriptor: node.attributes.desc ?? '',
-    firstLine: node.attributes.line === undefined ? null : numberAttribute(node, 'line'),
+    name,
+    descriptor,
+    firstLine,
     counters: counters(node),
   };
 }
 
 function parseClass(node: XmlNode): JavaCoverageClass {
+  const name = node.attributes.name;
+  if (!name) throw new Error('JaCoCo class requires a name attribute');
   const methodNodes = children(node, 'method');
+  const methods = methodNodes.map(parseMethod);
+  assertUnique(methods, (method) => `${method.name}${method.descriptor}`, 'method signature');
   return {
-    name: node.attributes.name ?? '',
+    name,
     sourceFile: node.attributes.sourcefilename ?? null,
-    methods: methodNodes.map(parseMethod),
+    methods,
     lines: parseLines([node]),
     counters: counters(node),
   };
@@ -171,13 +238,13 @@ function sumCounters(packages: JavaCoveragePackage[]): CoverageCounter[] {
   for (const pkg of packages) {
     for (const counter of pkg.counters) {
       const current = totals.get(counter.type) ?? { missed: 0, covered: 0 };
-      current.missed += counter.missed;
-      current.covered += counter.covered;
+      current.missed = safeAdd(current.missed, counter.missed, `${counter.type} missed`);
+      current.covered = safeAdd(current.covered, counter.covered, `${counter.type} covered`);
       totals.set(counter.type, current);
     }
   }
   return [...totals].map(([type, value]) => {
-    const total = value.missed + value.covered;
+    const total = safeAdd(value.missed, value.covered, type);
     return { type, ...value, total, percentage: total === 0 ? null : value.covered / total * 100 };
   });
 }
@@ -189,14 +256,19 @@ export function importJaCoCoXml(xml: string, options: JaCoCoImportOptions = {}):
   if (new TextEncoder().encode(xml).byteLength > maxBytes) throw new Error('JaCoCo XML exceeds the configured size limit');
   const report = parseXml(xml);
   const packages: JavaCoveragePackage[] = children(report, 'package').map((pkg) => {
+    const packageName = pkg.attributes.name;
+    if (packageName === undefined) throw new Error('JaCoCo package requires a name attribute');
     const classes = children(pkg, 'class').map(parseClass);
-    const sourceFiles: JavaCoverageSourceFile[] = children(pkg, 'sourcefile').map((source) => ({
-      name: source.attributes.name ?? '',
-      lines: parseLines([source]),
-      counters: counters(source),
-    }));
-    return { name: pkg.attributes.name ?? '', classes, sourceFiles, counters: counters(pkg) };
+    assertUnique(classes, (cls) => cls.name, 'class name');
+    const sourceFiles: JavaCoverageSourceFile[] = children(pkg, 'sourcefile').map((source) => {
+      const name = source.attributes.name;
+      if (!name) throw new Error('JaCoCo sourcefile requires a name attribute');
+      return { name, lines: parseLines([source]), counters: counters(source) };
+    });
+    assertUnique(sourceFiles, (source) => source.name, 'source file');
+    return { name: packageName, classes, sourceFiles, counters: counters(pkg) };
   });
+  assertUnique(packages, (pkg) => pkg.name, 'package name');
 
   const reportCounters = counters(report);
   const aggregate = reportCounters.length ? reportCounters : sumCounters(packages);

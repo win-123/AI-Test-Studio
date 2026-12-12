@@ -27,4 +27,97 @@ describe('ApiReplayExecutor', () => {
     expect(resolveSecret).toHaveBeenCalledWith('token-id', value)
     expect(events.some(event => JSON.stringify(event).includes('secret-token-value'))).toBe(false)
   })
+
+  it('rejects unresolved and out-of-order variables during preflight without requesting network access', async () => {
+    const executor = new ApiReplayExecutor({ getPolicy: async () => ({ allowedOrigins: [] }), resolveSecret: async () => 'unused' })
+    const value = input({ apiRequests: [
+      { id: 'profile', method: 'GET', url: 'https://example.com/profile/${token}' },
+      { id: 'login', method: 'POST', url: 'https://example.com/login', extract: [{ name: 'token', path: '$.token' }] },
+    ] })
+    const validation = await executor.validate(value)
+    expect(validation.valid).toBe(false)
+    expect(validation.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'VARIABLE_NOT_YET_EXTRACTED', path: 'options.apiRequests[0]' }),
+    ]))
+  })
+
+  it('reports the exact step when a response extraction fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })))
+    const executor = new ApiReplayExecutor({ getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }), resolveSecret: async () => 'unused' })
+    const value = input({ apiRequests: [
+      { id: 'auth-step', method: 'GET', url: 'https://example.com/auth', extract: [{ name: 'token', path: '$.missing' }] },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(events.some(event => event.type === 'error' && event.message?.includes('Step 1 (auth-step)'))).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('emits stable request identities in order for every workflow step', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })))
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'request-login', method: 'GET', url: 'https://example.com/login' },
+      { id: 'request-payment', method: 'POST', url: 'https://example.com/payment' },
+      { id: 'request-confirm', method: 'GET', url: 'https://example.com/confirm' },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(events.filter(event => event.type === 'assertion').map(event => event.data?.requestId))
+      .toEqual(['request-login', 'request-payment', 'request-confirm'])
+    expect(events.filter(event => event.type === 'assertion').map(event => event.data?.stepId))
+      .toEqual(['request-login', 'request-payment', 'request-confirm'])
+    expect(events.filter(event => event.type === 'progress').map(event => event.progress?.current))
+      .toEqual([1, 2, 3])
+    vi.unstubAllGlobals()
+  })
+
+  it('emits distinct step identities when replaying the same request asset twice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })))
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'shared-request', stepId: 'first-use', method: 'GET', url: 'https://example.com/resource' },
+      { id: 'shared-request', stepId: 'retry-use', method: 'GET', url: 'https://example.com/resource' },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    const assertions = events.filter(event => event.type === 'assertion')
+    expect(assertions.map(event => event.data?.requestId)).toEqual(['shared-request', 'shared-request'])
+    expect(assertions.map(event => event.data?.stepId)).toEqual(['first-use', 'retry-use'])
+    vi.unstubAllGlobals()
+  })
+
+  it('rejects duplicate request identities before any network request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'same-request', method: 'GET', url: 'https://example.com/first' },
+      { id: 'same-request', method: 'GET', url: 'https://example.com/second' },
+    ] })
+    const validation = await executor.validate(value)
+    expect(validation.valid).toBe(false)
+    expect(validation.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'DUPLICATE_STEP_ID', stepIndex: 1 }),
+    ]))
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
 })

@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest'
+import { mapJavaCoverageToDeclarations } from '../src/java-coverage-mapping.js'
+
+const owner = {
+  id: 'type-payment', kind: 'classDeclaration', name: 'PaymentService', ownerId: null,
+  qualifiedName: 'com.example.PaymentService', signature: null, range: { startLine: 1, endLine: 80 },
+}
+function method(id: string, name: string, signature: string, startLine: number) {
+  return {
+    id, kind: 'methodDeclaration', name, ownerId: owner.id,
+    qualifiedName: `${owner.qualifiedName}.${name}`, signature,
+    range: { startLine, endLine: startLine + 8 },
+  }
+}
+const file = {
+  path: 'src/main/java/com/example/PaymentService.java',
+  packageName: 'com.example',
+  declarations: [owner, method('pay-int', 'pay', 'pay(int)', 10), method('pay-string', 'pay', 'pay(java.lang.String)', 25), method('refund', 'refund', 'refund()', 45)],
+}
+function coverage(name: string, descriptor: string, firstLine: number | null = null) {
+  return {
+    reportName: 'unit',
+    packages: [{
+      name: 'com/example',
+      classes: [{
+        name: 'com/example/PaymentService',
+        sourceFile: 'PaymentService.java',
+        methods: [{
+          name, descriptor, firstLine,
+          counters: [{ type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 100 }],
+        }],
+      }],
+    }],
+  }
+}
+
+function coverageWithCounters(counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }>) {
+  const base = coverage('pay', '(I)V')
+  return {
+    ...base,
+    packages: base.packages.map(pkg => ({
+      ...pkg,
+      classes: pkg.classes.map(coverageClass => ({
+        ...coverageClass,
+        methods: coverageClass.methods.map(method => ({ ...method, counters })),
+      })),
+    })),
+  }
+}
+
+describe('JaCoCo source declaration mapping', () => {
+  it('uniquely maps a method using its JVM parameter descriptor and class owner', () => {
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file])
+    expect(result).toMatchObject({
+      status: 'matched',
+      declaration: { id: 'pay-int', range: { startLine: 10 } },
+      methodCounter: { covered: 1, total: 1 },
+    })
+  })
+
+  it('does not guess when overloaded methods cannot be matched to the descriptor', () => {
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(Q)V'), [file])
+    expect(result?.status).toBe('ambiguous')
+    expect(result?.candidates.map(item => item.id)).toEqual(['pay-int', 'pay-string'])
+  })
+
+  it('marks a missing declaration as unmatched', () => {
+    const [result] = mapJavaCoverageToDeclarations(coverage('cancel', '()V'), [file])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+
+  it('normalizes JaCoCo slash-separated package and nested binary class names', () => {
+    const nestedOwner = { ...owner, id: 'nested', qualifiedName: 'com.example.PaymentService.Inner' }
+    const nestedFile = { ...file, declarations: [nestedOwner, {
+      ...method('nested-run', 'run', 'run(java.lang.String[])', 60), ownerId: 'nested',
+      qualifiedName: 'com.example.PaymentService.Inner.run',
+    }] }
+    const report = coverage('run', '([Ljava/lang/String;)V')
+    report.packages[0]!.classes[0]!.name = 'com/example/PaymentService$Inner'
+    const [result] = mapJavaCoverageToDeclarations(report, [nestedFile])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'nested-run' } })
+  })
+
+  it('maps constructors through <init> and treats malformed overloaded descriptors as ambiguous', () => {
+    const constructor = {
+      id: 'constructor', kind: 'constructorDeclaration', name: 'PaymentService',
+      ownerId: owner.id, qualifiedName: 'com.example.PaymentService.PaymentService',
+      signature: 'PaymentService(int)', range: { startLine: 3, endLine: 5 },
+    }
+    const withConstructor = { ...file, declarations: [...file.declarations, constructor] }
+    const [matched] = mapJavaCoverageToDeclarations(coverage('<init>', '(I)V'), [withConstructor])
+    expect(matched).toMatchObject({ status: 'matched', declaration: { id: 'constructor' } })
+    const [malformed] = mapJavaCoverageToDeclarations(coverage('pay', 'broken'), [file])
+    expect(malformed?.status).toBe('ambiguous')
+  })
+
+  it('resolves common implicitly imported java.lang parameter types', () => {
+    const withNumber = { ...file, declarations: [...file.declarations, method('number', 'total', 'total(Number)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(coverage('total', '(Ljava/lang/Number;)V'), [withNumber])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'number' } })
+  })
+
+  it('keeps unknown custom simple parameter types unmatched instead of inventing a JVM match', () => {
+    const custom = { ...file, declarations: [owner, method('custom', 'save', 'save(Customer)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/example/Customer;)V'), [custom])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+
+  it('uses JaCoCo SourceFile to exclude same-FQCN declarations parsed from another file', () => {
+    const otherOwner = { ...owner, id: 'other-payment-type' }
+    const otherFile = {
+      ...file,
+      path: 'src/generated/java/com/example/PaymentService.java',
+      declarations: [otherOwner, { ...method('generated-pay', 'pay', 'pay(int)', 10), ownerId: otherOwner.id }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file, otherFile])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'pay-int' } })
+  })
+
+  it('does not map a JaCoCo class when its SourceFile conflicts with the parsed source path', () => {
+    const report = coverage('pay', '(I)V')
+    report.packages[0]!.classes[0]!.sourceFile = 'DifferentSource.java'
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+    expect(result?.reason).toContain('no matching parsed Java type')
+  })
+
+  it('marks duplicate same-basename class source candidates as ambiguous', () => {
+    const duplicateOwner = { ...owner, id: 'duplicate-payment-type' }
+    const duplicateFile = {
+      ...file,
+      path: 'src/test/java/com/example/PaymentService.java',
+      declarations: [duplicateOwner, {
+        ...method('duplicate-pay', 'pay', 'pay(int)', 10),
+        ownerId: duplicateOwner.id,
+      }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file, duplicateFile])
+    expect(result).toMatchObject({ status: 'ambiguous', declaration: null })
+  })
+
+  it('allows a missing JaCoCo SourceFile only when the fully qualified class is unique', () => {
+    const baseReport = coverage('pay', '(I)V')
+    const report = { ...baseReport, packages: baseReport.packages.map(pkg => ({
+      ...pkg, classes: pkg.classes.map(coverageClass => ({ ...coverageClass, sourceFile: null })),
+    })) }
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'pay-int' } })
+  })
+
+  it('keeps missing-SourceFile class matches ambiguous when the class exists in multiple analyzed files', () => {
+    const baseReport = coverage('pay', '(I)V')
+    const report = { ...baseReport, packages: baseReport.packages.map(pkg => ({
+      ...pkg, classes: pkg.classes.map(coverageClass => ({ ...coverageClass, sourceFile: null })),
+    })) }
+    const duplicateOwner = { ...owner, id: 'duplicate-payment-type' }
+    const duplicateFile = {
+      ...file,
+      path: 'src/test/java/com/example/PaymentService.java',
+      declarations: [duplicateOwner, {
+        ...method('duplicate-pay', 'pay', 'pay(int)', 10),
+        ownerId: duplicateOwner.id,
+      }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(report, [file, duplicateFile])
+    expect(result).toMatchObject({ status: 'ambiguous', declaration: null })
+  })
+  it('rejects inconsistent METHOD counter totals at the mapping boundary', () => {
+    const report = coverageWithCounters([
+      { type: 'METHOD', missed: 0, covered: 1, total: 2, percentage: 50 },
+    ])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'matched', methodCounter: null })
+  })
+
+  it.each([
+    { type: 'METHOD', missed: -1, covered: 2, total: 1, percentage: 100 },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: Number.NaN },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: Number.POSITIVE_INFINITY },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 101 },
+    { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 0 },
+  ])('rejects invalid METHOD counter values %#', counter => {
+    const report = coverageWithCounters([counter])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result?.methodCounter).toBeNull()
+  })
+
+  it('rejects duplicate METHOD counters instead of silently selecting the first', () => {
+    const counter = { type: 'METHOD', missed: 0, covered: 1, total: 1, percentage: 100 }
+    const report = coverageWithCounters([counter, counter])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result?.methodCounter).toBeNull()
+  })
+
+  it('keeps a missing METHOD counter unavailable', () => {
+    const report = coverageWithCounters([{ type: 'LINE', missed: 0, covered: 1, total: 1, percentage: 100 }])
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result?.methodCounter).toBeNull()
+  })
+
+})

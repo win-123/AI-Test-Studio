@@ -1,5 +1,6 @@
 /** Durable AI Test Studio records, stored outside Session history. */
 import { z } from 'zod'
+import type { JavaCoverageReport } from '@ai-test-studio/java-coverage'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { requirementAnalysisRecordSchema } from './requirement-analysis.js'
 import { uiAutomationAssetSchema, uiAutomationRunSchema } from './ui-automation.js'
@@ -81,6 +82,17 @@ export const scenarioRecordSchema = z.object({
 }).strict()
 export type StoredScenario = z.infer<typeof scenarioRecordSchema>
 
+export const scenarioHistoryRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,120}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  version: z.number().int().positive(),
+  action: z.enum(['created', 'updated', 'submitted', 'approved', 'rejected', 'restored']),
+  changedAt: z.string(),
+  snapshot: scenarioRecordSchema,
+}).strict()
+export type StoredScenarioHistory = z.infer<typeof scenarioHistoryRecordSchema>
+
 export const environmentRecordSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
   name: z.string().min(1).max(120),
@@ -106,10 +118,103 @@ export function containsSecretReference(value: unknown, secretId: string): boole
   return Object.values(record).some(item => containsSecretReference(item, secretId))
 }
 
+export const javaCoverageReportRecordSchema = z.object({
+  id: z.string().regex(/^coverage-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  reportName: z.string().min(1).max(240),
+  importedAt: z.string(),
+  report: z.json().transform(value => value as unknown as JavaCoverageReport),
+}).strict()
+export type StoredJavaCoverageReport = z.infer<typeof javaCoverageReportRecordSchema>
+
+export const apiRequestAssetRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  collectionId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  name: z.string().min(1).max(240),
+  request: z.json(),
+  sourceType: z.enum(['har', 'openapi', 'manual']),
+  sourceMetadata: z.record(z.string(), z.json()),
+  derivedFromFindingId: z.string().regex(/^api-finding-[a-f0-9-]{36}$/).optional(),
+  derivedFromRequestAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  derivedFromRequestAssetVersion: z.number().int().positive().optional(),
+  version: z.number().int().positive(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredApiRequestAsset = z.infer<typeof apiRequestAssetRecordSchema>
+
+export const apiRequestAssetHistoryRecordSchema = z.object({
+  id: z.string().regex(/^api-history-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  assetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  version: z.number().int().positive(),
+  changedAt: z.string(),
+  snapshot: apiRequestAssetRecordSchema,
+}).strict()
+export type StoredApiRequestAssetHistory = z.infer<typeof apiRequestAssetHistoryRecordSchema>
+
+export const apiWorkflowAssetRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  name: z.string().min(1).max(240),
+  steps: z.array(z.json()).min(1).max(100),
+  requestAssetRefs: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,100}$/), version: z.number().int().positive() }).strict()).max(100),
+  version: z.number().int().positive(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredApiWorkflowAsset = z.infer<typeof apiWorkflowAssetRecordSchema>
+
+export const apiWorkflowAssetHistoryRecordSchema = z.object({
+  id: z.string().regex(/^api-workflow-history-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  assetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  version: z.number().int().positive(),
+  changedAt: z.string(),
+  snapshot: apiWorkflowAssetRecordSchema,
+}).strict()
+export type StoredApiWorkflowAssetHistory = z.infer<typeof apiWorkflowAssetHistoryRecordSchema>
+
+export const apiTestFindingRecordSchema = z.object({
+  id: z.string().regex(/^api-finding-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  executionId: z.string().min(1).max(128),
+  apiWorkflowAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  apiWorkflowAssetVersion: z.number().int().positive().optional(),
+  requestAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  requestAssetVersion: z.number().int().positive(),
+  stepIndex: z.number().int().nonnegative(),
+  stepId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
+  assertionId: z.string().max(128).optional(),
+  title: z.string().min(1).max(240),
+  description: z.string().max(4000),
+  actual: z.json().optional(),
+  expected: z.json().optional(),
+  status: z.enum(['open', 'resolved', 'ignored']),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredApiTestFinding = z.infer<typeof apiTestFindingRecordSchema>
+
 export const executionRecordSchema = z.object({
+  apiWorkflowSnapshot: z.json().optional(),
+  apiWorkflowRequestSnapshots: z.array(z.object({
+    id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+    version: z.number().int().positive(),
+    snapshot: z.json(),
+  }).strict()).max(100).optional(),
+  apiAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  apiAssetVersion: z.number().int().positive().optional(),
+  apiWorkflowAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  apiWorkflowAssetVersion: z.number().int().positive().optional(),
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioVersion: z.number().int().positive().optional(),
+  comparisonOfExecutionId: z.string().min(1).max(128).optional(),
+  derivedFromFindingId: z.string().regex(/^api-finding-[a-f0-9-]{36}$/).optional(),
+  derivedFromRequestAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  derivedFromRequestAssetVersion: z.number().int().positive().optional(),
   id: z.string().min(1).max(128),
   status: z.string().min(1).max(32),
   startedAt: z.string(),
@@ -120,17 +225,60 @@ export const executionRecordSchema = z.object({
   failed: z.number().int().nonnegative(),
   message: z.string().max(2000),
   events: z.array(z.json()).max(150),
-}).strict()
+}).strict().superRefine((record, context) => {
+  const provenanceFields = [record.derivedFromFindingId, record.derivedFromRequestAssetId, record.derivedFromRequestAssetVersion]
+  const supplied = provenanceFields.filter(value => value !== undefined).length
+  if (supplied !== 0 && supplied !== provenanceFields.length) {
+    context.addIssue({ code: 'custom', message: 'Correction execution provenance must include finding ID and source request asset ID/version.' })
+  }
+  if (supplied === provenanceFields.length && !record.comparisonOfExecutionId) {
+    context.addIssue({ code: 'custom', message: 'A correction execution must reference its original execution.' })
+  }
+  const hasWorkflowSnapshot = record.apiWorkflowSnapshot !== undefined
+  const hasRequestSnapshots = record.apiWorkflowRequestSnapshots !== undefined
+  if (hasWorkflowSnapshot !== hasRequestSnapshots) {
+    context.addIssue({ code: 'custom', message: 'Execution workflow and request snapshots must be stored together.' })
+  }
+  if (hasWorkflowSnapshot) {
+    const workflow = record.apiWorkflowSnapshot
+    if (!record.projectId || !record.apiWorkflowAssetId || !record.apiWorkflowAssetVersion
+      || !workflow || typeof workflow !== 'object' || Array.isArray(workflow)
+      || (workflow as Record<string, unknown>).id !== record.apiWorkflowAssetId
+      || (workflow as Record<string, unknown>).projectId !== record.projectId
+      || (workflow as Record<string, unknown>).version !== record.apiWorkflowAssetVersion) {
+      context.addIssue({ code: 'custom', message: 'Execution workflow snapshot identity must match its pinned project, asset, and version.' })
+    } else {
+      const refs = (workflow as Record<string, unknown>).requestAssetRefs
+      const snapshots = record.apiWorkflowRequestSnapshots ?? []
+      if (!Array.isArray(refs) || refs.length !== snapshots.length
+        || snapshots.some((snapshot, index) => {
+          const ref = refs[index]
+          return !ref || typeof ref !== 'object' || Array.isArray(ref)
+            || (ref as Record<string, unknown>).id !== snapshot.id
+            || (ref as Record<string, unknown>).version !== snapshot.version
+            || !snapshot.snapshot || typeof snapshot.snapshot !== 'object' || Array.isArray(snapshot.snapshot)
+            || (snapshot.snapshot as Record<string, unknown>).id !== snapshot.id
+            || (snapshot.snapshot as Record<string, unknown>).projectId !== record.projectId
+            || (snapshot.snapshot as Record<string, unknown>).version !== snapshot.version
+        })) {
+        context.addIssue({ code: 'custom', message: 'Execution request snapshots must exactly match every workflow-pinned request revision.' })
+      }
+    }
+  }
+})
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
- * Version 7 migrates the three historical camelCase tables to canonical
- * snake_case names. Version 6 added optional project/scenario references.
+  * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
+ * Version 12 adds versioned API workflow assets and immutable workflow revisions.
+ * Version 11 adds immutable API request asset revision snapshots.
+ * Version 10 adds versioned, project-scoped API request assets.
+ * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 7,
-  compatibleVersions: [1, 2, 3, 4, 5, 6],
+  version: 13,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
@@ -144,8 +292,15 @@ export const apiTestStudioDomain = defineDomain({
     ui_automation_assets: domainTable<string, z.infer<typeof uiAutomationAssetSchema>>(uiAutomationAssetSchema),
     ui_automation_runs: domainTable<string, z.infer<typeof uiAutomationRunSchema>>(uiAutomationRunSchema),
     scenarios: domainTable<string, StoredScenario>(scenarioRecordSchema),
+    scenario_history: domainTable<string, StoredScenarioHistory>(scenarioHistoryRecordSchema),
     environments: domainTable<string, StoredEnvironment>(environmentRecordSchema),
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
     executions: domainTable<string, StoredRun>(executionRecordSchema),
+    java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
+    api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
+    api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
+    api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
+    api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
+    api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
   },
 })
