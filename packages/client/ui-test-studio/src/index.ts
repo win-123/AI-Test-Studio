@@ -364,7 +364,7 @@ export async function apply(ctx: Context): Promise<void> {
         for (const header of candidate.headers) {
           if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string' || header.name.length > 128 || header.value.length > 16_384) return jsonError('An API request header is invalid.')
           if (SENSITIVE_FIELD.test(header.name) && header.value !== '[REDACTED]'
-            && !/^\\{\\{secret:[a-z0-9-]{1,80}\\}\\}$/.test(header.value) && header.redacted !== true) {
+            && !/^\{\{secret:[a-z0-9-]{1,80}\}\}$/.test(header.value) && header.redacted !== true) {
             return jsonError('Sensitive API headers must be redacted or represented by a secret reference.')
           }
         }
