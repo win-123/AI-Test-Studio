@@ -38,7 +38,7 @@ export class ApiReplayExecutor implements TestExecutor {
     if (requests.length === 0) issues.push({ code: 'NO_API_REQUESTS', message: 'No API requests were supplied in options.apiRequests', severity: 'error' });
     for (const issue of validateApiWorkflowDependencies(requests, input.scenario.inputs)) {\n      issues.push({ code: issue.code, message: issue.message, path: `options.apiRequests[${issue.stepIndex}]`, severity: 'error' });\n    }\n    requests.forEach((request, index) => {
       if (!request.id || !request.method || !request.url) issues.push({ code: 'INVALID_REQUEST', message: `Request at index ${index} is missing id, method or URL`, path: `options.apiRequests[${index}]`, severity: 'error' });
-      try { new URL(request.url.replace(/\$\{[A-Za-z_][A-Za-z0-9_.-]*\}/g, 'workflow-placeholder')); } catch { issues.push({ code: 'INVALID_URL', message: `Request at index ${index} has an invalid URL`, path: `options.apiRequests[${index}].url`, severity: 'error' }); }
+      try { new URL(request.url.replace(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (_match, name: string) => name === 'baseUrl' ? 'https://workflow-placeholder.invalid' : 'workflow-placeholder')); } catch { issues.push({ code: 'INVALID_URL', message: `Request at index ${index} has an invalid URL`, path: `options.apiRequests[${index}].url`, severity: 'error' }); }
     });
     return Promise.resolve({ valid: issues.every((issue) => issue.severity !== 'error'), issues });
   }
