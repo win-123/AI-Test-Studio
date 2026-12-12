@@ -67,5 +67,8 @@
     {
       "path": "../../../packages/test-studio/java-coverage"
     }
+  ],
+  "include": [
+    "src/**/*.ts"
   ]
 }
