@@ -151,4 +151,48 @@ describe('API asset revision batch persistence', () => {
 
     expect(writes).toEqual(['history:history-1', 'asset:asset-1'])
   })
+  it('rolls back a restored request draft when its immutable history write fails after mutation', async () => {
+    const assets = table<{ version: number; restoredFrom: string }>({})
+    const history = table<{ assetId: string; version: number }>({})
+    history.failAfterWrite(id => id === 'restore-history')
+
+    await expect(persistApiAssetRevisionOperations([
+      {
+        table: history,
+        id: 'restore-history',
+        value: { assetId: 'restored-request', version: 1 },
+      },
+      {
+        table: assets,
+        id: 'restored-request',
+        value: { version: 1, restoredFrom: 'original-request@3' },
+      },
+    ])).rejects.toThrow('injected post-write failure')
+
+    expect(history.values()).toEqual({})
+    expect(assets.values()).toEqual({})
+  })
+
+  it('rolls back every restored request draft if the final workflow history write fails', async () => {
+    const assets = table<{ version: number }>({})
+    const history = table<{ assetId: string; version: number }>({})
+    const workflows = table<{ version: number }>({})
+    const workflowHistory = table<{ version: number }>({})
+    workflowHistory.failAfterWrite(id => id === 'restored-workflow-history')
+
+    await expect(persistApiAssetRevisionOperations([
+      { table: history, id: 'request-history-a', value: { assetId: 'request-a', version: 1 } },
+      { table: assets, id: 'request-a', value: { version: 1 } },
+      { table: history, id: 'request-history-b', value: { assetId: 'request-b', version: 1 } },
+      { table: assets, id: 'request-b', value: { version: 1 } },
+      { table: workflowHistory, id: 'restored-workflow-history', value: { version: 1 } },
+      { table: workflows, id: 'restored-workflow', value: { version: 1 } },
+    ])).rejects.toThrow('injected post-write failure')
+
+    expect(history.values()).toEqual({})
+    expect(assets.values()).toEqual({})
+    expect(workflowHistory.values()).toEqual({})
+    expect(workflows.values()).toEqual({})
+  })
+
 })
