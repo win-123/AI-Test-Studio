@@ -38,6 +38,19 @@ export interface ApiExecutionHistoryOptions {
   requestAssetSnapshots?: Record<string, { version: number; snapshot?: unknown }>
 }
 
+/** Resolve persisted identities only when exactly one matching record exists. */
+function findUniqueRecordById(values: unknown[], id: string): Record<string, unknown> | undefined {
+  let match: Record<string, unknown> | undefined
+  for (const value of values) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const candidate = value as Record<string, unknown>
+    if (candidate.id !== id) continue
+    if (match) return undefined
+    match = candidate
+  }
+  return match
+}
+
 /** Convert a persisted run and exact historical snapshots into a step-oriented view. */
 export function buildApiExecutionHistoryView(value: unknown, options: ApiExecutionHistoryOptions = {}): ApiExecutionHistoryView | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
@@ -70,11 +83,12 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
         ...(typeof candidate.message === 'string' ? { message: candidate.message } : {}),
       }]
     }) : []
-    const workflowStep = workflowSteps.find(candidate => !!candidate && typeof candidate === 'object'
-      && !Array.isArray(candidate) && (candidate as Record<string, unknown>).id === data.requestId) as Record<string, unknown> | undefined
-    const assetRef = assetRefs.find(candidate => !!candidate && typeof candidate === 'object'
-      && !Array.isArray(candidate) && (candidate as Record<string, unknown>).id === data.requestId) as Record<string, unknown> | undefined
-    const storedAsset = options.requestAssetSnapshots?.[data.requestId]
+    // Duplicate persisted IDs are ambiguous; never silently bind history to the first entry.
+    const workflowStep = findUniqueRecordById(workflowSteps, data.requestId)
+    const assetRef = findUniqueRecordById(assetRefs, data.requestId)
+    const snapshots = options.requestAssetSnapshots
+    const storedAsset = snapshots && Object.prototype.hasOwnProperty.call(snapshots, data.requestId)
+      ? snapshots[data.requestId] : undefined
     const assetVersion = typeof assetRef?.version === 'number' ? assetRef.version : undefined
     const assetRevisionStatus = !assetRef || assetVersion === undefined ? 'not-recorded'
       : storedAsset?.version === assetVersion && storedAsset.snapshot ? 'available' : 'missing'
