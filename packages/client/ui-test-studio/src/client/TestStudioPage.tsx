@@ -6,6 +6,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
 import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
+import { buildApiExecutionHistoryView } from '../api-execution-history.js'
 import { resolveApiFindingProvenance } from '../api-finding-provenance-view.js'
 import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
@@ -315,6 +316,7 @@ function ApiWorkspace(props: {
   const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
   const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
+  const [historyDetailView, setHistoryDetailView] = useState<ReturnType<typeof buildApiExecutionHistoryView> | null>(null)
   const [findingProvenanceDetail, setFindingProvenanceDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
@@ -637,12 +639,46 @@ function ApiWorkspace(props: {
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
   const loadHistoryDetail = async (id: string) => {
+    setHistoryDetailView(null)
     try {
       const response = await fetch(`/api/test-studio/history?id=${encodeURIComponent(id)}`)
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '读取执行详情失败')
       setHistoryDetail(JSON.stringify(result, null, 2))
-    } catch (error) { setHistoryDetail(error instanceof Error ? error.message : String(error)) }
+      const initialView = buildApiExecutionHistoryView(result)
+      if (!initialView) { setHistoryDetailView(null); return }
+      let workflowSnapshot: unknown
+      const requestAssetSnapshots: Record<string, { version: number; snapshot?: unknown }> = {}
+      if (initialView.apiWorkflowAssetId && initialView.apiWorkflowAssetVersion && initialView.projectId) {
+        try {
+          const workflowResponse = await fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(initialView.projectId) + '&assetId=' + encodeURIComponent(initialView.apiWorkflowAssetId))
+          const workflowResult = await workflowResponse.json()
+          if (workflowResponse.ok) {
+            const revision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === initialView.apiWorkflowAssetVersion)
+            workflowSnapshot = revision?.snapshot
+          }
+        } catch { /* The view marks an unavailable exact revision as missing; it never substitutes the current revision. */ }
+      }
+      const refs = workflowSnapshot && typeof workflowSnapshot === 'object'
+        && Array.isArray((workflowSnapshot as { requestAssetRefs?: unknown }).requestAssetRefs)
+        ? (workflowSnapshot as { requestAssetRefs: Array<{ id?: unknown; version?: unknown }> }).requestAssetRefs : []
+      const assetRefs = refs.length ? refs : initialView.apiAssetId && initialView.apiAssetVersion
+        ? [{ id: initialView.apiAssetId, version: initialView.apiAssetVersion }] : []
+      await Promise.all(assetRefs.filter((item): item is { id: string; version: number } =>
+        typeof item.id === 'string' && typeof item.version === 'number').map(async item => {
+        try {
+          const assetResponse = await fetch('/api/test-studio/api-request-assets?projectId=' + encodeURIComponent(initialView.projectId ?? '') + '&assetId=' + encodeURIComponent(item.id))
+          const assetResult = await assetResponse.json()
+          if (!assetResponse.ok) return
+          const revision = (assetResult.revisions ?? []).find((candidate: { version: number }) => candidate.version === item.version)
+          if (revision?.snapshot) requestAssetSnapshots[item.id] = { version: item.version, snapshot: revision.snapshot }
+        } catch { /* Missing exact snapshots are surfaced per step below. */ }
+      }))
+      setHistoryDetailView(buildApiExecutionHistoryView(result, { workflowSnapshot, requestAssetSnapshots }) ?? null)
+    } catch (error) {
+      setHistoryDetail(error instanceof Error ? error.message : String(error))
+      setHistoryDetailView(null)
+    }
   }
 
   const loadFindingProvenance = async (finding: typeof apiFindings[number]) => {
@@ -925,7 +961,22 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
       {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
-      {historyDetail && <div className={css.editorField}><label>执行详情（脱敏后的事件、响应和断言）</label><pre>{historyDetail}</pre></div>}
+      {historyDetailView && <div className={css.editorField}>
+        <label>执行步骤与历史资产快照</label>
+        <p className={css.apiStatus}>执行 {historyDetailView.id} · {historyDetailView.status} · {historyDetailView.durationMs} ms
+          {historyDetailView.comparisonOfExecutionId ? ' · 对比来源 ' + historyDetailView.comparisonOfExecutionId : ''}
+          {historyDetailView.apiWorkflowAssetId ? ' · 工作流 ' + historyDetailView.apiWorkflowAssetId + ' v' + (historyDetailView.apiWorkflowAssetVersion ?? '未记录') + '（' + (historyDetailView.workflowRevisionStatus === 'available' ? '已还原精确快照' : '历史版本缺失，未使用当前版本替代') + '）' : ' · 未记录工作流版本'}
+        </p>
+        {historyDetailView.steps.length === 0 ? <p className={css.apiWarning}>历史记录没有可解析的逐步骤断言事件；不会推测步骤结果。</p> : historyDetailView.steps.map(step => <article className={css.historyItem} key={step.requestId + ':' + step.index}>
+          <span className={css.capabilityDot} /><span>
+            <strong>步骤 {step.index + 1} · {step.requestId} · {step.passed ? '通过' : '失败'} · HTTP {step.actualStatus ?? '—'} · {step.durationMs ?? '—'} ms</strong>
+            <small>请求资产：{step.assetId ?? step.requestId} v{step.assetVersion ?? '未记录'} · {step.assetRevisionStatus === 'available' ? '精确历史快照已还原' : step.assetRevisionStatus === 'missing' ? '历史资产版本缺失，未回退到最新版本' : '执行记录未保存资产版本引用'}</small>
+            {step.assetName && <small>历史请求：{step.assetName} · {step.method ?? '—'} {step.url ?? '—'}</small>}
+            {step.assertions.length === 0 ? <small>该步骤没有持久化断言结果。</small> : step.assertions.map(assertion => <small key={assertion.id}>{assertion.passed ? '✓' : '✕'} 断言 {assertion.id} · 实际 {JSON.stringify(assertion.actual) ?? 'undefined'}{assertion.expected !== undefined ? ' · 预期 ' + JSON.stringify(assertion.expected) : ''}{assertion.message ? ' · ' + assertion.message : ''}</small>)}
+          </span>
+        </article>)}
+      </div>}
+      {historyDetail && <details className={css.editorField}><summary>查看原始执行事件（脱敏）</summary><pre>{historyDetail}</pre></details>}
       {findingProvenanceDetail && <div className={css.editorField}><label>问题来源追溯（固定请求/工作流版本，不回退到当前版本猜测）</label><pre>{findingProvenanceDetail}</pre></div>}
     </section>
     <section className={css.hostPolicy}><div><strong>Host 网络授权</strong><p>执行目标由 Desktop Host 的 AI_TEST_STUDIO_ALLOWED_ORIGINS 配置控制，Renderer 无权自行扩大白名单。内网、loopback 和特殊用途 IP 默认拒绝；仅在明确授权时额外设置 AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK=true。</p></div><span>Host-owned policy · default deny</span></section>
