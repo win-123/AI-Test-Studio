@@ -23,6 +23,7 @@ import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
+import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -1786,9 +1787,18 @@ export async function apply(ctx: Context): Promise<void> {
           if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, current))) return jsonError('A workflow step does not match its referenced request asset revision.', 409)
         }
       }
-      const selectedApiAsset = requestedApiAssetId ? api_request_assets.get(requestedApiAssetId) : undefined
-      if (requestedApiAssetId && (!selectedApiAsset || selectedApiAsset.projectId !== requestedProjectId
-        || requestedApiAssetVersion !== selectedApiAsset.version)) return jsonError('The selected API request asset version is unavailable or does not belong to this project.', 409)
+      const selectedApiAssetResolution = requestedApiAssetId && requestedProjectId && requestedApiAssetVersion !== undefined
+        ? resolveApiRequestAssetRevision(
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+          requestedProjectId, requestedApiAssetId, requestedApiAssetVersion,
+        )
+        : undefined
+      if (requestedApiAssetId && (!selectedApiAssetResolution || selectedApiAssetResolution.status !== 'available')) {
+        return jsonError('The selected API request asset revision is unavailable, ambiguous, or does not belong to this project.', 409)
+      }
+      const selectedApiAsset = selectedApiAssetResolution?.status === 'available'
+        ? selectedApiAssetResolution.snapshot as unknown as StoredApiRequestAsset
+        : undefined
       if (selectedApiAsset && (value.steps.length !== 1 || !matchesApiRequestAssetStep(value.steps[0] as ApiReplayStep, selectedApiAsset))) return jsonError('The executed API step does not match the selected request asset revision.', 409)
       const selectedProject = requestedProjectId ? projects.get(requestedProjectId) : undefined
       if (requestedProjectId && !selectedProject) return jsonError('Selected project was not found.', 404)
