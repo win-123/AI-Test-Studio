@@ -96,7 +96,7 @@ export class ApiReplayExecutor implements TestExecutor {
         }
         const url = interpolateTemplate(request.url, variables);
         const body = request.body === undefined ? undefined : interpolateTemplate(request.body, variables);
-        yield event('log', { level: 'info', message: `Request ${index + 1}/${requests.length}: ${request.method.toUpperCase()} ${new URL(url).origin}`, data: { requestId: request.id } });
+        yield event('log', { level: 'info', message: `Request ${index + 1}/${requests.length}: ${request.method.toUpperCase()} ${new URL(url).origin}`, data: { requestId: request.id, stepId: request.stepId ?? request.id } });
         const replayRequest: ReplayRequest = {
           id: request.id,
           method: request.method,
@@ -117,7 +117,7 @@ export class ApiReplayExecutor implements TestExecutor {
         const stepPassed = response.passed && evaluation.assertions.every((item) => item.passed);
         Object.assign(variables, evaluation.extracted);
         if (stepPassed) passed += 1;
-        yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, stepId: request.id, passed: stepPassed, expectedStatus: request.expectedStatus, actualStatus: response.status, durationMs: response.durationMs, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
+        yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, stepId: request.stepId ?? request.id, passed: stepPassed, expectedStatus: request.expectedStatus, actualStatus: response.status, durationMs: response.durationMs, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
         yield event('progress', { progress: { current: index + 1, total: requests.length, label: 'API requests' } });
       }
       const allPassed = passed === requests.length;
