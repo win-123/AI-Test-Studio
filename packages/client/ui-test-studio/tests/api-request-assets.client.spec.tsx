@@ -60,3 +60,51 @@ it('persists a project API request collection and executes the exact saved asset
   fireEvent.click(screen.getByRole('button', { name: '执行请求并保存记录' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/workflow', expect.objectContaining({ method: 'POST' })))
 })
+
+it('saves a multi-step API workflow revision and links execution history to that revision', async () => {
+  const project = { id: 'payments', name: 'Payments' }
+  let requestAsset: { id: string; version: number; request: Record<string, unknown> } | undefined
+  let workflowAsset: { id: string; name: string; version: number; steps: unknown[]; requestAssetRefs: Array<{id:string;version:number}> } | undefined
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
+    if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: requestAsset ? [{ ...requestAsset }] : [] })
+    if (url.startsWith('/api/test-studio/api-request-assets?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: workflowAsset ? [workflowAsset] : [] })
+    if (url.startsWith('/api/test-studio/api-workflows?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
+    if (url === '/api/test-studio/api-request-assets' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { requests: Array<Record<string, unknown>> }
+      const request = body.requests[0]!
+      requestAsset = { id: String(request.id), version: (requestAsset?.version ?? 0) + 1, request }
+      return jsonResponse({ assets: [{ ...requestAsset }] })
+    }
+    if (url === '/api/test-studio/api-workflows' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { projectId: string; name: string; steps: unknown[] }
+      expect(body.projectId).toBe('payments')
+      expect(body.steps).toHaveLength(1)
+      workflowAsset = { id: 'apiwf-payments', name: body.name, version: (workflowAsset?.version ?? 0) + 1, steps: body.steps, requestAssetRefs: [{ id: requestAsset!.id, version: requestAsset!.version }] }
+      return jsonResponse({ workflow: workflowAsset })
+    }
+    if (url === '/api/test-studio/workflow') {
+      const body = JSON.parse(String(init?.body)) as { projectId: string; apiWorkflowAssetId: string; apiWorkflowAssetVersion: number; steps: unknown[] }
+      expect(body.projectId).toBe('payments')
+      expect(body.apiWorkflowAssetId).toBe('apiwf-payments')
+      expect(body.apiWorkflowAssetVersion).toBe(1)
+      expect(body.steps).toEqual(workflowAsset?.steps)
+      return jsonResponse({ run: { id: 'api-workflow-run-1', status: 'passed', apiWorkflowAssetId: body.apiWorkflowAssetId, apiWorkflowAssetVersion: body.apiWorkflowAssetVersion } })
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  await screen.findByRole('option', { name: 'Payments' })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联测试项目' }), { target: { value: 'payments' } })
+  fireEvent.click(screen.getByRole('button', { name: '新建请求' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存请求集合' }))
+  await waitFor(() => expect(requestAsset).toBeDefined())
+  fireEvent.click(screen.getByRole('button', { name: '保存工作流版本' }))
+  await waitFor(() => expect(workflowAsset?.version).toBe(1))
+  fireEvent.click(screen.getByRole('button', { name: '执行工作流（1 步）' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/workflow', expect.objectContaining({ method: 'POST' })))
+})
