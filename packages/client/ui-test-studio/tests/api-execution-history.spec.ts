@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildApiExecutionHistoryView } from '../src/api-execution-history.js'
+import { buildApiExecutionHistoryView, buildApiExecutionRunDiff } from '../src/api-execution-history.js'
 
 describe('buildApiExecutionHistoryView', () => {
   it('restores exact request asset snapshots for each workflow step', () => {
@@ -29,6 +29,28 @@ describe('buildApiExecutionHistoryView', () => {
         { index: 1, requestId: 'payment', passed: false, actualStatus: 500, assetVersion: 4, assetRevisionStatus: 'missing', assertions: [{ id: 'created', passed: false, message: 'must create' }] },
       ],
     })
+  })
+
+  it('compares two complete executions by request step and assertion identity', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'before', status: 'failed' }, events: [
+      { type: 'assertion', data: { requestId: 'login', passed: true, actualStatus: 200, assertions: [{ id: 'token', passed: true, actual: 'present' }] } },
+      { type: 'assertion', data: { requestId: 'payment', passed: false, actualStatus: 500, assertions: [{ id: 'created', passed: false, actual: false, expected: true }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'login', passed: true, actualStatus: 200, assertions: [{ id: 'token', passed: true, actual: 'present' }] } },
+      { type: 'assertion', data: { requestId: 'payment', passed: true, actualStatus: 201, assertions: [{ id: 'created', passed: true, actual: true, expected: true }] } },
+      { type: 'assertion', data: { requestId: 'receipt', passed: true, actualStatus: 200, assertions: [] } },
+    ] })
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff).toMatchObject({
+      beforeExecutionId: 'before', afterExecutionId: 'after',
+      steps: [
+        { requestId: 'login', statusChanged: false, assertions: [{ id: 'token', changed: false }] },
+        { requestId: 'payment', statusChanged: true, assertions: [{ id: 'created', changed: true }] },
+        { requestId: 'receipt', statusChanged: true, before: undefined, after: { passed: true } },
+      ],
+    })
+    expect(buildApiExecutionRunDiff(undefined, after)).toBeUndefined()
   })
 
   it('uses a direct single-request version and does not invent missing versions', () => {
