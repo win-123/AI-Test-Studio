@@ -159,8 +159,9 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             setApiResponse('')
           }}
           onSelect={setSelectedRequest}
+          onReplace={(items) => { setApiRequests(items); setSelectedRequest(0) }}
           onChange={(updated) => setApiRequests(previous => previous.map((item, index) => index === selectedRequest ? updated : item))}
-          onRun={async (request, selectedProjectId, selectedEnvironmentId, assertions) => {
+          onRun={async (request, selectedProjectId, selectedEnvironmentId, assertions, assetVersion) => {
             setApiBusy(true); setApiResponse(''); setApiStatus('正在通过 Desktop Host 执行并保存请求记录…')
             try {
               const headers = Object.fromEntries(request.headers.filter(item => !item.redacted).map(item => {
@@ -169,6 +170,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
               }))
               const response = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
                 name: request.name, projectId: selectedProjectId, environmentId: selectedEnvironmentId || undefined,
+                apiAssetId: request.id, apiAssetVersion: assetVersion,
                 steps: [{
                   id: request.id, method: request.method, url: request.url, headers,
                   ...(request.body?.text ? { body: request.body.text } : {}),
@@ -287,7 +289,8 @@ function Capability({ label, value }: { label: string; value: string }): ReactNo
 function ApiWorkspace(props: {
   requests: ApiRequestCase[]; selectedIndex: number; status: string; busy: boolean; response: string
   onImport(event: ChangeEvent<HTMLInputElement>): void; onNew(): void; onSelect(index: number): void
-  onChange(request: ApiRequestCase): void; onRun(request: ApiRequestCase, projectId: string, environmentId: string, assertions: unknown[]): Promise<void>
+  onChange(request: ApiRequestCase): void; onReplace(requests: ApiRequestCase[]): void
+  onRun(request: ApiRequestCase, projectId: string, environmentId: string, assertions: unknown[], assetVersion: number): Promise<void>
 }): ReactNode {
   const request = props.requests[props.selectedIndex]
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string; baseUrl: string; variables: Record<string, unknown> }>>([])
@@ -308,6 +311,9 @@ function ApiWorkspace(props: {
   const [workflowOutput, setWorkflowOutput] = useState('')
   const [historyDetail, setHistoryDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
+  const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
+  const [assetBusy, setAssetBusy] = useState(false)
+  const collectionId = projectId ? `api-${projectId}` : ''
 
   useEffect(() => {
     let alive = true
@@ -328,6 +334,44 @@ function ApiWorkspace(props: {
     }).catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
   }, [])
+
+  useEffect(() => {
+    if (!projectId) { setRequestAssets([]); return }
+    let alive = true
+    void fetch(`/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&collectionId=${encodeURIComponent(collectionId)}`)
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 请求集合失败'); return result as { assets?: Array<{ id: string; version: number; request: ApiRequestCase }> } })
+      .then(result => { if (!alive) return; const assets = result.assets ?? []; setRequestAssets(assets); if (assets.length) props.onReplace(assets.map(item => item.request)) })
+      .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  const saveRequestCollection = async () => {
+    if (!projectId || !props.requests.length) { setSettingsMessage('请选择项目并至少准备一个 API 请求。'); return }
+    setAssetBusy(true)
+    try {
+      const sourceType = props.requests.some(item => item.source?.format === 'openapi') ? 'openapi'
+        : props.requests.some(item => item.source?.format === 'har') ? 'har' : 'manual'
+      const response = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, collectionId, sourceType, sourceMetadata: { importedCount: props.requests.length }, requests: props.requests }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存 API 请求集合失败')
+      setRequestAssets(result.assets ?? [])
+      setSettingsMessage(`已保存 ${result.assets?.length ?? 0} 个 API 请求资产；再次保存将递增版本。`)
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setAssetBusy(false) }
+  }
+  const deleteSelectedRequestAsset = async () => {
+    if (!request || !projectId) return
+    try {
+      const response = await fetch('/api/test-studio/api-request-assets', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, id: request.id }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除 API 请求资产失败')
+      setRequestAssets(previous => previous.filter(item => item.id !== request.id))
+      props.onReplace(props.requests.filter(item => item.id !== request.id))
+      props.onSelect(Math.max(0, props.selectedIndex - 1))
+      setSettingsMessage('请求资产已删除。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
 
   useEffect(() => {
     const steps = props.requests.map(item => ({
@@ -411,7 +455,9 @@ function ApiWorkspace(props: {
     try {
       const assertions = JSON.parse(assertionsJson) as unknown
       if (!Array.isArray(assertions)) throw new Error('响应断言必须是 JSON 数组。')
-      await props.onRun(request, projectId, environmentId, assertions)
+      const asset = requestAssets.find(item => item.id === request.id)
+      if (!asset) throw new Error('请先保存请求集合，再执行请求以确保历史记录可追溯到资产版本。')
+      await props.onRun(request, projectId, environmentId, assertions, asset.version)
       const refreshed = await fetch('/api/test-studio/state').then(async response => {
         if (!response.ok) throw new Error('执行已提交，但刷新历史记录失败。')
         return response.json() as Promise<{ history?: typeof history }>
@@ -426,12 +472,13 @@ function ApiWorkspace(props: {
       <div className={css.apiActions}>
         <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
-        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId} onClick={() => void runSelectedRequest()}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
+        <button className={css.secondaryButton} type="button" disabled={!projectId || !props.requests.length || assetBusy} onClick={() => void saveRequestCollection()}>{assetBusy ? '保存中…' : '保存请求集合'}</button>
+        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId || !requestAssets.some(item => item.id === request.id)} onClick={() => void runSelectedRequest()}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
       </div>
     </section>
     <section className={css.apiWorkspace}>
       <aside className={css.requestList}>
-        <div className={css.listHeading}>请求列表 <span>{props.requests.length}</span></div>
+        <div className={css.listHeading}>请求列表 <span>{props.requests.length} · 已保存 {requestAssets.length}</span></div>
         {props.requests.length === 0 ? <div className={css.apiEmpty}>尚无请求<br/>导入 HAR 或新建请求</div> : props.requests.map((item, index) =>
           <button type="button" key={item.id} onClick={() => props.onSelect(index)} className={`${css.requestItem} ${index === props.selectedIndex ? css.requestSelected : ''}`}>
             <strong>{item.method}</strong><span>{item.name}</span>{item.reviewRequired && <i title="需要人工检查">!</i>}
@@ -439,7 +486,7 @@ function ApiWorkspace(props: {
       </aside>
       <div className={css.requestEditor}>
         {!request ? <div className={css.apiEmpty}>选择一个请求开始编辑</div> : <>
-          <div className={css.requestName}>{request.name}</div>
+          <div className={css.requestName}>{request.name} <button className={css.secondaryButton} type="button" onClick={() => void deleteSelectedRequestAsset()} disabled={!requestAssets.some(item => item.id === request.id)}>删除已保存请求</button></div>
           <div className={css.urlRow}>
             <select aria-label="HTTP Method" value={request.method} onChange={event => update({ method: event.target.value })}>{['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].map(method => <option key={method}>{method}</option>)}</select>
             <input aria-label="Request URL" value={request.url} onChange={event => update({ url: event.target.value })} />
