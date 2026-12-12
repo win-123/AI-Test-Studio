@@ -392,8 +392,12 @@ function ApiWorkspace(props: {
       const savedDraft = draftResult.assets?.[0]
       if (!savedDraft) throw new Error('Host 未返回已保存的修正草稿。')
       setRequestAssets(previous => [...previous.filter(item => item.id !== savedDraft.id), savedDraft])
-      const { derivedFromFindingId: _findingSource, derivedFromRequestAssetId: _assetSource, derivedFromRequestAssetVersion: _assetVersion, ...stepRequest } = draftRequest
-      const step = { ...(originalStep ?? {}), ...stepRequest, id: savedDraft.id }
+      const headers = Object.fromEntries(draftRequest.headers.filter(header => !header.redacted).map(header => {
+        const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(header.value)
+        return [header.name, secret ? { $secret: secret[1] } : header.value]
+      }))
+      const step = { ...(originalStep ?? {}), id: savedDraft.id, method: draftRequest.method, url: draftRequest.url, headers,
+        ...(draftRequest.body?.text ? { body: draftRequest.body.text } : {}) }
       const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
           apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, steps: [step] }) })
