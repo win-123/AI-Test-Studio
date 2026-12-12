@@ -292,3 +292,32 @@ it('creates an immutable correction request from a failed finding and reruns its
   expect(await screen.findByText(/1\/1 通过 · 14 ms/)).toBeTruthy()
   expect(correction?.id).not.toBe(request.id)
 })
+
+
+it('restores the exact finding request revision as a new independent draft without changing the source asset', async () => {
+  const project = { id: 'payments', name: 'Payments' }
+  const finding = { id: 'api-finding-00000000-0000-4000-8000-000000000001', title: 'Payment failed', description: 'status assertion failed', status: 'open' as const, executionId: 'run-old', requestAssetId: 'payment-create', requestAssetVersion: 4, stepIndex: 0 }
+  const restored = { id: 'api-restore-00000000-0000-4000-8000-000000000002', version: 1, request: { id: 'api-restore-00000000-0000-4000-8000-000000000002', name: 'Create payment（历史恢复草稿）', method: 'POST', url: 'https://api.example.test/payments', headers: [], source: { format: 'har', entryIndex: 0 }, reviewRequired: true, warnings: [] } }
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
+    if (url === '/api/test-studio/api-findings?projectId=payments') return jsonResponse({ findings: [finding] })
+    if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: [] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [] })
+    if (url === '/api/test-studio/api-request-assets/restore' && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ projectId: 'payments', assetId: 'payment-create', version: 4 })
+      return jsonResponse({ asset: restored, restoredFrom: { assetId: 'payment-create', version: 4 } }, 201)
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  await screen.findByRole('option', { name: 'Payments' })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联测试项目' }), { target: { value: 'payments' } })
+  await screen.findByText(/Payment failed · open/)
+  fireEvent.click(screen.getByRole('button', { name: '恢复原请求版本为独立草稿' }))
+  await screen.findByText(/已从 payment-create v4 恢复为独立草稿/)
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/api-request-assets/restore', expect.objectContaining({ method: 'POST' }))
+  expect(screen.getByText(/原始资产未修改/)).toBeTruthy()
+})
