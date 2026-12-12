@@ -194,8 +194,8 @@ it('creates and updates a durable finding from a failed API workflow step', asyn
     if (url.startsWith('/api/test-studio/api-workflows?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
     if (url === '/api/test-studio/workflow') return jsonResponse({ run: { id: 'api-run-failed', status: 'failed', message: 'status assertion failed', total: 1, passed: 0, failed: 1, durationMs: 23 }, events: [{ type: 'assertion', data: { requestId: request.id, passed: false, actualStatus: 500, durationMs: 23, assertions: [{ id: 'status-ok', passed: false, message: 'status equals 200', actual: 500, expected: 200 }] } }] })
     if (url === '/api/test-studio/api-findings' && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { projectId: string; executionId: string; stepIndex: number }
-      expect(body).toEqual({ projectId: 'payments', executionId: 'api-run-failed', stepIndex: 0 })
+      const body = JSON.parse(String(init.body)) as { projectId: string; executionId: string; requestId: string }
+      expect(body).toEqual({ projectId: 'payments', executionId: 'api-run-failed', requestId: request.id })
       executionId = body.executionId
       finding = { id: 'api-finding-1', title: 'API step failed', description: 'status equals 200', status: 'open', executionId, requestAssetId: request.id, requestAssetVersion: 1 }
       return jsonResponse({ finding }, 201)
