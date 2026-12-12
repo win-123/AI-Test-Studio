@@ -161,18 +161,28 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
           }}
           onSelect={setSelectedRequest}
           onChange={(updated) => setApiRequests(previous => previous.map((item, index) => index === selectedRequest ? updated : item))}
-          onRun={async () => {
-            if (!currentRequest) return
-            setApiBusy(true); setApiResponse(''); setApiStatus('正在通过 Desktop Host 执行请求…')
+          onRun={async (request, selectedProjectId, selectedEnvironmentId, assertions) => {
+            setApiBusy(true); setApiResponse(''); setApiStatus('正在通过 Desktop Host 执行并保存请求记录…')
             try {
-              const response = await fetch('/api/test-studio/replay', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-                id: currentRequest.id, method: currentRequest.method, url: currentRequest.url,
-                headers: Object.fromEntries(currentRequest.headers.filter(item => !item.redacted).map(item => [item.name, item.value])),
-                body: currentRequest.body?.text, expectedStatus: currentRequest.expectedResponse?.status,
+              const headers = Object.fromEntries(request.headers.filter(item => !item.redacted).map(item => {
+                const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(item.value)
+                return [item.name, secret ? { $secret: secret[1] } : item.value]
+              }))
+              const response = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+                name: request.name, projectId: selectedProjectId, environmentId: selectedEnvironmentId || undefined,
+                steps: [{
+                  id: request.id, method: request.method, url: request.url, headers,
+                  ...(request.body?.text ? { body: request.body.text } : {}),
+                  ...(request.expectedResponse?.status ? { expectedStatus: request.expectedResponse.status } : {}),
+                  ...(assertions.length ? { assertions } : {}),
+                }],
               }) })
               const result = await response.json()
               if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
-              setApiResponse(JSON.stringify(result, null, 2)); setApiStatus(result.passed ? '请求完成：断言通过' : '请求完成：断言未通过')
+              setApiResponse(JSON.stringify(result, null, 2))
+              setApiStatus(result.run?.status === 'passed' ? '请求完成：断言通过，执行记录已保存' : `请求完成：${result.run?.status ?? '未知状态'}，执行记录已保存`)
+              const refreshed = await fetch('/api/test-studio/state').then(value => value.json()) as { history?: Array<{ id: string; projectId?: string; scenarioId?: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }> }
+              setApiHistoryRefresh(refreshed.history ?? [])
             } catch (error) { setApiStatus(`执行未完成：${error instanceof Error ? error.message : String(error)}`) }
             finally { setApiBusy(false) }
           }}
@@ -280,7 +290,7 @@ function Capability({ label, value }: { label: string; value: string }): ReactNo
 function ApiWorkspace(props: {
   requests: ApiRequestCase[]; selectedIndex: number; status: string; busy: boolean; response: string
   onImport(event: ChangeEvent<HTMLInputElement>): void; onNew(): void; onSelect(index: number): void
-  onChange(request: ApiRequestCase): void; onRun(): void
+  onChange(request: ApiRequestCase): void; onRun(request: ApiRequestCase, projectId: string, environmentId: string, assertions: unknown[]): Promise<void>
 }): ReactNode {
   const request = props.requests[props.selectedIndex]
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string; baseUrl: string; variables: Record<string, unknown> }>>([])
@@ -295,6 +305,7 @@ function ApiWorkspace(props: {
   const [secretName, setSecretName] = useState('API Token')
   const [secretValue, setSecretValue] = useState('')
   const [workflowJson, setWorkflowJson] = useState('[]')
+  const [assertionsJson, setAssertionsJson] = useState('[]')
   const [workflowBusy, setWorkflowBusy] = useState(false)
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
@@ -405,7 +416,7 @@ function ApiWorkspace(props: {
       <div className={css.apiActions}>
         <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
-        <button className={css.primaryButton} type="button" disabled={!request || props.busy} onClick={props.onRun}>{props.busy ? '执行中…' : '执行请求'}</button>
+        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId} onClick={() => { try { const assertions = JSON.parse(assertionsJson) as unknown; if (!Array.isArray(assertions)) throw new Error('断言必须是 JSON 数组'); void props.onRun(request!, projectId, environmentId, assertions) } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) } }}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
       </div>
     </section>
     <section className={css.apiWorkspace}>
@@ -428,6 +439,7 @@ function ApiWorkspace(props: {
           </div>
           <div className={css.editorField}><label>Request Body</label><textarea rows={7} value={request.body?.text ?? ''} placeholder="JSON / text request body" onChange={event => update({ body: { mimeType: 'application/json', text: event.target.value, redacted: false } })} /></div>
           <div className={css.editorField}><label>预期 HTTP 状态码</label><input type="number" min="100" max="599" value={request.expectedResponse?.status ?? 200} onChange={event => update({ expectedResponse: { status: Number(event.target.value) } })} /></div>
+          <div className={css.editorField}><label>额外响应断言 JSON（status / header / json）</label><textarea rows={5} spellCheck={false} aria-label="响应断言 JSON" value={assertionsJson} onChange={event => setAssertionsJson(event.target.value)} placeholder='[{"id":"body-id","source":"json","path":"$.data.id","operator":"exists"}]' /></div>
           {request.warnings.length > 0 && <div className={css.apiWarning}>{request.warnings.join('；')}。敏感字段已脱敏，请人工检查并重新填写。</div>}
         </>}
       </div>
@@ -457,7 +469,7 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
-      <div className={css.editorField}><label>关联测试项目（可选）</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">不关联项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+      <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
       <div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
       <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
