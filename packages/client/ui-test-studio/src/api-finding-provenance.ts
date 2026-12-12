@@ -16,7 +16,7 @@ export function resolveApiWorkflowStepIndex(
       if (!step || typeof step !== 'object' || Array.isArray(step)) continue
       if ('stepId' in step && typeof step.stepId === 'string') {
         hasStableIdentities = true
-        if (step.stepId === stepId) stableMatches.push(index)
+        if (step.stepId === stepId && 'id' in step && step.id === requestAssetId) stableMatches.push(index)
       }
     }
     if (stableMatches.length > 1) return -1
