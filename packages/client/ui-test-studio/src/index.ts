@@ -436,7 +436,10 @@ export async function apply(ctx: Context): Promise<void> {
         let draftProvenance: { derivedFromFindingId: string; derivedFromRequestAssetId: string; derivedFromRequestAssetVersion: number } | undefined
         if (candidate.derivedFromFindingId !== undefined) {
           if (typeof candidate.derivedFromFindingId !== 'string' || typeof candidate.derivedFromRequestAssetId !== 'string'
-            || !Number.isInteger(candidate.derivedFromRequestAssetVersion) || current) return jsonError('A correction draft must be a new immutable request asset.')
+            || !Number.isInteger(candidate.derivedFromRequestAssetVersion)) return jsonError('Correction draft provenance is incomplete.')
+          if (current && (current.derivedFromFindingId !== candidate.derivedFromFindingId
+            || current.derivedFromRequestAssetId !== candidate.derivedFromRequestAssetId
+            || current.derivedFromRequestAssetVersion !== candidate.derivedFromRequestAssetVersion)) return jsonError('A correction draft cannot be detached from or reassigned to its source finding.', 409)
           const finding = api_test_findings.get(candidate.derivedFromFindingId)
           if (!finding || finding.projectId !== value.projectId || finding.requestAssetId !== candidate.derivedFromRequestAssetId
             || finding.requestAssetVersion !== candidate.derivedFromRequestAssetVersion) return jsonError('Correction draft provenance does not match its source finding.', 409)
