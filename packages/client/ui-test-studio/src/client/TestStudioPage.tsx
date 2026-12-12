@@ -295,7 +295,7 @@ function ApiWorkspace(props: {
   const request = props.requests[props.selectedIndex]
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string; baseUrl: string; variables: Record<string, unknown> }>>([])
   const [secrets, setSecrets] = useState<Array<{ id: string; name: string }>>([])
-  const [history, setHistory] = useState<Array<{ id: string; projectId?: string; scenarioId?: string; apiAssetId?: string; apiAssetVersion?: number; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
+  const [history, setHistory] = useState<Array<{ id: string; projectId?: string; scenarioId?: string; apiAssetId?: string; apiAssetVersion?: number; apiWorkflowAssetId?: string; apiWorkflowAssetVersion?: number; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [environmentId, setEnvironmentId] = useState('')
@@ -314,6 +314,9 @@ function ApiWorkspace(props: {
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
   const [assetHistory, setAssetHistory] = useState<Array<{ version: number; changedAt: string; snapshot: { name: string } }>>([])
   const [assetBusy, setAssetBusy] = useState(false)
+  const [workflowAssets, setWorkflowAssets] = useState<Array<{ id: string; name: string; version: number; steps: unknown[]; requestAssetRefs: Array<{id:string;version:number}> }>>([])
+  const [selectedWorkflowAssetId, setSelectedWorkflowAssetId] = useState('')
+  const [workflowAssetBusy, setWorkflowAssetBusy] = useState(false)
   const collectionId = projectId ? `api-${projectId}` : ''
 
   useEffect(() => {
@@ -335,6 +338,42 @@ function ApiWorkspace(props: {
     }).catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
   }, [])
+
+
+  useEffect(() => {
+    if (!projectId) { setWorkflowAssets([]); setSelectedWorkflowAssetId(''); return }
+    let alive = true
+    void fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 工作流失败'); return result as { workflows?: typeof workflowAssets } })
+      .then(result => { if (alive) setWorkflowAssets(result.workflows ?? []) })
+      .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  const saveWorkflowAsset = async () => {
+    if (!projectId) { setSettingsMessage('请选择项目后保存 API 工作流。'); return }
+    try {
+      const steps = JSON.parse(workflowJson) as unknown
+      if (!Array.isArray(steps) || steps.length < 1 || steps.length > 100) throw new Error('工作流必须包含 1–100 个步骤。')
+      setWorkflowAssetBusy(true)
+      const existing = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+      const response = await fetch('/api/test-studio/api-workflows', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, ...(existing ? { id: existing.id } : {}), name: existing?.name ?? 'API 工作流', steps }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存 API 工作流失败')
+      const saved = result.workflow as typeof workflowAssets[number]
+      setWorkflowAssets(previous => [...previous.filter(item => item.id !== saved.id), saved])
+      setSelectedWorkflowAssetId(saved.id)
+      setSettingsMessage('已保存工作流 v' + saved.version + '，包含 ' + saved.steps.length + ' 个步骤和 ' + saved.requestAssetRefs.length + ' 个请求资产引用。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setWorkflowAssetBusy(false) }
+  }
+  const loadWorkflowAsset = () => {
+    const asset = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+    if (!asset) return
+    setWorkflowJson(JSON.stringify(asset.steps, null, 2))
+    setSettingsMessage('已载入工作流 v' + asset.version + '；执行前请确认引用的请求资产版本仍然有效。')
+  }
 
   useEffect(() => {
     if (!projectId) { setRequestAssets([]); return }
@@ -455,7 +494,9 @@ function ApiWorkspace(props: {
     workflowAbortRef.current = controller
     try {
       const steps = JSON.parse(workflowJson) as unknown
-      const response = await fetch('/api/test-studio/workflow', { method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'API 工作流', projectId: projectId || undefined, environmentId: environmentId || undefined, steps }) })
+      const savedWorkflow = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+      if (!savedWorkflow || JSON.stringify(savedWorkflow.steps) !== JSON.stringify(steps)) throw new Error('请先保存当前工作流内容，再执行以确保历史记录关联正确版本。')
+      const response = await fetch('/api/test-studio/workflow', { method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: savedWorkflow.name, projectId, environmentId: environmentId || undefined, apiWorkflowAssetId: savedWorkflow.id, apiWorkflowAssetVersion: savedWorkflow.version, steps }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
       setWorkflowOutput(JSON.stringify(result, null, 2))
@@ -544,13 +585,13 @@ function ApiWorkspace(props: {
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
       <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select aria-label="关联测试项目" value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div><p className={css.apiStatus}>单请求执行必须关联项目；执行记录将保存到该项目，并出现在报告中心。</p>
-      <div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
-      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
+      <div className={css.editorField}><label>已保存工作流版本</label><div className={css.urlRow}><select aria-label="已保存 API 工作流" value={selectedWorkflowAssetId} onChange={event => setSelectedWorkflowAssetId(event.target.value)}><option value="">选择工作流</option>{workflowAssets.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={!selectedWorkflowAssetId} onClick={loadWorkflowAsset}>载入版本</button><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => void saveWorkflowAsset()}>{workflowAssetBusy ? "保存中…" : "保存工作流版本"}</button></div></div><div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
+      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length || !selectedWorkflowAssetId || JSON.stringify(workflowAssets.find(item => item.id === selectedWorkflowAssetId)?.steps) !== (() => { try { return JSON.stringify(JSON.parse(workflowJson)) } catch { return '' } })()} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
       <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
     </section>
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
-      {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
+      {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
       {historyDetail && <div className={css.editorField}><label>执行详情（脱敏后的事件、响应和断言）</label><pre>{historyDetail}</pre></div>}
     </section>
     <section className={css.hostPolicy}><div><strong>Host 网络授权</strong><p>执行目标由 Desktop Host 的 AI_TEST_STUDIO_ALLOWED_ORIGINS 配置控制，Renderer 无权自行扩大白名单。内网、loopback 和特殊用途 IP 默认拒绝；仅在明确授权时额外设置 AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK=true。</p></div><span>Host-owned policy · default deny</span></section>
