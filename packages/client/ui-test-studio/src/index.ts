@@ -27,7 +27,7 @@ import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
 import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference, resolveApiWorkflowRequestReferencesForSteps } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
-import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
+import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -49,7 +49,6 @@ export const name = 'ai-test-studio'
 export const inject = ['connection', 'credentials', 'storageDomain', 'agents']
 
 const MAX_REQUEST_BYTES = 1024 * 1024
-const MAX_EXECUTION_SNAPSHOT_BYTES = 512 * 1024
 const SECRET_PREFIX = 'secret-'
 const SENSITIVE_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
@@ -79,15 +78,6 @@ const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
 type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
-function sanitizeExecutionSnapshot<T>(snapshot: T, knownSecrets: Iterable<string>): T {
-  const serialized = JSON.stringify(snapshot)
-  if (typeof serialized !== 'string') throw new Error('Execution snapshot is not serializable.')
-  const sanitized = JSON.parse(redactText(serialized, knownSecrets)) as T
-  if (Buffer.byteLength(JSON.stringify(sanitized), 'utf8') > MAX_EXECUTION_SNAPSHOT_BYTES) {
-    throw new Error('The selected API workflow and request snapshots exceed the 512 KiB execution-history limit. Reduce the saved request payload before running.')
-  }
-  return sanitized
-}
 function redactText(body: string, knownSecrets: Iterable<string> = []): string {
   try {
     const parsed: unknown = JSON.parse(body)
@@ -1919,7 +1909,7 @@ export async function apply(ctx: Context): Promise<void> {
             selectedApiWorkflow.projectId, ref.id, ref.version,
           )
           if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
-          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: sanitizeExecutionSnapshot(revision.snapshot, knownSecrets) })
+          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: sanitizeApiExecutionHistorySnapshot(revision.snapshot, knownSecrets) ?? (() => { throw new Error('A request snapshot contains unsupported or oversized data.') })() })
           const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
           if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
             return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
@@ -1927,11 +1917,13 @@ export async function apply(ctx: Context): Promise<void> {
         }
       }
       const selectedApiWorkflowSnapshot = selectedApiWorkflow
-        ? sanitizeExecutionSnapshot(selectedApiWorkflow, knownSecrets)
+        ? sanitizeApiExecutionHistorySnapshot(selectedApiWorkflow, knownSecrets)
         : undefined
-      if (selectedApiWorkflowSnapshot) {
-        sanitizeExecutionSnapshot({ workflow: selectedApiWorkflowSnapshot, requests: selectedWorkflowRequestSnapshots }, knownSecrets)
-      }
+      if (selectedApiWorkflow && !selectedApiWorkflowSnapshot) return jsonError('The workflow snapshot contains unsupported or oversized data.', 413)
+      const boundedSnapshotSet = selectedApiWorkflowSnapshot
+        ? sanitizeApiExecutionHistorySnapshot({ workflow: selectedApiWorkflowSnapshot, requests: selectedWorkflowRequestSnapshots }, knownSecrets)
+        : undefined
+      if (selectedApiWorkflowSnapshot && !boundedSnapshotSet) return jsonError('The selected API workflow and request snapshots exceed the 512 KiB execution-history limit. Reduce the saved request payload before running.', 413)
       const selectedApiAssetResolution = requestedApiAssetId && requestedProjectId && requestedApiAssetVersion !== undefined
         ? resolveApiRequestAssetRevision(
           [...api_request_asset_history.entries()].map(([, item]) => item),
