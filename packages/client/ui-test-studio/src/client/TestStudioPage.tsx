@@ -8,6 +8,7 @@ import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.j
 import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
 import { buildApiExecutionHistoryView, buildApiExecutionRunDiff } from '../api-execution-history.js'
 import { resolveApiFindingProvenance } from '../api-finding-provenance-view.js'
+import { resolveApiFindingCorrectionSource } from '../api-finding-correction-source.js'
 import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
 
@@ -382,25 +383,23 @@ function ApiWorkspace(props: {
       const revisionsResult = await revisionsResponse.json()
       if (!revisionsResponse.ok) throw new Error(revisionsResult.error ?? '读取原始请求版本失败')
       const sourceRevision = (revisionsResult.revisions ?? []).find((item: { version: number }) => item.version === finding.requestAssetVersion)
-      if (!sourceRevision?.snapshot?.request) throw new Error('找不到问题记录引用的原始请求版本。')
-      const draftRequest = structuredClone(sourceRevision.snapshot.request) as ApiRequestCase & { derivedFromFindingId?: string; derivedFromRequestAssetId?: string; derivedFromRequestAssetVersion?: number }
+      let workflowRevision: { version: number; snapshot?: unknown } | undefined
+      if (finding.apiWorkflowAssetId !== undefined || finding.apiWorkflowAssetVersion !== undefined) {
+        if (!finding.apiWorkflowAssetId || !finding.apiWorkflowAssetVersion) throw new Error('问题记录缺少完整的工作流版本身份，已停止生成修正草稿。')
+        const workflowResponse = await fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.apiWorkflowAssetId))
+        const workflowResult = await workflowResponse.json()
+        if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取原始工作流版本失败')
+        workflowRevision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === finding.apiWorkflowAssetVersion)
+      }
+      const correctionSource = resolveApiFindingCorrectionSource(finding, sourceRevision, workflowRevision)
+      if (!correctionSource) throw new Error('找不到问题记录引用的精确请求/工作流版本，或步骤身份不匹配；已停止生成修正草稿。')
+      const draftRequest = structuredClone(correctionSource.request) as ApiRequestCase & { derivedFromFindingId?: string; derivedFromRequestAssetId?: string; derivedFromRequestAssetVersion?: number }
       draftRequest.id = 'draft-' + crypto.randomUUID()
       draftRequest.name = draftRequest.name + '（修正草稿）'
       draftRequest.derivedFromFindingId = finding.id
       draftRequest.derivedFromRequestAssetId = finding.requestAssetId
       draftRequest.derivedFromRequestAssetVersion = finding.requestAssetVersion
-      let originalStep: Record<string, unknown> | undefined
-      if (finding.apiWorkflowAssetId && finding.apiWorkflowAssetVersion) {
-        const workflowResponse = await fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.apiWorkflowAssetId))
-        const workflowResult = await workflowResponse.json()
-        if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取原始工作流版本失败')
-        const workflowRevision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === finding.apiWorkflowAssetVersion)
-        originalStep = workflowRevision?.snapshot?.steps?.[finding.stepIndex] as Record<string, unknown> | undefined
-        if (!originalStep || originalStep.id !== finding.requestAssetId
-          || (finding.stepId && originalStep.stepId !== finding.stepId)) {
-          throw new Error('问题记录中的工作流步骤身份与原始版本不一致，已停止生成修正草稿。')
-        }
-      }
+      const originalStep = correctionSource.workflowStep
       const draftResponse = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [draftRequest] }) })
       const draftResult = await draftResponse.json()
