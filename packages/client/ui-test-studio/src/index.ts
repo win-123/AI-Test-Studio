@@ -519,13 +519,21 @@ export async function apply(ctx: Context): Promise<void> {
       if (!failed || (value.assertionId !== undefined && !assertion)) return jsonError('Only a failed step or failed assertion can become a finding.', 409)
       const requestAssetId = String(data.requestId)
       let requestAssetVersion = run.apiAssetId === requestAssetId ? run.apiAssetVersion : undefined
+      let sourceStepIndex = 0
       if (run.apiWorkflowAssetId && run.apiWorkflowAssetVersion) {
         const workflowSnapshot = [...api_workflow_asset_history.entries()].map(([, item]) => item)
           .find(item => item.projectId === run.projectId && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
         const workflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
         if (!workflow || workflow.projectId !== run.projectId || workflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
+        // Resolve the durable workflow position from the request ID carried by the
+        // execution event. Never persist a renderer-supplied event-array offset as
+        // the workflow step index: event streams may contain non-step events.
+        sourceStepIndex = workflow.steps.findIndex(step => step.id === requestAssetId)
+        if (sourceStepIndex < 0) return jsonError('The failed request is not part of the saved workflow revision.', 409)
         const ref = workflow.requestAssetRefs.find(item => item.id === requestAssetId)
         requestAssetVersion = ref?.version
+      } else if (run.apiAssetId !== requestAssetId) {
+        return jsonError('The failed request does not match the saved request asset.', 409)
       }
       if (!requestAssetVersion) return jsonError('The failed step has no verified saved request asset revision.', 409)
       const requestSnapshot = [...api_request_asset_history.entries()].map(([, item]) => item)
@@ -535,7 +543,7 @@ export async function apply(ctx: Context): Promise<void> {
       const record = {
         id: 'api-finding-' + randomUUID(), projectId: run.projectId!, executionId: run.id,
         ...(run.apiWorkflowAssetId ? { apiWorkflowAssetId: run.apiWorkflowAssetId, apiWorkflowAssetVersion: run.apiWorkflowAssetVersion } : {}),
-        requestAssetId, requestAssetVersion, stepIndex: Number(value.stepIndex),
+        requestAssetId, requestAssetVersion, stepIndex: sourceStepIndex,
         ...(assertion ? { assertionId: String(assertion.id) } : {}),
         title: typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 240) : `API 步骤失败：${requestSnapshot.snapshot.name}`,
         description: typeof value.description === 'string' ? value.description.slice(0, 4000) : (assertion?.message as string | undefined) ?? run.message,
