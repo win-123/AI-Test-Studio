@@ -114,15 +114,28 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     }) : []
     // Duplicate persisted IDs are ambiguous; never silently bind history to the first entry.
     const workflowStep = findUniqueWorkflowStep(workflowSteps, typeof data.stepId === 'string' ? data.stepId : typeof data.workflowStepId === 'string' ? data.workflowStepId : undefined, data.requestId)
-    const assetRef = findUniqueRecordById(assetRefs, data.requestId)
+    const workflowAssetRef = findUniqueRecordById(assetRefs, data.requestId)
+    // A standalone request execution has no workflow reference; use its persisted run identity.
+    // Do not apply that fallback to workflow runs, where each step must resolve through its pinned ref.
+    const directAssetRef = !workflowAssetRef && typeof runValue.apiWorkflowAssetId !== 'string'
+      && runValue.apiAssetId === data.requestId && Number.isInteger(runValue.apiAssetVersion)
+      ? { id: runValue.apiAssetId, version: runValue.apiAssetVersion }
+      : undefined
+    const assetRef = workflowAssetRef ?? directAssetRef
     const snapshots = options.requestAssetSnapshots
     const storedAsset = snapshots && Object.prototype.hasOwnProperty.call(snapshots, data.requestId)
       ? snapshots[data.requestId] : undefined
     const assetVersion = typeof assetRef?.version === 'number' ? assetRef.version : undefined
-    const assetRevisionStatus = !assetRef || assetVersion === undefined ? 'not-recorded'
-      : storedAsset?.version === assetVersion && storedAsset.snapshot ? 'available' : 'missing'
-    const snapshot = storedAsset?.version === assetVersion && storedAsset.snapshot && typeof storedAsset.snapshot === 'object'
+    const candidateSnapshot = storedAsset?.version === assetVersion && storedAsset.snapshot
+      && typeof storedAsset.snapshot === 'object' && !Array.isArray(storedAsset.snapshot)
       ? storedAsset.snapshot as Record<string, unknown> : undefined
+    const snapshotIdentityMatches = !!candidateSnapshot
+      && (candidateSnapshot.id === undefined || candidateSnapshot.id === data.requestId)
+      && (candidateSnapshot.version === undefined || candidateSnapshot.version === assetVersion)
+      && (candidateSnapshot.projectId === undefined || candidateSnapshot.projectId === runValue.projectId)
+    const assetRevisionStatus = !assetRef || assetVersion === undefined ? 'not-recorded'
+      : snapshotIdentityMatches ? 'available' : 'missing'
+    const snapshot = snapshotIdentityMatches ? candidateSnapshot : undefined
     const request = snapshot?.request && typeof snapshot.request === 'object' ? snapshot.request as Record<string, unknown> : undefined
     return [{
       index: 0,
