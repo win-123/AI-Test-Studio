@@ -57,14 +57,17 @@ function findUniqueRecordById(values: unknown[], id: string): Record<string, unk
 function findUniqueWorkflowStep(values: unknown[], stepId: string | undefined, requestId: string): Record<string, unknown> | undefined {
   if (stepId) {
     let match: Record<string, unknown> | undefined
+    let hasStableIdentities = false
     for (const value of values) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue
       const candidate = value as Record<string, unknown>
+      if (typeof candidate.stepId !== 'string') continue
+      hasStableIdentities = true
       if (candidate.stepId !== stepId) continue
       if (match) return undefined
       match = candidate
     }
-    if (match) return match
+    if (match || hasStableIdentities) return match
   }
   return findUniqueRecordById(values, requestId)
 }
