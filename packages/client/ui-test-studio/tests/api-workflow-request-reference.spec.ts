@@ -60,6 +60,22 @@ describe('resolveApiWorkflowRequestReference', () => {
     })
   })
 
+  it('round-trips restored request drafts through save references and execution validation', () => {
+    const restoredSteps = [
+      { id: 'restored-a' },
+      { id: 'restored-b' },
+      { id: 'restored-a' },
+    ]
+    const savedReferences = buildApiWorkflowRequestAssetReferences(restoredSteps, () => 1)
+    expect(resolveApiWorkflowRequestReferencesForSteps(savedReferences, restoredSteps)).toEqual({
+      status: 'available',
+      references: [
+        { id: 'restored-a', version: 1 },
+        { id: 'restored-b', version: 1 },
+      ],
+    })
+  })
+
   it('rejects orphaned references and steps without an exact pinned revision', () => {
     expect(resolveApiWorkflowRequestReferencesForSteps([
       { id: 'request-a', version: 1 },
