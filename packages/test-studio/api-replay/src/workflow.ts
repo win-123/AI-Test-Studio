@@ -18,6 +18,12 @@ const ASSERTION_OPERATORS = new Set<ApiResponseAssertion['operator']>([
   'equals', 'not_equals', 'contains', 'exists', 'greater_than', 'less_than', 'matches',
 ])
 const JSON_PATH = /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\])*$/;
+const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+function isSafeJsonPath(path: string): boolean {
+  if (!JSON_PATH.test(path)) return false;
+  const properties = path.match(/\.[A-Za-z_$][A-Za-z0-9_$-]*/g) ?? [];
+  return properties.every(token => !FORBIDDEN_JSON_KEYS.has(token.slice(1)));
+}
 
 /** Runtime schema guard shared by the Host route and unit tests. */
 export function isValidApiResponseAssertion(value: unknown): value is ApiResponseAssertion {
@@ -42,7 +48,7 @@ export function isValidApiVariableExtraction(value: unknown): value is ApiVariab
   const item = value as Record<string, unknown>
   return typeof item.name === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,80}$/.test(item.name)
     && !['__proto__', 'prototype', 'constructor'].includes(item.name)
-    && typeof item.path === 'string' && JSON_PATH.test(item.path)
+    && typeof item.path === 'string' && isSafeJsonPath(item.path)
 }
 
 const TEMPLATE = /\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
@@ -59,7 +65,7 @@ export function interpolateTemplate(input: string, variables: Record<string, unk
 
 /** Restricted, non-evaluating JSON path reader: $.a.b and $.items[0].id. */
 export function readJsonPath(value: unknown, path: string): unknown {
-  if (!/^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\])*$/.test(path)) throw new Error(`Unsupported JSON path: ${path}`);
+  if (!isSafeJsonPath(path)) throw new Error(`Unsupported JSON path: ${path}`);
   const tokens = path.slice(1).match(/\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\]/g) ?? [];
   let current = value;
   for (const token of tokens) {
