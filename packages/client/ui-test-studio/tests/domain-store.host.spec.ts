@@ -1,4 +1,5 @@
 import { validateScenario } from '@ai-test-studio/domain'
+import { resolveApiWorkflowStepIndex } from '../src/api-finding-provenance.js'
 import type { TestScenario } from '@ai-test-studio/domain'
 import { describe, expect, it } from 'vitest'
 import {
@@ -13,6 +14,21 @@ import {
   secretMetadataSchema,
   containsSecretReference,
 } from '../src/domain-store.js'
+
+describe('API finding workflow provenance', () => {
+  it('resolves request IDs to original workflow positions instead of event offsets', () => {
+    const workflowSteps = [
+      { id: 'request-login' },
+      { id: 'request-create-payment' },
+      { id: 'request-confirm-payment' },
+    ]
+    // A renderer may submit the second assertion event's offset. The durable
+    // step position is always resolved from the saved workflow and request ID.
+    expect(resolveApiWorkflowStepIndex(workflowSteps, 'request-create-payment')).toBe(1)
+    expect(resolveApiWorkflowStepIndex(workflowSteps, 'request-confirm-payment')).toBe(2)
+    expect(resolveApiWorkflowStepIndex(workflowSteps, 'request-not-in-workflow')).toBe(-1)
+  })
+})
 
 describe('AI Test Studio durable records', () => {
   it('accepts projects and rejects empty names or malformed identifiers', () => {
