@@ -86,16 +86,21 @@ export function buildApiFindingCorrectionDraftStep(
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined
     const header = item as Record<string, unknown>
     if (typeof header.name !== 'string' || typeof header.value !== 'string') return undefined
-    const existingName = Object.keys(headers).find(name => name.toLowerCase() === header.name!.toString().toLowerCase())
+    const headerName = header.name
+    const existingName = Object.keys(headers).find(name => name.toLowerCase() === headerName.toLowerCase())
+    if (existingName && existingName !== headerName) {
+      headers[headerName] = headers[existingName]
+      delete headers[existingName]
+    }
     if (header.redacted === true) {
       const existing = existingName ? headers[existingName] : undefined
       const reference = secretReference(existing)
-      if (reference) headers[header.name] = { $secret: reference }
+      if (reference) headers[headerName] = { $secret: reference }
       else if (existing && typeof existing === 'object' && !Array.isArray(existing)
-        && typeof (existing as { $secret?: unknown }).$secret === 'string') headers[header.name] = existing
+        && typeof (existing as { $secret?: unknown }).$secret === 'string') headers[headerName] = existing
       continue
     }
-    headers[header.name] = secretReference(header.value)
+    headers[headerName] = secretReference(header.value)
       ? { $secret: secretReference(header.value)! }
       : header.value
   }
