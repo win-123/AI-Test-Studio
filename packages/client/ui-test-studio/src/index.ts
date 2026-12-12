@@ -22,6 +22,7 @@ import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
+import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
@@ -208,6 +209,12 @@ export async function apply(ctx: Context): Promise<void> {
       isParserInitializationFailed: () => javaParserInitializationFailed,
     }),
   ), 'ai-test-studio: workspace-confined Java source analysis')
+
+  ctx.effect(() => register('/api/test-studio/java/test-drafts/export', ['POST'], request =>
+    handleJavaTestDraftExportRequest(request, {
+      getProject: id => projects.get(id),
+    }),
+  ), 'ai-test-studio: workspace-confined Java test draft export')
 
   ctx.effect(() => register('/api/test-studio/projects/java-coverage', ['GET', 'POST'], request =>
     handleJavaCoverageRequest(request, {
