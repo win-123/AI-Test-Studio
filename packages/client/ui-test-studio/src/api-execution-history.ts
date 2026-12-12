@@ -12,6 +12,12 @@ export interface ApiExecutionHistoryStep {
   actualStatus?: number
   durationMs?: number
   assertions: ApiExecutionHistoryAssertion[]
+  assetId?: string
+  assetVersion?: number
+  assetRevisionStatus: 'available' | 'missing' | 'not-recorded'
+  assetName?: string
+  method?: string
+  url?: string
 }
 export interface ApiExecutionHistoryView {
   id: string
@@ -23,19 +29,30 @@ export interface ApiExecutionHistoryView {
   apiAssetVersion?: number
   apiWorkflowAssetId?: string
   apiWorkflowAssetVersion?: number
+  workflowRevisionStatus: 'available' | 'missing' | 'not-recorded'
   comparisonOfExecutionId?: string
   steps: ApiExecutionHistoryStep[]
 }
+export interface ApiExecutionHistoryOptions {
+  workflowSnapshot?: unknown
+  requestAssetSnapshots?: Record<string, { version: number; snapshot?: unknown }>
+}
 
-/** Convert a persisted run or the history endpoint response into a safe, step-oriented view. */
-export function buildApiExecutionHistoryView(value: unknown): ApiExecutionHistoryView | undefined {
+/** Convert a persisted run and exact historical snapshots into a step-oriented view. */
+export function buildApiExecutionHistoryView(value: unknown, options: ApiExecutionHistoryOptions = {}): ApiExecutionHistoryView | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const root = value as Record<string, unknown>
   const runValue = root.run && typeof root.run === 'object' && !Array.isArray(root.run)
     ? root.run as Record<string, unknown> : root
   const eventsValue = Array.isArray(root.events) ? root.events : runValue.events
   if (!Array.isArray(eventsValue)) return undefined
-  const steps = eventsValue.flatMap((event, index) => {
+  const workflowSnapshot = options.workflowSnapshot && typeof options.workflowSnapshot === 'object' && !Array.isArray(options.workflowSnapshot)
+    ? options.workflowSnapshot as Record<string, unknown> : undefined
+  const workflowSteps = Array.isArray(workflowSnapshot?.steps) ? workflowSnapshot.steps : []
+  const assetRefs = Array.isArray(workflowSnapshot?.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
+  const workflowRevisionStatus = typeof runValue.apiWorkflowAssetId !== 'string'
+    ? 'not-recorded' : workflowSnapshot ? 'available' : 'missing'
+  const steps = eventsValue.flatMap(event => {
     if (!event || typeof event !== 'object' || Array.isArray(event)) return []
     const item = event as Record<string, unknown>
     if (item.type !== 'assertion' || !item.data || typeof item.data !== 'object' || Array.isArray(item.data)) return []
@@ -53,15 +70,32 @@ export function buildApiExecutionHistoryView(value: unknown): ApiExecutionHistor
         ...(typeof candidate.message === 'string' ? { message: candidate.message } : {}),
       }]
     }) : []
+    const workflowStep = workflowSteps.find(candidate => !!candidate && typeof candidate === 'object'
+      && !Array.isArray(candidate) && (candidate as Record<string, unknown>).id === data.requestId) as Record<string, unknown> | undefined
+    const assetRef = assetRefs.find(candidate => !!candidate && typeof candidate === 'object'
+      && !Array.isArray(candidate) && (candidate as Record<string, unknown>).id === data.requestId) as Record<string, unknown> | undefined
+    const storedAsset = options.requestAssetSnapshots?.[data.requestId]
+    const assetVersion = typeof assetRef?.version === 'number' ? assetRef.version : undefined
+    const assetRevisionStatus = !assetRef || assetVersion === undefined ? 'not-recorded'
+      : storedAsset?.version === assetVersion && storedAsset.snapshot ? 'available' : 'missing'
+    const snapshot = storedAsset?.version === assetVersion && storedAsset.snapshot && typeof storedAsset.snapshot === 'object'
+      ? storedAsset.snapshot as Record<string, unknown> : undefined
+    const request = snapshot?.request && typeof snapshot.request === 'object' ? snapshot.request as Record<string, unknown> : undefined
     return [{
-      index: steps.length,
+      index: 0,
       requestId: data.requestId,
       passed: data.passed === true,
       ...(typeof data.actualStatus === 'number' ? { actualStatus: data.actualStatus } : {}),
       ...(typeof data.durationMs === 'number' ? { durationMs: data.durationMs } : {}),
       assertions,
+      ...(assetRef ? { assetId: data.requestId } : {}),
+      ...(assetVersion !== undefined ? { assetVersion } : {}),
+      assetRevisionStatus,
+      ...(typeof snapshot?.name === 'string' ? { assetName: snapshot.name } : {}),
+      ...(typeof request?.method === 'string' ? { method: request.method } : typeof workflowStep?.method === 'string' ? { method: workflowStep.method } : {}),
+      ...(typeof request?.url === 'string' ? { url: request.url } : typeof workflowStep?.url === 'string' ? { url: workflowStep.url } : {}),
     }]
-  })
+  }).map((step, index) => ({ ...step, index }))
   if (typeof runValue.id !== 'string' || typeof runValue.status !== 'string') return undefined
   return {
     id: runValue.id,
@@ -73,6 +107,7 @@ export function buildApiExecutionHistoryView(value: unknown): ApiExecutionHistor
     ...(typeof runValue.apiAssetVersion === 'number' ? { apiAssetVersion: runValue.apiAssetVersion } : {}),
     ...(typeof runValue.apiWorkflowAssetId === 'string' ? { apiWorkflowAssetId: runValue.apiWorkflowAssetId } : {}),
     ...(typeof runValue.apiWorkflowAssetVersion === 'number' ? { apiWorkflowAssetVersion: runValue.apiWorkflowAssetVersion } : {}),
+    workflowRevisionStatus,
     ...(typeof runValue.comparisonOfExecutionId === 'string' ? { comparisonOfExecutionId: runValue.comparisonOfExecutionId } : {}),
     steps,
   }
