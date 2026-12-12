@@ -8,7 +8,7 @@ import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.j
 import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
 import { buildApiExecutionHistoryView, buildApiExecutionRunDiff } from '../api-execution-history.js'
 import { resolveApiFindingProvenance } from '../api-finding-provenance-view.js'
-import { resolveApiFindingCorrectionSource } from '../api-finding-correction-source.js'
+import { buildApiFindingCorrectionDraftStep, resolveApiFindingCorrectionSource } from '../api-finding-correction-source.js'
 import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
 
@@ -407,28 +407,8 @@ function ApiWorkspace(props: {
       const savedDraft = draftResult.assets?.[0]
       if (!savedDraft) throw new Error('Host 未返回已保存的修正草稿。')
       setRequestAssets(previous => [...previous.filter(item => item.id !== savedDraft.id), savedDraft])
-      const headers = Object.fromEntries(draftRequest.headers.filter(header => !header.redacted).map(header => {
-        const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
-        return [header.name, secret ? { $secret: secret[1] } : header.value]
-      }))
-      // Request-asset history may redact a credential value for display. Keep
-      // only the original workflow's opaque secret reference for that header;
-      // never copy a masked placeholder or a resolved credential into the rerun.
-      const originalHeaders = originalStep && originalStep.headers && typeof originalStep.headers === 'object'
-        ? originalStep.headers as Record<string, unknown> : {}
-      for (const header of draftRequest.headers.filter(item => item.redacted)) {
-        const originalName = Object.keys(originalHeaders).find(name => name.toLowerCase() === header.name.toLowerCase())
-        const originalValue = originalName ? originalHeaders[originalName] : undefined
-        const secretReference = typeof originalValue === 'string'
-          ? /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(originalValue)
-          : undefined
-        if (secretReference) headers[header.name] = { $secret: secretReference[1] }
-        else if (originalValue && typeof originalValue === 'object' && '$secret' in originalValue
-          && typeof (originalValue as { $secret?: unknown }).$secret === 'string') headers[header.name] = originalValue
-      }
-      const { body: _originalBody, ...baseStep } = originalStep ?? {}
-      const step = { ...baseStep, id: savedDraft.id, method: draftRequest.method, url: draftRequest.url, headers,
-        ...(draftRequest.body?.text ? { body: draftRequest.body.text } : {}) }
+      const step = buildApiFindingCorrectionDraftStep(correctionSource, savedDraft.id)
+      if (!step) throw new Error('无法完整恢复原始请求与工作流配置，已停止回归执行。')
       const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
           apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, comparisonOfExecutionId: finding.executionId, steps: [step] }) })
