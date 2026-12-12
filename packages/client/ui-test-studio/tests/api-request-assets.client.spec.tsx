@@ -91,7 +91,7 @@ it('saves a multi-step API workflow revision and links execution history to that
       expect(body.apiWorkflowAssetId).toBe('apiwf-payments')
       expect(body.apiWorkflowAssetVersion).toBe(1)
       expect(body.steps).toEqual(workflowAsset?.steps)
-      return jsonResponse({ run: { id: 'api-workflow-run-1', status: 'passed', apiWorkflowAssetId: body.apiWorkflowAssetId, apiWorkflowAssetVersion: body.apiWorkflowAssetVersion } })
+      return jsonResponse({ run: { id: 'api-workflow-run-1', status: 'passed', message: '1/1 API requests passed', total: 1, passed: 1, failed: 0, durationMs: 42, apiWorkflowAssetId: body.apiWorkflowAssetId, apiWorkflowAssetVersion: body.apiWorkflowAssetVersion }, events: [{ type: 'assertion', data: { requestId: body.steps[0] && (body.steps[0] as { id: string }).id, passed: true, actualStatus: 200, durationMs: 42, assertions: [{ id: 'status-200', passed: true, message: 'status equals 200', actual: 200, expected: 200 }], extractedVariableNames: ['accessToken'], responseHeaders: { 'content-type': 'application/json' }, responseBody: '{\"ok\":true}' } }] })
     }
     throw new Error(`Unexpected request: ${url}`)
   })
@@ -109,6 +109,10 @@ it('saves a multi-step API workflow revision and links execution history to that
   await waitFor(() => expect(screen.getByRole('button', { name: '执行工作流（1 步）' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: '执行工作流（1 步）' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/workflow', expect.objectContaining({ method: 'POST' })))
+  expect(await screen.findByText(/1\/1 通过 · 42 ms/)).toBeTruthy()
+  expect(screen.getByText(/status equals 200/)).toBeTruthy()
+  expect(screen.getByText(/accessToken/)).toBeTruthy()
+  expect(screen.getByText(/\{\\"ok\\":true\}/)).toBeTruthy()
 })
 
 
