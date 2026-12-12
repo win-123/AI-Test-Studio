@@ -34,6 +34,9 @@ export interface ApiExecutionHistoryView {
   apiWorkflowAssetVersion?: number
   workflowRevisionStatus: 'available' | 'missing' | 'not-recorded'
   comparisonOfExecutionId?: string
+  derivedFromFindingId?: string
+  derivedFromRequestAssetId?: string
+  derivedFromRequestAssetVersion?: number
   steps: ApiExecutionHistoryStep[]
 }
 export interface ApiExecutionHistoryOptions {
@@ -152,6 +155,9 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     ...(typeof runValue.apiWorkflowAssetVersion === 'number' ? { apiWorkflowAssetVersion: runValue.apiWorkflowAssetVersion } : {}),
     workflowRevisionStatus,
     ...(typeof runValue.comparisonOfExecutionId === 'string' ? { comparisonOfExecutionId: runValue.comparisonOfExecutionId } : {}),
+    ...(typeof runValue.derivedFromFindingId === 'string' ? { derivedFromFindingId: runValue.derivedFromFindingId } : {}),
+    ...(typeof runValue.derivedFromRequestAssetId === 'string' ? { derivedFromRequestAssetId: runValue.derivedFromRequestAssetId } : {}),
+    ...(typeof runValue.derivedFromRequestAssetVersion === 'number' ? { derivedFromRequestAssetVersion: runValue.derivedFromRequestAssetVersion } : {}),
     steps,
   }
 }
