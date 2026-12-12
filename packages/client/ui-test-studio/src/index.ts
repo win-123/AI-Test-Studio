@@ -21,6 +21,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
+import { resolveApiWorkflowStepIndex } from './api-finding-provenance.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -528,7 +529,7 @@ export async function apply(ctx: Context): Promise<void> {
         // Resolve the durable workflow position from the request ID carried by the
         // execution event. Never persist a renderer-supplied event-array offset as
         // the workflow step index: event streams may contain non-step events.
-        sourceStepIndex = workflow.steps.findIndex(step => step.id === requestAssetId)
+        sourceStepIndex = resolveApiWorkflowStepIndex(workflow.steps, requestAssetId)
         if (sourceStepIndex < 0) return jsonError('The failed request is not part of the saved workflow revision.', 409)
         const ref = workflow.requestAssetRefs.find(item => item.id === requestAssetId)
         requestAssetVersion = ref?.version
