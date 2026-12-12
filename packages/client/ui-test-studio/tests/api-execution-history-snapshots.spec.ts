@@ -27,6 +27,10 @@ describe('resolveApiExecutionHistorySnapshots', () => {
     expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiAssetId: 'req-1', apiAssetVersion: 2 }, [], requests))
       .toMatchObject({ status: 'available', requestAssetSnapshots: { 'req-1': { version: 2, snapshot: request } } })
   })
+  it('rejects a direct API execution whose asset revision was not pinned', () => {
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiAssetId: 'req-1' }, [], requests).status).toBe('invalid')
+    expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiAssetId: 'req-1', apiAssetVersion: 0 }, [], requests).status).toBe('invalid')
+  })
   it('fails closed for missing or duplicate workflow revisions', () => {
     expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 3 }, workflows, requests).status).toBe('missing')
     expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }, [...workflows, ...workflows], requests).status).toBe('ambiguous')
