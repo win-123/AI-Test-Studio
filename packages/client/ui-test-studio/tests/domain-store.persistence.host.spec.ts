@@ -149,6 +149,27 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     id: 'api-workflow-history-00000000-0000-4000-8000-000000000002', projectId: 'project-1',
     assetId: 'apiwf-1', version: 1, changedAt: now, snapshot: apiWorkflow,
   })
+  await domain.table('api_test_findings').put('api-finding-00000000-0000-4000-8000-000000000003', {
+    id: 'api-finding-00000000-0000-4000-8000-000000000003', projectId: 'project-1',
+    executionId: 'api-run-1', apiWorkflowAssetId: 'apiwf-1', apiWorkflowAssetVersion: 1,
+    requestAssetId: 'request-1', requestAssetVersion: 2, stepIndex: 0, assertionId: 'status-ok',
+    title: 'Payment status assertion failed', description: 'Expected status 200.',
+    actual: 500, expected: 200, status: 'open', createdAt: now, updatedAt: now,
+  })
+  await domain.table('api_request_assets').put('request-correction-1', {
+    id: 'request-correction-1', collectionId: 'api-project-1', projectId: 'project-1',
+    name: 'Corrected payment request',
+    request: { id: 'request-correction-1', method: 'GET', url: 'https://api.example.test/payments' },
+    sourceType: 'manual', sourceMetadata: {},
+    derivedFromFindingId: 'api-finding-00000000-0000-4000-8000-000000000003',
+    derivedFromRequestAssetId: 'request-1', derivedFromRequestAssetVersion: 2,
+    version: 1, createdAt: now, updatedAt: now,
+  })
+  await domain.table('executions').put('api-run-2', {
+    id: 'api-run-2', projectId: 'project-1', comparisonOfExecutionId: 'api-run-1',
+    status: 'passed', startedAt: now, finishedAt: now, durationMs: 9,
+    total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
+  })
   await domain.table('java_coverage_reports').put('coverage-00000000-0000-4000-8000-000000000001', {
     id: 'coverage-00000000-0000-4000-8000-000000000001',
     projectId: 'project-1', reportName: 'payments-runtime', importedAt: now,
@@ -183,6 +204,11 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     expect(restored.table('api_request_asset_history').get('api-history-00000000-0000-4000-8000-000000000001')?.snapshot.version).toBe(2)
     expect(restored.table('api_workflow_assets').get('apiwf-1')?.requestAssetRefs).toEqual([{ id: 'request-1', version: 2 }])
     expect(restored.table('api_workflow_asset_history').get('api-workflow-history-00000000-0000-4000-8000-000000000002')?.snapshot.version).toBe(1)
+    expect(restored.table('api_test_findings').get('api-finding-00000000-0000-4000-8000-000000000003')?.requestAssetVersion).toBe(2)
+    expect(restored.table('api_test_findings').get('api-finding-00000000-0000-4000-8000-000000000003')?.apiWorkflowAssetVersion).toBe(1)
+    expect(restored.table('api_request_assets').get('request-correction-1')?.derivedFromFindingId).toBe('api-finding-00000000-0000-4000-8000-000000000003')
+    expect(restored.table('api_request_assets').get('request-correction-1')?.derivedFromRequestAssetVersion).toBe(2)
+    expect(restored.table('executions').get('api-run-2')?.comparisonOfExecutionId).toBe('api-run-1')
     expect(restored.table('executions').get('api-run-1')?.apiWorkflowAssetVersion).toBe(1)
     expect(restored.table('java_coverage_reports').get('coverage-00000000-0000-4000-8000-000000000001')?.reportName)
       .toBe('payments-runtime')
