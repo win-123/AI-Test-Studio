@@ -64,3 +64,32 @@ export function resolveApiExecutionHistorySnapshots(
   }
   return { status: 'available', ...(workflowSnapshot ? { workflowSnapshot } : {}), requestAssetSnapshots }
 }
+
+
+const EXECUTION_HISTORY_SNAPSHOT_MAX_BYTES = 512 * 1024
+const SENSITIVE_SNAPSHOT_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
+
+/** Return a detached, bounded snapshot with credential-bearing fields removed. */
+export function sanitizeApiExecutionHistorySnapshot<T>(
+  value: T,
+  knownSecrets: Iterable<string> = [],
+): T | undefined {
+  const secrets = [...knownSecrets].filter(secret => secret.length > 0).sort((a, b) => b.length - a.length)
+  const redact = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(redact)
+    if (!item || typeof item !== 'object') {
+      if (typeof item !== 'string') return item
+      return secrets.reduce((text, secret) => text.split(secret).join('[REDACTED]'), item)
+    }
+    const output: Record<string, unknown> = {}
+    for (const [key, child] of Object.entries(item)) {
+      output[key] = SENSITIVE_SNAPSHOT_FIELD.test(key) ? '[REDACTED]' : redact(child)
+    }
+    return output
+  }
+  const snapshot = redact(value) as T
+  let serialized: string
+  try { serialized = JSON.stringify(snapshot) } catch { return undefined }
+  if (typeof serialized !== 'string' || new TextEncoder().encode(serialized).byteLength > EXECUTION_HISTORY_SNAPSHOT_MAX_BYTES) return undefined
+  return JSON.parse(serialized) as T
+}
