@@ -971,6 +971,7 @@ function ApiWorkspace(props: {
         <label>执行步骤与历史资产快照</label>
         <p className={css.apiStatus}>执行 {historyDetailView.id} · {historyDetailView.status} · {historyDetailView.durationMs} ms
           {historyDetailView.comparisonOfExecutionId ? ' · 对比来源 ' + historyDetailView.comparisonOfExecutionId : ''}
+          {historyDetailView.derivedFromFindingId ? ' · 修正来源问题 ' + historyDetailView.derivedFromFindingId + ' · 原请求 ' + (historyDetailView.derivedFromRequestAssetId ?? '未记录') + ' v' + (historyDetailView.derivedFromRequestAssetVersion ?? '未记录') : ''}
           {historyDetailView.apiWorkflowAssetId ? ' · 工作流 ' + historyDetailView.apiWorkflowAssetId + ' v' + (historyDetailView.apiWorkflowAssetVersion ?? '未记录') + '（' + (historyDetailView.workflowRevisionStatus === 'available' ? '已还原精确快照' : '历史版本缺失，未使用当前版本替代') + '）' : ' · 未记录工作流版本'}
         </p>
         {historyDetailView.steps.length === 0 ? <p className={css.apiWarning}>历史记录没有可解析的逐步骤断言事件；不会推测步骤结果。</p> : historyDetailView.steps.map(step => <article className={css.historyItem} key={step.requestId + ':' + step.index}>
