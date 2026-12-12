@@ -25,6 +25,7 @@ import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
+import { persistApiAssetRevisionBatch } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -476,14 +477,19 @@ export async function apply(ctx: Context): Promise<void> {
         if (!parsed.success) return jsonError('API request asset failed durable record validation.')
         saved.push(parsed.data)
       }
-      for (const item of saved) {
-        await api_request_assets.put(item.id, item)
+      const revisionWrites = saved.map(item => {
         const historyId = 'api-history-' + randomUUID()
-        await api_request_asset_history.put(historyId, {
-          id: historyId, projectId: item.projectId, assetId: item.id,
-          version: item.version, changedAt: item.updatedAt, snapshot: item,
-        })
-      }
+        return {
+          assetId: item.id,
+          historyId,
+          asset: item,
+          history: {
+            id: historyId, projectId: item.projectId, assetId: item.id,
+            version: item.version, changedAt: item.updatedAt, snapshot: item,
+          },
+        }
+      })
+      await persistApiAssetRevisionBatch(revisionWrites, api_request_assets, api_request_asset_history)
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
   }), 'ai-test-studio: durable project API request collections')
