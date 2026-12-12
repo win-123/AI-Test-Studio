@@ -321,3 +321,45 @@ it('restores the exact finding request revision as a new independent draft witho
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/api-request-assets/restore', expect.objectContaining({ method: 'POST' }))
   expect(screen.getByText(/原始资产未修改/)).toBeTruthy()
 })
+
+
+it('restores a historical API workflow with ordered independent request drafts and pinned provenance', async () => {
+  const project = { id: 'payments', name: 'Payments' }
+  const oldWorkflow = { id: 'apiwf-old', name: 'Checkout', version: 3, steps: [
+    { id: 'request-auth', method: 'POST', url: 'https://api.example.test/auth', headers: {}, body: '{"user":"demo"}' },
+    { id: 'request-charge', method: 'POST', url: 'https://api.example.test/charge', headers: { Authorization: { $secret: 'token-1' } }, expectedStatus: 201 },
+  ], requestAssetRefs: [{ id: 'request-auth', version: 2 }, { id: 'request-charge', version: 5 }] }
+  const restoredRequests = [
+    { id: 'api-restore-auth', version: 1, request: { id: 'api-restore-auth', name: 'Auth（工作流恢复草稿）', method: 'POST', url: 'https://api.example.test/auth', headers: [], body: { text: '{"user":"demo"}' } } },
+    { id: 'api-restore-charge', version: 1, request: { id: 'api-restore-charge', name: 'Charge（工作流恢复草稿）', method: 'POST', url: 'https://api.example.test/charge', headers: [{ name: 'Authorization', value: '{{secret:token-1}}' }], expectedResponse: { status: 201 } } },
+  ]
+  const restoredWorkflow = { id: 'apiwf-restored', name: 'Checkout（历史恢复草稿）', version: 1, steps: [
+    { ...oldWorkflow.steps[0], id: 'api-restore-auth' }, { ...oldWorkflow.steps[1], id: 'api-restore-charge' },
+  ], requestAssetRefs: [{ id: 'api-restore-auth', version: 1 }, { id: 'api-restore-charge', version: 1 }] }
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
+    if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: [] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [oldWorkflow] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments&assetId=apiwf-old') return jsonResponse({ revisions: [{ version: 3, changedAt: '2026-12-12T00:00:00.000Z' }] })
+    if (url === '/api/test-studio/api-workflows/restore' && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ projectId: 'payments', assetId: 'apiwf-old', version: 3 })
+      return jsonResponse({ workflow: restoredWorkflow, requestAssets: restoredRequests, restoredFrom: { assetId: 'apiwf-old', version: 3 } }, 201)
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  await screen.findByRole('option', { name: 'Payments' })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联测试项目' }), { target: { value: 'payments' } })
+  await screen.findByRole('option', { name: 'Checkout · v3' })
+  fireEvent.change(screen.getByRole('combobox', { name: '已保存 API 工作流' }), { target: { value: 'apiwf-old' } })
+  await screen.findByRole('option', { name: 'v3' })
+  fireEvent.change(screen.getByRole('combobox', { name: '恢复历史工作流版本' }), { target: { value: '3' } })
+  fireEvent.click(screen.getByRole('button', { name: '恢复为独立工作流草稿' }))
+  await screen.findByText(/2 个步骤按原顺序保留，2 个请求版本已复制并重新绑定/)
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/api-workflows/restore', expect.objectContaining({ method: 'POST' }))
+  expect(screen.getByRole('textbox', { name: '工作流名称' })).toHaveValue('Checkout（历史恢复草稿）')
+  expect(screen.getByRole('textbox', { name: '高级工作流 JSON' })).toBeTruthy()
+})
