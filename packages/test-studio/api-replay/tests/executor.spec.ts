@@ -72,6 +72,8 @@ describe('ApiReplayExecutor', () => {
     for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
     expect(events.filter(event => event.type === 'assertion').map(event => event.data?.requestId))
       .toEqual(['request-login', 'request-payment', 'request-confirm'])
+    expect(events.filter(event => event.type === 'assertion').map(event => event.data?.stepId))
+      .toEqual(['request-login', 'request-payment', 'request-confirm'])
     expect(events.filter(event => event.type === 'progress').map(event => event.progress?.current))
       .toEqual([1, 2, 3])
     vi.unstubAllGlobals()
