@@ -1,5 +1,6 @@
 export interface ApiExecutionHistoryAssertion {
   id: string
+  occurrence: number
   passed: boolean
   actual?: unknown
   expected?: unknown
@@ -75,12 +76,16 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     if (typeof data.requestId !== 'string' || !data.requestId) return []
     const occurrence = (requestOccurrences.get(data.requestId) ?? 0) + 1
     requestOccurrences.set(data.requestId, occurrence)
+    const assertionOccurrences = new Map<string, number>()
     const assertions = Array.isArray(data.assertions) ? data.assertions.flatMap(assertion => {
       if (!assertion || typeof assertion !== 'object' || Array.isArray(assertion)) return []
       const candidate = assertion as Record<string, unknown>
       if (typeof candidate.id !== 'string' || typeof candidate.passed !== 'boolean') return []
+      const assertionOccurrence = (assertionOccurrences.get(candidate.id) ?? 0) + 1
+      assertionOccurrences.set(candidate.id, assertionOccurrence)
       return [{
         id: candidate.id,
+        occurrence: assertionOccurrence,
         passed: candidate.passed,
         ...(Object.prototype.hasOwnProperty.call(candidate, 'actual') ? { actual: candidate.actual } : {}),
         ...(Object.prototype.hasOwnProperty.call(candidate, 'expected') ? { expected: candidate.expected } : {}),
@@ -134,6 +139,7 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
 
 export interface ApiExecutionRunDiffAssertion {
   id: string
+  occurrence: number
   before?: ApiExecutionHistoryAssertion
   after?: ApiExecutionHistoryAssertion
   changed: boolean
@@ -145,6 +151,24 @@ export interface ApiExecutionRunDiffStep {
   after?: ApiExecutionHistoryStep
   statusChanged: boolean
   assertions: ApiExecutionRunDiffAssertion[]
+}
+
+/** Compare JSON-like execution values without depending on object property insertion order. */
+function areExecutionValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right)
+      && left.length === right.length
+      && left.every((value, index) => areExecutionValuesEqual(value, right[index]))
+  }
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const leftKeys = Object.keys(leftRecord).sort()
+  const rightKeys = Object.keys(rightRecord).sort()
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every((key, index) => key === rightKeys[index]
+      && areExecutionValuesEqual(leftRecord[key], rightRecord[key]))
 }
 
 /** Align two immutable execution histories by request asset ID and compare each assertion. */
@@ -160,14 +184,20 @@ export function buildApiExecutionRunDiff(
     const [requestId, occurrence] = JSON.parse(key) as [string, number]
     const oldStep = before.steps.find(step => step.requestId === requestId && step.occurrence === occurrence)
     const newStep = after.steps.find(step => step.requestId === requestId && step.occurrence === occurrence)
-    const assertionIds = [...new Set([...(oldStep?.assertions ?? []).map(item => item.id), ...(newStep?.assertions ?? []).map(item => item.id)])]
-    const assertions = assertionIds.map(id => {
-      const oldAssertion = oldStep?.assertions.find(item => item.id === id)
-      const newAssertion = newStep?.assertions.find(item => item.id === id)
+    // Assertion IDs should be unique in normal output, but malformed/legacy events can
+    // repeat them. Preserve each occurrence rather than silently comparing the first.
+    const assertionKeys = [...new Set([
+      ...(oldStep?.assertions ?? []).map((item, index) => JSON.stringify([item.id, item.occurrence ?? index + 1])),
+      ...(newStep?.assertions ?? []).map((item, index) => JSON.stringify([item.id, item.occurrence ?? index + 1])),
+    ])]
+    const assertions = assertionKeys.map(key => {
+      const [id, assertionOccurrence] = JSON.parse(key) as [string, number]
+      const oldAssertion = oldStep?.assertions.find((item, index) => item.id === id && (item.occurrence ?? index + 1) === assertionOccurrence)
+      const newAssertion = newStep?.assertions.find((item, index) => item.id === id && (item.occurrence ?? index + 1) === assertionOccurrence)
       const changed = !oldAssertion || !newAssertion || oldAssertion.passed !== newAssertion.passed
-        || JSON.stringify(oldAssertion.actual) !== JSON.stringify(newAssertion.actual)
-        || JSON.stringify(oldAssertion.expected) !== JSON.stringify(newAssertion.expected)
-      return { id, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
+        || !areExecutionValuesEqual(oldAssertion.actual, newAssertion.actual)
+        || !areExecutionValuesEqual(oldAssertion.expected, newAssertion.expected)
+      return { id, occurrence: assertionOccurrence, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
     })
     return { requestId, occurrence, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
       statusChanged: !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
