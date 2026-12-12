@@ -204,6 +204,7 @@ export const executionRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioVersion: z.number().int().positive().optional(),
+  comparisonOfExecutionId: z.string().min(1).max(128).optional(),
   id: z.string().min(1).max(128),
   status: z.string().min(1).max(32),
   startedAt: z.string(),
