@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import {
   environmentRecordSchema,
   executionRecordSchema,
+  apiRequestAssetRecordSchema,
+  apiTestFindingRecordSchema,
   projectRecordSchema,
   requirementRecordSchema,
   scenarioRecordSchema,
@@ -49,9 +51,9 @@ describe('AI Test Studio durable records', () => {
     expect(scenarioRecordSchema.safeParse({ ...scenario, inputs: { token: undefined } }).success).toBe(false)
   })
 
-  it('opens v1-v5 workspaces while adding project-linked API execution history', () => {
-    expect(apiTestStudioDomain.version).toBe(6)
-    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5])
+  it('opens v1-v12 workspaces while adding API findings and correction provenance', () => {
+    expect(apiTestStudioDomain.version).toBe(13)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('requirement_analyses')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_assets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_runs')
@@ -64,6 +66,32 @@ describe('AI Test Studio durable records', () => {
     expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', scenarioId: 'case-1', scenarioVersion: 2 }).success).toBe(true)
     expect(executionRecordSchema.safeParse({ ...base, projectId: '../outside' }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, scenarioVersion: 0 }).success).toBe(false)
+  })
+
+  it('validates API finding provenance and immutable correction request links', () => {
+    const now = new Date(0).toISOString()
+    const finding = {
+      id: 'api-finding-00000000-0000-4000-8000-000000000001',
+      projectId: 'project-1', executionId: 'api-run-1',
+      apiWorkflowAssetId: 'apiwf-1', apiWorkflowAssetVersion: 1,
+      requestAssetId: 'request-1', requestAssetVersion: 2, stepIndex: 1,
+      assertionId: 'status-ok', title: 'Status assertion failed',
+      description: 'Expected status 200.', actual: 500, expected: 200,
+      status: 'open', createdAt: now, updatedAt: now,
+    }
+    expect(apiTestFindingRecordSchema.safeParse(finding).success).toBe(true)
+    expect(apiTestFindingRecordSchema.safeParse({ ...finding, stepIndex: -1 }).success).toBe(false)
+    expect(apiTestFindingRecordSchema.safeParse({ ...finding, status: 'unknown' }).success).toBe(false)
+    const draft = {
+      id: 'request-correction-1', collectionId: 'api-project-1', projectId: 'project-1',
+      name: 'Corrected request', request: { id: 'request-correction-1', method: 'GET', url: 'https://api.example.test' },
+      sourceType: 'manual', sourceMetadata: {},
+      derivedFromFindingId: finding.id, derivedFromRequestAssetId: finding.requestAssetId,
+      derivedFromRequestAssetVersion: finding.requestAssetVersion,
+      version: 1, createdAt: now, updatedAt: now,
+    }
+    expect(apiRequestAssetRecordSchema.safeParse(draft).success).toBe(true)
+    expect(apiRequestAssetRecordSchema.safeParse({ ...draft, derivedFromRequestAssetVersion: 0 }).success).toBe(false)
   })
 
   it('accepts environment values and secret references without storing secret material', () => {
