@@ -324,6 +324,7 @@ function ApiWorkspace(props: {
   const [selectedWorkflowAssetId, setSelectedWorkflowAssetId] = useState('')
   const [workflowName, setWorkflowName] = useState('API 工作流')
   const [workflowRevisionHistory, setWorkflowRevisionHistory] = useState<Array<{version:number;changedAt:string}>>([])
+  const [restoreWorkflowVersion, setRestoreWorkflowVersion] = useState('')
   const [workflowAssetBusy, setWorkflowAssetBusy] = useState(false)
   const collectionId = projectId ? `api-${projectId}` : ''
 
@@ -507,6 +508,28 @@ function ApiWorkspace(props: {
     setWorkflowName(asset.name)
     setWorkflowJson(JSON.stringify(asset.steps, null, 2))
     setSettingsMessage('已载入工作流 v' + asset.version + '；执行前请确认引用的请求资产版本仍然有效。')
+  }
+
+  const restoreWorkflowRevision = async () => {
+    if (!projectId || !selectedWorkflowAssetId || !restoreWorkflowVersion) return
+    try {
+      setWorkflowAssetBusy(true)
+      const response = await fetch('/api/test-studio/api-workflows/restore', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, assetId: selectedWorkflowAssetId, version: Number(restoreWorkflowVersion) }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '恢复历史工作流失败')
+      const restored = result.workflow as typeof workflowAssets[number]
+      const restoredRequests = (result.requestAssets ?? []) as Array<{id:string;version:number;request:ApiRequestCase}>
+      setRequestAssets(previous => [...previous.filter(item => !restoredRequests.some(restoredRequest => restoredRequest.id === item.id)), ...restoredRequests])
+      setWorkflowAssets(previous => [...previous.filter(item => item.id !== restored.id), restored])
+      setSelectedWorkflowAssetId(restored.id)
+      setWorkflowName(restored.name)
+      setWorkflowJson(JSON.stringify(restored.steps, null, 2))
+      setSettingsMessage('已从工作流 ' + result.restoredFrom.assetId + ' v' + result.restoredFrom.version + ' 恢复为独立草稿；' + restored.steps.length + ' 个步骤按原顺序保留，' + restoredRequests.length + ' 个请求版本已复制并重新绑定。原工作流与原请求资产未修改。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setWorkflowAssetBusy(false) }
   }
 
   useEffect(() => {
@@ -761,7 +784,7 @@ function ApiWorkspace(props: {
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
       <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select aria-label="关联测试项目" value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div><p className={css.apiStatus}>单请求执行必须关联项目；执行记录将保存到该项目，并出现在报告中心。</p>
-      <div className={css.editorField}><label>工作流名称</label><input aria-label="工作流名称" value={workflowName} onChange={event => setWorkflowName(event.target.value)} maxLength={240} /></div><div className={css.editorField}><label>已保存工作流版本</label><div className={css.urlRow}><select aria-label="已保存 API 工作流" value={selectedWorkflowAssetId} onChange={event => setSelectedWorkflowAssetId(event.target.value)}><option value="">新建工作流 / 选择已有</option>{workflowAssets.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={!selectedWorkflowAssetId} onClick={loadWorkflowAsset}>载入版本</button><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => void saveWorkflowAsset()}>{workflowAssetBusy ? "保存中…" : "保存工作流版本"}</button></div><p className={css.apiStatus}>当前历史版本：{workflowRevisionHistory.map(item => "v" + item.version).join("、") || "暂无"}</p></div><div className={css.editorField}>
+      <div className={css.editorField}><label>工作流名称</label><input aria-label="工作流名称" value={workflowName} onChange={event => setWorkflowName(event.target.value)} maxLength={240} /></div><div className={css.editorField}><label>已保存工作流版本</label><div className={css.urlRow}><select aria-label="已保存 API 工作流" value={selectedWorkflowAssetId} onChange={event => setSelectedWorkflowAssetId(event.target.value)}><option value="">新建工作流 / 选择已有</option>{workflowAssets.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={!selectedWorkflowAssetId} onClick={loadWorkflowAsset}>载入版本</button><select aria-label="恢复历史工作流版本" value={restoreWorkflowVersion} onChange={event => setRestoreWorkflowVersion(event.target.value)} disabled={!selectedWorkflowAssetId || workflowRevisionHistory.length === 0}><option value="">选择历史版本恢复</option>{workflowRevisionHistory.map(item => <option key={item.version} value={String(item.version)}>v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId || !selectedWorkflowAssetId || !restoreWorkflowVersion} onClick={() => void restoreWorkflowRevision()}>恢复为独立工作流草稿</button><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => void saveWorkflowAsset()}>{workflowAssetBusy ? "保存中…" : "保存工作流版本"}</button></div><p className={css.apiStatus}>当前历史版本：{workflowRevisionHistory.map(item => "v" + item.version).join("、") || "暂无"}</p></div><div className={css.editorField}>
         <label>从已保存请求资产添加步骤</label>
         <p className={css.apiStatus}>仅能添加当前项目已保存的请求资产；每个步骤固定引用该资产的当前版本，保存和执行时由 Host 再次校验。</p>
         <div className={css.capabilityList}>
