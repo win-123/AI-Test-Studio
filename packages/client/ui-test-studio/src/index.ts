@@ -550,7 +550,8 @@ export async function apply(ctx: Context): Promise<void> {
         && event.type === 'assertion' && isRecord(event.data)
         && typeof event.data.requestId === 'string')
       const matchingEvents = typeof value.requestId === 'string'
-        ? stepEvents.filter(candidate => isRecord(candidate.data) && candidate.data.requestId === value.requestId)
+        ? stepEvents.filter(candidate => isRecord(candidate.data) && candidate.data.requestId === value.requestId
+          && (value.stepId === undefined || candidate.data.stepId === value.stepId))
         : []
       if (matchingEvents.length > 1) return jsonError('The execution contains ambiguous events for this request identity.', 409)
       const event = typeof value.requestId === 'string' ? matchingEvents[0] : stepEvents[Number(value.stepIndex)]
