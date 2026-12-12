@@ -195,12 +195,12 @@ it('creates and updates a durable finding from a failed API workflow step', asyn
     if (url === '/api/test-studio/history?id=api-run-failed') return jsonResponse({ run: { id: 'api-run-failed', status: 'failed', message: 'assertion failed', passed: 0, total: 1, failed: 1, durationMs: 20 } })
     if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: [{ id: request.id, version: 1, request }] })
     if (url.startsWith('/api/test-studio/api-request-assets?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
-    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [{ id: 'apiwf-payments', name: 'Auth flow', version: 1, steps: [{ ...request, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }], requestAssetRefs: [{ id: request.id, version: 1 }] }] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [{ id: 'apiwf-payments', name: 'Auth flow', version: 1, steps: [{ ...request, stepId: 'auth-primary', assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }], requestAssetRefs: [{ id: request.id, version: 1 }] }] })
     if (url.startsWith('/api/test-studio/api-workflows?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
-    if (url === '/api/test-studio/workflow') return jsonResponse({ run: { id: 'api-run-failed', status: 'failed', message: 'status assertion failed', total: 1, passed: 0, failed: 1, durationMs: 23 }, events: [{ type: 'assertion', data: { requestId: request.id, passed: false, actualStatus: 500, durationMs: 23, assertions: [{ id: 'status-ok', passed: false, message: 'status equals 200', actual: 500, expected: 200 }] } }] })
+    if (url === '/api/test-studio/workflow') return jsonResponse({ run: { id: 'api-run-failed', status: 'failed', message: 'status assertion failed', total: 1, passed: 0, failed: 1, durationMs: 23 }, events: [{ type: 'assertion', data: { requestId: request.id, stepId: 'auth-primary', passed: false, actualStatus: 500, durationMs: 23, assertions: [{ id: 'status-ok', passed: false, message: 'status equals 200', actual: 500, expected: 200 }] } }] })
     if (url === '/api/test-studio/api-findings' && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { projectId: string; executionId: string; requestId: string }
-      expect(body).toEqual({ projectId: 'payments', executionId: 'api-run-failed', requestId: request.id })
+      const body = JSON.parse(String(init.body)) as { projectId: string; executionId: string; requestId: string; stepId?: string }
+      expect(body).toEqual({ projectId: 'payments', executionId: 'api-run-failed', requestId: request.id, stepId: 'auth-primary' })
       executionId = body.executionId
       finding = { id: 'api-finding-1', title: 'API step failed', description: 'status equals 200', status: 'open', executionId, requestAssetId: request.id, requestAssetVersion: 1 }
       return jsonResponse({ finding }, 201)
