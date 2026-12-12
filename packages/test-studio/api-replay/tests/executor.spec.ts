@@ -79,6 +79,27 @@ describe('ApiReplayExecutor', () => {
     vi.unstubAllGlobals()
   })
 
+  it('emits distinct step identities when replaying the same request asset twice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })))
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'shared-request', stepId: 'first-use', method: 'GET', url: 'https://example.com/resource' },
+      { id: 'shared-request', stepId: 'retry-use', method: 'GET', url: 'https://example.com/resource' },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    const assertions = events.filter(event => event.type === 'assertion')
+    expect(assertions.map(event => event.data?.requestId)).toEqual(['shared-request', 'shared-request'])
+    expect(assertions.map(event => event.data?.stepId)).toEqual(['first-use', 'retry-use'])
+    vi.unstubAllGlobals()
+  })
+
   it('rejects duplicate request identities before any network request', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
