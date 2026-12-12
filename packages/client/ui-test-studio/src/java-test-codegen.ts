@@ -1,5 +1,5 @@
 import type { JavaTestGapRecommendation, JavaTestScenario } from './java-test-gap-recommendations.js'
-import type { JavaParsedSource } from '../../../test-studio/java-analysis/src/parser.js'
+import type { JavaParsedSource } from '@ai-test-studio/java-analysis'
 import { extractJavaConstructorFixtureEvidence, extractJavaInjectionFixtureEvidence } from './java-test-fixture-evidence.js'
 
 export interface JavaConstructorFixtureEvidence {
