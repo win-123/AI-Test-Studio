@@ -1880,6 +1880,7 @@ export async function apply(ctx: Context): Promise<void> {
       const requestedApiWorkflowVersion = typeof value.apiWorkflowAssetVersion === 'number' ? value.apiWorkflowAssetVersion : undefined
       const requestedComparisonExecutionId = typeof value.comparisonOfExecutionId === 'string' ? value.comparisonOfExecutionId : undefined
       const selectedApiWorkflow = requestedApiWorkflowId ? api_workflow_assets.get(requestedApiWorkflowId) : undefined
+      let selectedWorkflowRequestSnapshots: Array<{ id: string; version: number; snapshot: unknown }> = []
       if (requestedApiWorkflowId && (!selectedApiWorkflow || selectedApiWorkflow.projectId !== requestedProjectId
         || requestedApiWorkflowVersion !== selectedApiWorkflow.version)) return jsonError('The selected API workflow revision is unavailable or does not belong to this project.', 409)
       if (selectedApiWorkflow) {
@@ -1892,6 +1893,7 @@ export async function apply(ctx: Context): Promise<void> {
             selectedApiWorkflow.projectId, ref.id, ref.version,
           )
           if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
+          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: revision.snapshot })
           const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
           if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
             return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
@@ -1992,6 +1994,7 @@ export async function apply(ctx: Context): Promise<void> {
       const summary = isRecord(terminal?.data) ? terminal.data : {}
       const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
       const run: StoredRun = {
+        ...(selectedApiWorkflow ? { apiWorkflowSnapshot: selectedApiWorkflow, apiWorkflowRequestSnapshots: selectedWorkflowRequestSnapshots } : {}),
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
         ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
