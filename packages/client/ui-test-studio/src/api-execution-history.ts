@@ -8,6 +8,7 @@ export interface ApiExecutionHistoryAssertion {
 export interface ApiExecutionHistoryStep {
   index: number
   requestId: string
+  occurrence: number
   passed: boolean
   actualStatus?: number
   durationMs?: number
@@ -65,12 +66,15 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
   const assetRefs = Array.isArray(workflowSnapshot?.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
   const workflowRevisionStatus = typeof runValue.apiWorkflowAssetId !== 'string'
     ? 'not-recorded' : workflowSnapshot ? 'available' : 'missing'
+  const requestOccurrences = new Map<string, number>()
   const steps = eventsValue.flatMap(event => {
     if (!event || typeof event !== 'object' || Array.isArray(event)) return []
     const item = event as Record<string, unknown>
     if (item.type !== 'assertion' || !item.data || typeof item.data !== 'object' || Array.isArray(item.data)) return []
     const data = item.data as Record<string, unknown>
     if (typeof data.requestId !== 'string' || !data.requestId) return []
+    const occurrence = (requestOccurrences.get(data.requestId) ?? 0) + 1
+    requestOccurrences.set(data.requestId, occurrence)
     const assertions = Array.isArray(data.assertions) ? data.assertions.flatMap(assertion => {
       if (!assertion || typeof assertion !== 'object' || Array.isArray(assertion)) return []
       const candidate = assertion as Record<string, unknown>
@@ -98,6 +102,7 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     return [{
       index: 0,
       requestId: data.requestId,
+      occurrence,
       passed: data.passed === true,
       ...(typeof data.actualStatus === 'number' ? { actualStatus: data.actualStatus } : {}),
       ...(typeof data.durationMs === 'number' ? { durationMs: data.durationMs } : {}),
@@ -135,6 +140,7 @@ export interface ApiExecutionRunDiffAssertion {
 }
 export interface ApiExecutionRunDiffStep {
   requestId: string
+  occurrence: number
   before?: ApiExecutionHistoryStep
   after?: ApiExecutionHistoryStep
   statusChanged: boolean
@@ -147,10 +153,13 @@ export function buildApiExecutionRunDiff(
   after: ApiExecutionHistoryView | undefined,
 ): { beforeExecutionId: string; afterExecutionId: string; steps: ApiExecutionRunDiffStep[] } | undefined {
   if (!before || !after) return undefined
-  const ids = [...new Set([...before.steps.map(step => step.requestId), ...after.steps.map(step => step.requestId)])]
-  const steps = ids.map(requestId => {
-    const oldStep = before.steps.find(step => step.requestId === requestId)
-    const newStep = after.steps.find(step => step.requestId === requestId)
+  // A request asset may legitimately be executed more than once in one workflow.
+  // Align each occurrence independently instead of collapsing all repetitions to the first.
+  const keys = [...new Set([...before.steps, ...after.steps].map(step => JSON.stringify([step.requestId, step.occurrence])))]
+  const steps = keys.map(key => {
+    const [requestId, occurrence] = JSON.parse(key) as [string, number]
+    const oldStep = before.steps.find(step => step.requestId === requestId && step.occurrence === occurrence)
+    const newStep = after.steps.find(step => step.requestId === requestId && step.occurrence === occurrence)
     const assertionIds = [...new Set([...(oldStep?.assertions ?? []).map(item => item.id), ...(newStep?.assertions ?? []).map(item => item.id)])]
     const assertions = assertionIds.map(id => {
       const oldAssertion = oldStep?.assertions.find(item => item.id === id)
@@ -160,7 +169,7 @@ export function buildApiExecutionRunDiff(
         || JSON.stringify(oldAssertion.expected) !== JSON.stringify(newAssertion.expected)
       return { id, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
     })
-    return { requestId, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
+    return { requestId, occurrence, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
       statusChanged: !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
       assertions }
   })
