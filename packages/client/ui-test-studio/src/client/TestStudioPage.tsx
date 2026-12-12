@@ -981,6 +981,7 @@ function ApiWorkspace(props: {
           <span className={css.capabilityDot} /><span>
             <strong>{step.requestId}{step.occurrence > 1 ? ` · 第 ${step.occurrence} 次` : ''} · {step.before ? (step.before.passed ? '原执行通过' : '原执行失败') : '原执行无此步骤'} → {step.after ? (step.after.passed ? '当前通过' : '当前失败') : '当前无此步骤'}</strong>
             <small>HTTP {step.before?.actualStatus ?? '—'} → {step.after?.actualStatus ?? '—'} · {step.before?.durationMs ?? '—'} ms → {step.after?.durationMs ?? '—'} ms</small>
+            {step.alignmentAmbiguous && <small role="status">匹配有歧义：同一请求的重复执行次数发生变化，缺少稳定步骤 ID，无法可靠判断缺失的是哪一次；已停止生成断言级差异。</small>}
             {step.assertions.map(assertion => <small key={assertion.id + ':' + assertion.occurrence}>{assertion.changed ? '变化' : '一致'} · 断言 {assertion.id}{assertion.occurrence > 1 ? '（第 ' + assertion.occurrence + ' 次）' : ''}：{assertion.before ? (assertion.before.passed ? '通过' : '失败') + ' / ' + JSON.stringify(assertion.before.actual) : '原执行不存在'} → {assertion.after ? (assertion.after.passed ? '通过' : '失败') + ' / ' + JSON.stringify(assertion.after.actual) : '当前执行不存在'}</small>)}
           </span>
         </article>)}
