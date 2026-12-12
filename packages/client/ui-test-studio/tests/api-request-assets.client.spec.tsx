@@ -110,3 +110,47 @@ it('saves a multi-step API workflow revision and links execution history to that
   fireEvent.click(screen.getByRole('button', { name: '执行工作流（1 步）' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/workflow', expect.objectContaining({ method: 'POST' })))
 })
+
+
+it('visually reorders and removes API workflow steps before saving the exact snapshot', async () => {
+  const project = { id: 'payments', name: 'Payments' }
+  let assets: Array<{ id: string; version: number; request: Record<string, unknown> }> = []
+  let savedSteps: unknown[] = []
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
+    if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets })
+    if (url.startsWith('/api/test-studio/api-request-assets?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [] })
+    if (url === '/api/test-studio/api-request-assets' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { requests: Array<Record<string, unknown>> }
+      assets = body.requests.map(request => ({ id: String(request.id), version: 1, request }))
+      return jsonResponse({ assets })
+    }
+    if (url === '/api/test-studio/api-workflows' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { steps: unknown[] }
+      savedSteps = body.steps
+      return jsonResponse({ workflow: { id: 'apiwf-visual', name: 'Visual workflow', version: 1, steps: body.steps, requestAssetRefs: assets.map(item => ({ id: item.id, version: item.version })) } })
+    }
+    if (url === '/api/test-studio/workflow') return jsonResponse({ run: { id: 'visual-run', status: 'passed' } })
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  await screen.findByRole('option', { name: 'Payments' })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联测试项目' }), { target: { value: 'payments' } })
+  fireEvent.click(screen.getByRole('button', { name: '新建请求' }))
+  fireEvent.click(screen.getByRole('button', { name: '新建请求' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '保存请求集合' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: '保存请求集合' }))
+  await waitFor(() => expect(assets).toHaveLength(2))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: '下移' })).toHaveLength(2))
+  const initialIds = (savedSteps as Array<{id:string}>).map(step => step.id)
+  fireEvent.click(screen.getAllByRole('button', { name: '下移' })[0]!)
+  fireEvent.click(screen.getAllByRole('button', { name: '移除步骤' })[1]!)
+  await waitFor(() => expect(screen.getAllByRole('button', { name: '下移' })).toHaveLength(0))
+  fireEvent.click(screen.getByRole('button', { name: '保存工作流版本' }))
+  await waitFor(() => expect(savedSteps).toHaveLength(1))
+  expect((savedSteps[0] as {id:string}).id).toBe(initialIds[1])
+})
