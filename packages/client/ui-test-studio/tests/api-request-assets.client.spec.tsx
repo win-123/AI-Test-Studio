@@ -228,7 +228,7 @@ it('creates and updates a durable finding from a failed API workflow step', asyn
 it('creates an immutable correction request from a failed finding and reruns its saved assertions', async () => {
   const project = { id: 'payments', name: 'Payments' }
   const request = { id: 'request-auth', name: 'Auth request', method: 'GET', url: 'https://api.example.test/auth', headers: [], body: { text: '' } }
-  const step = { ...request, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }
+  const step = { id: request.id, method: request.method, url: request.url, headers: {}, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }
   let finding: Record<string, unknown> | undefined
   let correction: Record<string, unknown> | undefined
   let runCount = 0
