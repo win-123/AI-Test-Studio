@@ -54,6 +54,21 @@ function findUniqueRecordById(values: unknown[], id: string): Record<string, unk
   return match
 }
 
+function findUniqueWorkflowStep(values: unknown[], stepId: string | undefined, requestId: string): Record<string, unknown> | undefined {
+  if (stepId) {
+    let match: Record<string, unknown> | undefined
+    for (const value of values) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+      const candidate = value as Record<string, unknown>
+      if (candidate.stepId !== stepId) continue
+      if (match) return undefined
+      match = candidate
+    }
+    if (match) return match
+  }
+  return findUniqueRecordById(values, requestId)
+}
+
 /** Convert a persisted run and exact historical snapshots into a step-oriented view. */
 export function buildApiExecutionHistoryView(value: unknown, options: ApiExecutionHistoryOptions = {}): ApiExecutionHistoryView | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
@@ -94,7 +109,7 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
       }]
     }) : []
     // Duplicate persisted IDs are ambiguous; never silently bind history to the first entry.
-    const workflowStep = findUniqueRecordById(workflowSteps, data.requestId)
+    const workflowStep = findUniqueWorkflowStep(workflowSteps, typeof data.stepId === 'string' ? data.stepId : typeof data.workflowStepId === 'string' ? data.workflowStepId : undefined, data.requestId)
     const assetRef = findUniqueRecordById(assetRefs, data.requestId)
     const snapshots = options.requestAssetSnapshots
     const storedAsset = snapshots && Object.prototype.hasOwnProperty.call(snapshots, data.requestId)
