@@ -16,6 +16,7 @@ it('persists a project API request collection and executes the exact saved asset
   const project = { id: 'payments', name: 'Payments' }
   let assets: Array<{ id: string; version: number; request: unknown }> = []
   let savedAssetId = ''
+  let savedAssetVersion = 0
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input)
     if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
@@ -27,13 +28,15 @@ it('persists a project API request collection and executes the exact saved asset
       expect(body.sourceType).toBe('har')
       savedAssetId = body.requests[0]!.id
       assets = body.requests.map(request => ({ id: request.id, version: (assets.find(item => item.id === request.id)?.version ?? 0) + 1, request }))
+      savedAssetVersion = assets[0]!.version
       return jsonResponse({ assets })
     }
     if (url === '/api/test-studio/workflow') {
       const body = JSON.parse(String(init?.body)) as { projectId: string; apiAssetId: string; apiAssetVersion: number }
       expect(body.projectId).toBe('payments')
       expect(body.apiAssetId).toBe(savedAssetId)
-      expect(body.apiAssetVersion).toBe(1)
+      expect(body.apiAssetVersion).toBe(2)
+      expect(savedAssetVersion).toBe(2)
       return jsonResponse({ run: { id: 'api-run-1', status: 'passed', apiAssetId: body.apiAssetId, apiAssetVersion: body.apiAssetVersion } })
     }
     throw new Error(`Unexpected request: ${url}`)
@@ -48,6 +51,10 @@ it('persists a project API request collection and executes the exact saved asset
   // The new-request control creates a timestamped ID; persist the selected record and verify its revision is sent.
   fireEvent.click(screen.getByRole('button', { name: '保存请求集合' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/api-request-assets', expect.objectContaining({ method: 'POST' })))
+  await waitFor(() => expect(screen.getByRole('button', { name: '执行请求并保存记录' })).toBeEnabled())
+  fireEvent.change(screen.getByRole('textbox', { name: 'Request URL' }), { target: { value: 'https://api.example.test/payments' } })
+  await waitFor(() => expect(screen.getByRole('button', { name: '执行请求并保存记录' })).toBeDisabled())
+  fireEvent.click(screen.getByRole('button', { name: '保存请求集合' }))
   await waitFor(() => expect(screen.getByRole('button', { name: '执行请求并保存记录' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: '执行请求并保存记录' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/workflow', expect.objectContaining({ method: 'POST' })))
