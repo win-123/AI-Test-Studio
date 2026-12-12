@@ -105,8 +105,15 @@ export class ApiReplayExecutor implements TestExecutor {
           ...(body !== undefined ? { body } : {}),
           ...(request.expectedStatus !== undefined ? { expectedStatus: request.expectedStatus } : {}),
         };
-        const response = await replayHttpRequest(replayRequest, policy, controller.signal);
-        const evaluation = evaluateApiResponse(response, request.assertions, request.extract);
+        let response: Awaited<ReturnType<typeof replayHttpRequest>>;
+        let evaluation: ReturnType<typeof evaluateApiResponse>;
+        try {
+          response = await replayHttpRequest(replayRequest, policy, controller.signal);
+          evaluation = evaluateApiResponse(response, request.assertions, request.extract);
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(`Step ${index + 1} (${request.id}) failed: ${detail}`);
+        }
         const stepPassed = response.passed && evaluation.assertions.every((item) => item.passed);
         Object.assign(variables, evaluation.extracted);
         if (stepPassed) passed += 1;
