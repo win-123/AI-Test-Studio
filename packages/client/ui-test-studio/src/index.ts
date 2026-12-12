@@ -1439,6 +1439,30 @@ export async function apply(ctx: Context): Promise<void> {
       const selectedApiAsset = requestedApiAssetId ? api_request_assets.get(requestedApiAssetId) : undefined
       if (requestedApiAssetId && (!selectedApiAsset || selectedApiAsset.projectId !== requestedProjectId
         || requestedApiAssetVersion !== selectedApiAsset.version)) return jsonError('The selected API request asset version is unavailable or does not belong to this project.', 409)
+      if (selectedApiAsset) {
+        const assetRequest = isRecord(selectedApiAsset.request) ? selectedApiAsset.request : {}
+        const step = isRecord(value.steps[0]) ? value.steps[0] : {}
+        if (value.steps.length !== 1 || step.id !== assetRequest.id || step.method !== assetRequest.method || step.url !== assetRequest.url) {
+          return jsonError('The executed API step does not match the selected request asset revision.', 409)
+        }
+        const expectedHeaders: JsonRecord = Object.create(null) as JsonRecord
+        if (Array.isArray(assetRequest.headers)) {
+          for (const header of assetRequest.headers) {
+            if (!isRecord(header) || header.redacted === true || typeof header.name !== 'string' || typeof header.value !== 'string') continue
+            const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(header.value)
+            expectedHeaders[header.name] = secret ? { $secret: secret[1] } : header.value
+          }
+        }
+        const suppliedHeaders = isRecord(step.headers) ? step.headers : {}
+        const headerKeys = Object.keys(expectedHeaders)
+        if (Object.keys(suppliedHeaders).length !== headerKeys.length || headerKeys.some(key => JSON.stringify(suppliedHeaders[key]) !== JSON.stringify(expectedHeaders[key]))) {
+          return jsonError('The executed API headers do not match the selected request asset revision.', 409)
+        }
+        const expectedBody = isRecord(assetRequest.body) && typeof assetRequest.body.text === 'string' && assetRequest.body.text ? assetRequest.body.text : undefined
+        if (step.body !== expectedBody) return jsonError('The executed API body does not match the selected request asset revision.', 409)
+        const expectedStatus = isRecord(assetRequest.expectedResponse) && typeof assetRequest.expectedResponse.status === 'number' && assetRequest.expectedResponse.status ? assetRequest.expectedResponse.status : undefined
+        if (step.expectedStatus !== expectedStatus) return jsonError('The executed API expected status does not match the selected request asset revision.', 409)
+      }
       const selectedProject = requestedProjectId ? projects.get(requestedProjectId) : undefined
       if (requestedProjectId && !selectedProject) return jsonError('Selected project was not found.', 404)
       const selectedScenario = requestedScenarioId ? scenarios.get(requestedScenarioId) : undefined
