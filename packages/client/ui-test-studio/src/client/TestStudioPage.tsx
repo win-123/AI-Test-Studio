@@ -312,6 +312,7 @@ function ApiWorkspace(props: {
   const [historyDetail, setHistoryDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
+  const [assetHistory, setAssetHistory] = useState<Array<{ version: number; changedAt: string; snapshot: { name: string } }>>([])
   const [assetBusy, setAssetBusy] = useState(false)
   const collectionId = projectId ? `api-${projectId}` : ''
 
@@ -344,6 +345,16 @@ function ApiWorkspace(props: {
       .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
   }, [projectId])
+
+  useEffect(() => {
+    if (!projectId || !request) { setAssetHistory([]); return }
+    let alive = true
+    void fetch(`/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(request.id)}`)
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取请求版本历史失败'); return result as { revisions?: typeof assetHistory } })
+      .then(result => { if (alive) setAssetHistory(result.revisions ?? []) })
+      .catch(() => { if (alive) setAssetHistory([]) })
+    return () => { alive = false }
+  }, [projectId, request?.id, requestAssets])
 
   const saveRequestCollection = async () => {
     if (!projectId || !props.requests.length) { setSettingsMessage('请选择项目并至少准备一个 API 请求。'); return }
@@ -492,6 +503,7 @@ function ApiWorkspace(props: {
       <div className={css.requestEditor}>
         {!request ? <div className={css.apiEmpty}>选择一个请求开始编辑</div> : <>
           <div className={css.requestName}>{request.name} <button className={css.secondaryButton} type="button" onClick={() => void deleteSelectedRequestAsset()} disabled={!requestAssets.some(item => item.id === request.id)}>删除已保存请求</button></div>
+          <p className={css.apiStatus}>资产版本：{requestAssets.find(item => item.id === request.id)?.version ?? '未保存'} · 历史版本：{assetHistory.map(item => `v${item.version}`).join('、') || '暂无'}</p>
           <div className={css.urlRow}>
             <select aria-label="HTTP Method" value={request.method} onChange={event => update({ method: event.target.value })}>{['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].map(method => <option key={method}>{method}</option>)}</select>
             <input aria-label="Request URL" value={request.url} onChange={event => update({ url: event.target.value })} />
