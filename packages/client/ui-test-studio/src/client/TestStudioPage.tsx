@@ -393,7 +393,7 @@ function ApiWorkspace(props: {
       if (!savedDraft) throw new Error('Host 未返回已保存的修正草稿。')
       setRequestAssets(previous => [...previous.filter(item => item.id !== savedDraft.id), savedDraft])
       const headers = Object.fromEntries(draftRequest.headers.filter(header => !header.redacted).map(header => {
-        const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(header.value)
+        const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
         return [header.name, secret ? { $secret: secret[1] } : header.value]
       }))
       const step = { ...(originalStep ?? {}), id: savedDraft.id, method: draftRequest.method, url: draftRequest.url, headers,
