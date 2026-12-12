@@ -305,6 +305,7 @@ function ApiWorkspace(props: {
   const [secretName, setSecretName] = useState('API Token')
   const [secretValue, setSecretValue] = useState('')
   const [workflowJson, setWorkflowJson] = useState('[]')
+  const [stepEditorDrafts, setStepEditorDrafts] = useState<Record<string, string>>({})
   const [assertionsJson, setAssertionsJson] = useState('[]')
   const [workflowBusy, setWorkflowBusy] = useState(false)
   const workflowAbortRef = useRef<AbortController | null>(null)
@@ -663,12 +664,8 @@ function ApiWorkspace(props: {
                 <button className={css.secondaryButton} type="button" onClick={() => setWorkflowJson(JSON.stringify(steps.filter((_item, itemIndex) => itemIndex !== index), null, 2))}>移除步骤</button>
               </div>
               <p className={css.apiStatus}>请求：{asset?.request.name ?? '未匹配当前项目的请求资产'} · {String(step.method ?? '')} {String(step.url ?? '')}</p>
-              <div className={css.editorField}><label>响应断言 JSON（status / header / json）</label><textarea rows={3} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 响应断言'} value={JSON.stringify(step.assertions ?? [], null, 2)} onChange={event => {
-                try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error('断言必须是数组'); updateStep(index, { assertions: value }) } catch { /* keep last valid structured value until JSON is complete */ }
-              }} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { assertions: value }) } catch { setSettingsMessage('步骤断言 JSON 无效；未保存该编辑。') } }} placeholder='[{"id":"check-status","source":"status","operator":"equals","expected":200}]' /></div>
-              <div className={css.editorField}><label>响应变量提取 JSON（JSONPath）</label><textarea rows={2} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 变量提取'} value={JSON.stringify(step.extract ?? [], null, 2)} onChange={event => {
-                try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error('提取规则必须是数组'); updateStep(index, { extract: value }) } catch { /* keep last valid structured value until JSON is complete */ }
-              }} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { extract: value }) } catch { setSettingsMessage('步骤变量提取 JSON 无效；未保存该编辑。') } }} placeholder='[{"name":"token","path":"$.data.token"}]' /></div>
+              <div className={css.editorField}><label>响应断言 JSON（status / header / json）</label><textarea rows={3} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 响应断言'} value={stepEditorDrafts[String(step.id) + ':assertions'] ?? JSON.stringify(step.assertions ?? [], null, 2)} onChange={event => setStepEditorDrafts(previous => ({ ...previous, [String(step.id) + ':assertions']: event.target.value }))} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { assertions: value }); setStepEditorDrafts(previous => { const next = { ...previous }; delete next[String(step.id) + ':assertions']; return next }) } catch { setSettingsMessage('步骤断言 JSON 无效；未保存该编辑。') } }} placeholder='[{"id":"check-status","source":"status","operator":"equals","expected":200}]' /></div>
+              <div className={css.editorField}><label>响应变量提取 JSON（JSONPath）</label><textarea rows={2} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 变量提取'} value={stepEditorDrafts[String(step.id) + ':extract'] ?? JSON.stringify(step.extract ?? [], null, 2)} onChange={event => setStepEditorDrafts(previous => ({ ...previous, [String(step.id) + ':extract']: event.target.value }))} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { extract: value }); setStepEditorDrafts(previous => { const next = { ...previous }; delete next[String(step.id) + ':extract']; return next }) } catch { setSettingsMessage('步骤变量提取 JSON 无效；未保存该编辑。') } }} placeholder='[{"name":"token","path":"$.data.token"}]' /></div>
               <p className={css.apiStatus}>后续步骤可在 URL、Header 或 Body 中使用 ${'{'}变量名${'}'}（例如 ${'{'}token${'}'}）；只允许已提取的标量变量。</p>
             </article>
           })}
