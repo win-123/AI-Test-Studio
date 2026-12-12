@@ -117,7 +117,7 @@ export class ApiReplayExecutor implements TestExecutor {
         const stepPassed = response.passed && evaluation.assertions.every((item) => item.passed);
         Object.assign(variables, evaluation.extracted);
         if (stepPassed) passed += 1;
-        yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, passed: stepPassed, expectedStatus: request.expectedStatus, actualStatus: response.status, durationMs: response.durationMs, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
+        yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, stepId: request.id, passed: stepPassed, expectedStatus: request.expectedStatus, actualStatus: response.status, durationMs: response.durationMs, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
         yield event('progress', { progress: { current: index + 1, total: requests.length, label: 'API requests' } });
       }
       const allPassed = passed === requests.length;
