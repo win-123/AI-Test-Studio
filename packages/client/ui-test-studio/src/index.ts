@@ -1781,10 +1781,15 @@ export async function apply(ctx: Context): Promise<void> {
       if (selectedApiWorkflow) {
         if (JSON.stringify(value.steps) !== JSON.stringify(selectedApiWorkflow.steps)) return jsonError('Executed steps do not match the saved API workflow revision.', 409)
         for (const ref of selectedApiWorkflow.requestAssetRefs) {
-          const current = api_request_assets.get(ref.id)
-          if (!current || current.projectId !== selectedApiWorkflow.projectId || current.version !== ref.version) return jsonError('A request asset referenced by this workflow has changed or was deleted. Save a new workflow revision.', 409)
+          const revision = resolveApiRequestAssetRevision(
+            [...api_request_asset_history.entries()].map(([, item]) => item),
+            selectedApiWorkflow.projectId, ref.id, ref.version,
+          )
+          if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
           const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
-          if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, current))) return jsonError('A workflow step does not match its referenced request asset revision.', 409)
+          if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
+            return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
+          }
         }
       }
       const selectedApiAssetResolution = requestedApiAssetId && requestedProjectId && requestedApiAssetVersion !== undefined
