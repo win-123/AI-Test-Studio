@@ -4,12 +4,15 @@
  * fail closed instead of silently selecting the first occurrence.
  */
 export function resolveApiWorkflowStepIndex(
-  steps: readonly { readonly id: string }[],
+  steps: readonly unknown[],
   requestAssetId: string,
 ): number {
   const matches: number[] = []
   for (let index = 0; index < steps.length; index += 1) {
-    if (steps[index]?.id === requestAssetId) matches.push(index)
+    const step = steps[index]
+    if (!step || typeof step !== 'object' || Array.isArray(step)) continue
+    if (!('id' in step) || step.id !== requestAssetId) continue
+    matches.push(index)
     if (matches.length > 1) return -1
   }
   return matches[0] ?? -1
