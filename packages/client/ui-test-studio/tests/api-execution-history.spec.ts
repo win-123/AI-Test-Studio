@@ -189,6 +189,32 @@ describe('buildApiExecutionHistoryView', () => {
     expect(result?.steps[0]?.url).toBeUndefined()
   })
 
+  it('exposes persisted correction provenance without inferring it from comparison links', () => {
+    const result = buildApiExecutionHistoryView({
+      run: {
+        id: 'run-correction', status: 'passed', startedAt: '', durationMs: 1,
+        apiAssetId: 'request-correction', apiAssetVersion: 1,
+        comparisonOfExecutionId: 'run-original',
+        derivedFromFindingId: 'api-finding-00000000-0000-4000-8000-000000000001',
+        derivedFromRequestAssetId: 'request-original',
+        derivedFromRequestAssetVersion: 4,
+      },
+      events: [],
+    })
+    expect(result).toMatchObject({
+      id: 'run-correction',
+      comparisonOfExecutionId: 'run-original',
+      derivedFromFindingId: 'api-finding-00000000-0000-4000-8000-000000000001',
+      derivedFromRequestAssetId: 'request-original',
+      derivedFromRequestAssetVersion: 4,
+    })
+    const legacy = buildApiExecutionHistoryView({
+      run: { id: 'run-legacy', status: 'passed', startedAt: '', durationMs: 1, comparisonOfExecutionId: 'run-original' },
+      events: [],
+    })
+    expect(legacy?.derivedFromFindingId).toBeUndefined()
+  })
+
   it('uses a direct single-request version and does not invent missing versions', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'run-2', status: 'passed', startedAt: '', durationMs: 0, apiAssetId: 'single', apiAssetVersion: 7 },
