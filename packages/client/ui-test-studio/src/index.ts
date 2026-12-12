@@ -1798,6 +1798,24 @@ export async function apply(ctx: Context): Promise<void> {
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
       const comparisonRun = requestedComparisonExecutionId ? executions.get(requestedComparisonExecutionId) : undefined
       if (requestedComparisonExecutionId && (!comparisonRun || !linkedProjectId || comparisonRun.projectId !== linkedProjectId)) return jsonError('The comparison execution must belong to the same project.', 409)
+      let correctionProvenance: { derivedFromFindingId: string; derivedFromRequestAssetId: string; derivedFromRequestAssetVersion: number } | undefined
+      if (selectedApiAsset?.derivedFromFindingId !== undefined) {
+        const finding = api_test_findings.get(selectedApiAsset.derivedFromFindingId)
+        if (!finding || finding.projectId !== selectedApiAsset.projectId
+          || finding.requestAssetId !== selectedApiAsset.derivedFromRequestAssetId
+          || finding.requestAssetVersion !== selectedApiAsset.derivedFromRequestAssetVersion
+          || !comparisonRun || comparisonRun.id !== finding.executionId) {
+          return jsonError('The correction execution must reference its exact source finding, request revision, and original execution.', 409)
+        }
+        correctionProvenance = {
+          derivedFromFindingId: finding.id,
+          derivedFromRequestAssetId: finding.requestAssetId,
+          derivedFromRequestAssetVersion: finding.requestAssetVersion,
+        }
+      } else if (selectedApiAsset?.derivedFromRequestAssetId !== undefined
+        || selectedApiAsset?.derivedFromRequestAssetVersion !== undefined) {
+        return jsonError('The correction request asset has incomplete source provenance.', 409)
+      }
       const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
@@ -1860,6 +1878,7 @@ export async function apply(ctx: Context): Promise<void> {
         ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
         ...(selectedApiWorkflow ? { apiWorkflowAssetId: selectedApiWorkflow.id, apiWorkflowAssetVersion: selectedApiWorkflow.version } : {}),
         ...(comparisonRun ? { comparisonOfExecutionId: comparisonRun.id } : {}),
+        ...(correctionProvenance ?? {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
