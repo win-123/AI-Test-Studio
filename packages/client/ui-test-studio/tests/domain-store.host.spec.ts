@@ -84,6 +84,17 @@ describe('AI Test Studio durable records', () => {
     expect(executionRecordSchema.safeParse({ ...base, projectId: '../outside' }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, scenarioVersion: 0 }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, projectId: 'project-1', comparisonOfExecutionId: 'api-run-before' }).success).toBe(true)
+    const correctionProvenance = {
+      derivedFromFindingId: 'api-finding-00000000-0000-4000-8000-000000000001',
+      derivedFromRequestAssetId: 'request-source-1',
+      derivedFromRequestAssetVersion: 3,
+    }
+    expect(executionRecordSchema.safeParse({
+      ...base, projectId: 'project-1', apiAssetId: 'request-correction-1', apiAssetVersion: 1,
+      comparisonOfExecutionId: 'api-run-before', ...correctionProvenance,
+    }).success).toBe(true)
+    expect(executionRecordSchema.safeParse({ ...base, derivedFromFindingId: correctionProvenance.derivedFromFindingId }).success).toBe(false)
+    expect(executionRecordSchema.safeParse({ ...base, derivedFromRequestAssetId: 'request-source-1', derivedFromRequestAssetVersion: 3 }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, comparisonOfExecutionId: '' }).success).toBe(false)
   })
 
