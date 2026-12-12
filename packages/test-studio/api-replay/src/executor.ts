@@ -1,7 +1,7 @@
 import type { ExecutionInput, ExecutionEvent, ExecutorDescriptor, PreparedExecution, TestExecutor, ValidationResult } from '@ai-test-studio/domain';
 import type { ApiReplayStep, ReplayPolicy, ReplayRequest } from './types.js';
 import { replayHttpRequest } from './replay.js';
-import { evaluateApiResponse, interpolateTemplate } from './workflow.js';
+import { evaluateApiResponse, interpolateTemplate, validateApiWorkflowDependencies } from './workflow.js';
 
 export interface ApiReplayExecutorOptions {
   /** Host-owned policy lookup. Renderer input must never define this policy. */
@@ -36,7 +36,7 @@ export class ApiReplayExecutor implements TestExecutor {
     const issues: ValidationResult['issues'] = [];
     if (input.scenario.scenarioType !== 'api') issues.push({ code: 'SCENARIO_TYPE', message: 'HTTP Replay only accepts API scenarios', severity: 'error' });
     if (requests.length === 0) issues.push({ code: 'NO_API_REQUESTS', message: 'No API requests were supplied in options.apiRequests', severity: 'error' });
-    requests.forEach((request, index) => {
+    for (const issue of validateApiWorkflowDependencies(requests, input.scenario.inputs)) {\n      issues.push({ code: issue.code, message: issue.message, path: `options.apiRequests[${issue.stepIndex}]`, severity: 'error' });\n    }\n    requests.forEach((request, index) => {
       if (!request.id || !request.method || !request.url) issues.push({ code: 'INVALID_REQUEST', message: `Request at index ${index} is missing id, method or URL`, path: `options.apiRequests[${index}]`, severity: 'error' });
       try { new URL(request.url); } catch { issues.push({ code: 'INVALID_URL', message: `Request at index ${index} has an invalid URL`, path: `options.apiRequests[${index}].url`, severity: 'error' }); }
     });
