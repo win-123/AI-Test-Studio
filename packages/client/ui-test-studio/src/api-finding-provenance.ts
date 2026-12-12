@@ -6,6 +6,7 @@
 export function resolveApiWorkflowStepIndex(
   steps: readonly unknown[],
   requestAssetId: string,
+  stepId?: string,
 ): number {
   const matches: number[] = []
   for (let index = 0; index < steps.length; index += 1) {
