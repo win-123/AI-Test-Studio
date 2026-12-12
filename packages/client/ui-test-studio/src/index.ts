@@ -624,10 +624,14 @@ export async function apply(ctx: Context): Promise<void> {
         return jsonError('projectId, assetId and a positive historical workflow version are required.')
       }
       if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
-      const source = [...api_workflow_asset_history.entries()].map(([, item]) => item)
-        .find(item => item.projectId === value.projectId && item.assetId === value.assetId && item.version === value.version)
-      if (!source) return jsonError('The requested historical API workflow revision is unavailable.', 404)
+      const matchingSources = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+        .filter(item => item.projectId === value.projectId && item.assetId === value.assetId && item.version === value.version)
+      if (matchingSources.length === 0) return jsonError('The requested historical API workflow revision is unavailable.', 404)
+      if (matchingSources.length !== 1) return jsonError('The requested historical API workflow revision is ambiguous; restoration was rejected.', 409)
+      const source = matchingSources[0]
       const snapshot = source.snapshot
+      if (!isRecord(snapshot) || snapshot.id !== value.assetId || snapshot.projectId !== value.projectId
+        || snapshot.version !== value.version) return jsonError('The historical workflow snapshot identity is invalid.', 422)
       if (!Array.isArray(snapshot.steps) || !Array.isArray(snapshot.requestAssetRefs)
         || snapshot.steps.length < 1 || snapshot.steps.length > 100
         || snapshot.steps.length !== snapshot.requestAssetRefs.length) {
