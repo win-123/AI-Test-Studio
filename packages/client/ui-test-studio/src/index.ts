@@ -25,7 +25,7 @@ import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
-import { persistApiAssetRevisionBatch } from './api-asset-revision-persistence.js'
+import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -686,21 +686,35 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsedWorkflow = apiWorkflowAssetRecordSchema.safeParse(candidate)
       if (!parsedWorkflow.success) return jsonError('Restored API workflow failed durable record validation.', 422)
-      for (const item of restoredRequests) await api_request_assets.put(item.id, item.record as StoredApiRequestAsset)
+      const restoreOperations = []
       for (const item of restoredRequests) {
-        const record = item.record as { projectId: string }
+        const record = item.record as StoredApiRequestAsset
         const historyId = 'api-history-' + randomUUID()
-        await api_request_asset_history.put(historyId, {
-          id: historyId, projectId: record.projectId, assetId: item.id, version: 1,
-          changedAt: now, snapshot: item.record as StoredApiRequestAsset,
-        })
+        restoreOperations.push(
+          {
+            table: api_request_asset_history,
+            id: historyId,
+            value: {
+              id: historyId, projectId: record.projectId, assetId: item.id, version: 1,
+              changedAt: now, snapshot: record,
+            },
+          },
+          { table: api_request_assets, id: item.id, value: record },
+        )
       }
-      await api_workflow_assets.put(workflowId, parsedWorkflow.data)
       const workflowHistoryId = 'api-workflow-history-' + randomUUID()
-      await api_workflow_asset_history.put(workflowHistoryId, {
-        id: workflowHistoryId, projectId: value.projectId, assetId: workflowId,
-        version: 1, changedAt: now, snapshot: parsedWorkflow.data,
-      })
+      restoreOperations.push(
+        {
+          table: api_workflow_asset_history,
+          id: workflowHistoryId,
+          value: {
+            id: workflowHistoryId, projectId: value.projectId, assetId: workflowId,
+            version: 1, changedAt: now, snapshot: parsedWorkflow.data,
+          },
+        },
+        { table: api_workflow_assets, id: workflowId, value: parsedWorkflow.data },
+      )
+      await persistApiAssetRevisionOperations(restoreOperations)
       return Response.json({
         workflow: parsedWorkflow.data,
         restoredFrom: { assetId: value.assetId, version: value.version },
