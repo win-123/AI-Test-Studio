@@ -101,13 +101,14 @@ describe('resolveApiFindingCorrectionSource', () => {
 
 
 describe('buildApiFindingCorrectionDraftStep', () => {
-  it('preserves assertions, timeout, retry policy, workflow-only headers and an explicitly empty body', () => {
+  it('preserves execution policy while matching the saved request asset exactly', () => {
     const source = {
       request: {
         method: 'PATCH',
         url: 'https://example.test/v4',
         headers: [{ name: 'X-Request', value: 'request-v4' }],
         body: { text: '' },
+        expectedResponse: { status: 204 },
       },
       workflowStep: {
         id: 'old-asset',
@@ -119,6 +120,7 @@ describe('buildApiFindingCorrectionDraftStep', () => {
         extract: [{ name: 'token', expression: '$.token' }],
         headers: { 'X-Workflow': 'workflow-only', 'X-Request': 'old-value' },
         body: '{"old":"workflow-body"}',
+        expectedStatus: 500,
       },
     }
     const step = buildApiFindingCorrectionDraftStep(source, 'new-draft-asset')
@@ -132,17 +134,17 @@ describe('buildApiFindingCorrectionDraftStep', () => {
       retryDelayMs: 250,
       assertions: [{ id: 'status', expected: 204 }],
       extract: [{ name: 'token', expression: '$.token' }],
-      headers: { 'X-Workflow': 'workflow-only', 'X-Request': 'request-v4' },
-      body: '',
+      headers: { 'X-Request': 'request-v4' },
+      expectedStatus: 204,
     })
   })
 
-  it('preserves the original body when the pinned request has no text body', () => {
+  it('omits an unpinned body instead of replaying stale workflow content', () => {
     const step = buildApiFindingCorrectionDraftStep({
       request: { method: 'GET', url: 'https://example.test', headers: [] },
       workflowStep: { id: 'asset', body: '{"preserve":true}', timeoutMs: 3000 },
     }, 'draft')
-    expect(step?.body).toBe('{"preserve":true}')
+    expect(step?.body).toBeUndefined()
     expect(step?.timeoutMs).toBe(3000)
   })
 
@@ -167,7 +169,6 @@ describe('buildApiFindingCorrectionDraftStep', () => {
     expect(step?.headers).toEqual({
       Authorization: { $secret: 'credential-42' },
       'X-Redacted': { $secret: 'credential-77' },
-      'X-Workflow': 'keep-me',
     })
     expect(JSON.stringify(step)).not.toContain('resolved-secret')
   })
