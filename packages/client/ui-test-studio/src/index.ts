@@ -24,7 +24,7 @@ import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
-import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference } from './api-workflow-request-reference.js'
+import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference, resolveApiWorkflowRequestReferencesForSteps } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
@@ -1884,7 +1884,9 @@ export async function apply(ctx: Context): Promise<void> {
         || requestedApiWorkflowVersion !== selectedApiWorkflow.version)) return jsonError('The selected API workflow revision is unavailable or does not belong to this project.', 409)
       if (selectedApiWorkflow) {
         if (JSON.stringify(value.steps) !== JSON.stringify(selectedApiWorkflow.steps)) return jsonError('Executed steps do not match the saved API workflow revision.', 409)
-        for (const ref of selectedApiWorkflow.requestAssetRefs) {
+        const referenceSet = resolveApiWorkflowRequestReferencesForSteps(selectedApiWorkflow.requestAssetRefs, value.steps as ApiReplayStep[])
+        if (referenceSet.status !== 'available') return jsonError('The saved API workflow has missing, duplicate, orphaned, or invalid request asset references.', 409)
+        for (const ref of referenceSet.references) {
           const revision = resolveApiRequestAssetRevision(
             [...api_request_asset_history.entries()].map(([, item]) => item),
             selectedApiWorkflow.projectId, ref.id, ref.version,
