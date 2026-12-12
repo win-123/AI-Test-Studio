@@ -117,8 +117,37 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
   })
   await domain.table('executions').put('api-run-1', {
     id: 'api-run-1', projectId: 'project-1', scenarioId: 'case-1', scenarioVersion: 1,
+    apiAssetId: 'request-1', apiAssetVersion: 2, apiWorkflowAssetId: 'apiwf-1', apiWorkflowAssetVersion: 1,
     status: 'passed', startedAt: now, finishedAt: now, durationMs: 8,
     total: 1, passed: 1, failed: 0, message: '1/1 passed', events: [],
+  })
+  const apiRequest = {
+    id: 'request-1', name: 'Get payment', method: 'GET', url: 'https://api.example.test/payments',
+    headers: [], query: [], source: { format: 'har', entryIndex: 0 }, reviewRequired: false, warnings: [],
+  }
+  await domain.table('api_request_assets').put('request-1', {
+    id: 'request-1', collectionId: 'api-project-1', projectId: 'project-1', name: 'Get payment',
+    request: apiRequest, sourceType: 'har', sourceMetadata: { entryIndex: 0 },
+    version: 2, createdAt: now, updatedAt: now,
+  })
+  await domain.table('api_request_asset_history').put('api-history-00000000-0000-4000-8000-000000000001', {
+    id: 'api-history-00000000-0000-4000-8000-000000000001', projectId: 'project-1', assetId: 'request-1',
+    version: 2, changedAt: now,
+    snapshot: {
+      id: 'request-1', collectionId: 'api-project-1', projectId: 'project-1', name: 'Get payment',
+      request: apiRequest, sourceType: 'har', sourceMetadata: { entryIndex: 0 },
+      version: 2, createdAt: now, updatedAt: now,
+    },
+  })
+  const apiWorkflow = {
+    id: 'apiwf-1', projectId: 'project-1', name: 'Payment API workflow',
+    steps: [{ id: 'request-1', method: 'GET', url: 'https://api.example.test/payments' }],
+    requestAssetRefs: [{ id: 'request-1', version: 2 }], version: 1, createdAt: now, updatedAt: now,
+  }
+  await domain.table('api_workflow_assets').put('apiwf-1', apiWorkflow)
+  await domain.table('api_workflow_asset_history').put('api-workflow-history-00000000-0000-4000-8000-000000000002', {
+    id: 'api-workflow-history-00000000-0000-4000-8000-000000000002', projectId: 'project-1',
+    assetId: 'apiwf-1', version: 1, changedAt: now, snapshot: apiWorkflow,
   })
   await domain.table('java_coverage_reports').put('coverage-00000000-0000-4000-8000-000000000001', {
     id: 'coverage-00000000-0000-4000-8000-000000000001',
@@ -150,6 +179,11 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     expect(restored.table('ui_automation_assets').get('asset-rev-1')?.assetId).toBe('asset-1')
     expect(restored.table('ui_automation_runs').get('ui-run-1')?.assetRevisionId).toBe('asset-rev-1')
     expect(restored.table('executions').get('api-run-1')?.scenarioVersion).toBe(1)
+    expect(restored.table('api_request_assets').get('request-1')?.version).toBe(2)
+    expect(restored.table('api_request_asset_history').get('api-history-00000000-0000-4000-8000-000000000001')?.snapshot.version).toBe(2)
+    expect(restored.table('api_workflow_assets').get('apiwf-1')?.requestAssetRefs).toEqual([{ id: 'request-1', version: 2 }])
+    expect(restored.table('api_workflow_asset_history').get('api-workflow-history-00000000-0000-4000-8000-000000000002')?.snapshot.version).toBe(1)
+    expect(restored.table('executions').get('api-run-1')?.apiWorkflowAssetVersion).toBe(1)
     expect(restored.table('java_coverage_reports').get('coverage-00000000-0000-4000-8000-000000000001')?.reportName)
       .toBe('payments-runtime')
     expect(restored.table('java_coverage_reports').get('coverage-00000000-0000-4000-8000-000000000001')?.report)
