@@ -109,6 +109,26 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
       expect(body).toEqual({ id: 'scenario-java-gap-1', expectedVersion: 3, reviewStatus: 'in_review' })
       return jsonResponse({ scenario: { id: body.id, projectId: 'payments', title: 'com.example.PaymentService.refund', reviewStatus: 'in_review', version: 4, steps: [{ id: 'gap-1', title: '补充退款路径验证' }], assertions: [{ id: 'assert-refund-status', subject: 'response.status', operator: 'equals', expected: 200 }], sourceRefs: [whiteBoxSourceRef] } })
     }
+    if (url === '/api/test-studio/java/test-drafts/generate') {
+      expect(init?.method).toBe('POST')
+      const body = JSON.parse(String(init?.body)) as { projectId: string; paths: string[]; recommendation: { id: string; target: string; methodDescriptor: string } }
+      expect(body.projectId).toBe('payments')
+      expect(body.paths).toEqual(['src/main/java/PaymentService.java', 'src/main/java/PaymentController.java'])
+      expect(body.recommendation.id).toBe('java-gap:coverage-1')
+      expect(body.recommendation.target).toBe('com.example.PaymentService.refund')
+      return jsonResponse({ drafts: [{
+        fileName: 'PaymentServiceRefundGeneratedTest.java',
+        source: 'class PaymentServiceRefundGeneratedTest {}\\n',
+        warnings: ['Review business assertions'],
+      }] })
+    }
+    if (url === '/api/test-studio/java/test-drafts/export') {
+      expect(init?.method).toBe('POST')
+      const body = JSON.parse(String(init?.body)) as { projectId: string; drafts: Array<{ fileName: string; source: string }> }
+      expect(body.projectId).toBe('payments')
+      expect(body.drafts[0]?.fileName).toBe('PaymentServiceRefundGeneratedTest.java')
+      return jsonResponse({ files: [{ fileName: body.drafts[0]?.fileName, path: '.ai-test-studio/artifacts/java-test-drafts/export-123/PaymentServiceRefundGeneratedTest.java' }] })
+    }
     if (url === '/api/test-studio/projects/java-analysis') {
       expect(init?.method).toBe('POST')
       expect(JSON.parse(String(init?.body))).toEqual({
@@ -229,4 +249,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   fireEvent.click(screen.getByRole('button', { name: '确认恢复 v3 为新草稿' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios/restore', expect.any(Object)))
   expect(await screen.findByText(/恢复为新草稿 v5/)).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Java 白盒' }))
+  const exportButton = await screen.findByRole('button', { name: '生成 JUnit 5 并导出到项目' })
+  fireEvent.click(exportButton)
+  expect(await screen.findByText(/已导出 1 个待审核 JUnit 草稿/)).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/java/test-drafts/generate', expect.any(Object))
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/java/test-drafts/export', expect.any(Object))
 })
