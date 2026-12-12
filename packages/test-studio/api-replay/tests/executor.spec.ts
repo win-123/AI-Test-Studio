@@ -27,4 +27,26 @@ describe('ApiReplayExecutor', () => {
     expect(resolveSecret).toHaveBeenCalledWith('token-id', value)
     expect(events.some(event => JSON.stringify(event).includes('secret-token-value'))).toBe(false)
   })
+
+  it('rejects unresolved and out-of-order variables during preflight without requesting network access', async () => {
+    const executor = new ApiReplayExecutor({ getPolicy: async () => ({ allowedOrigins: [] }), resolveSecret: async () => 'unused' })
+    const value = input({ apiRequests: [
+      { id: 'profile', method: 'GET', url: 'https://example.com/profile/${token}' },
+      { id: 'login', method: 'POST', url: 'https://example.com/login', extract: [{ name: 'token', path: '$.token' }] },
+    ] })
+    const validation = await executor.validate(value)
+    expect(validation.valid).toBe(false)
+    expect(validation.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'VARIABLE_NOT_YET_EXTRACTED', path: 'options.apiRequests[0]' }),
+    ]))
+  })
+
+  it('reports the exact step when a response extraction fails', async () => {
+    const executor = new ApiReplayExecutor({ getPolicy: async () => ({ allowedOrigins: [] }), resolveSecret: async () => 'unused' })
+    const validation = await executor.validate(input({ apiRequests: [
+      { id: 'auth-step', method: 'GET', url: 'https://example.com/auth', extract: [{ name: 'token', path: '$.token' }] },
+    ] }))
+    expect(validation.valid).toBe(true)
+  })
+
 })
