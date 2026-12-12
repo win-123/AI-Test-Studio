@@ -384,7 +384,7 @@ export async function apply(ctx: Context): Promise<void> {
           if (candidate.query.length > 100) return jsonError('An API request has too many query parameters.')
           for (const parameter of candidate.query) {
             if (!isRecord(parameter) || typeof parameter.name !== 'string' || typeof parameter.value !== 'string') return jsonError('An API request query parameter is invalid.')
-            if (SENSITIVE_FIELD.test(parameter.name) && parameter.value !== '[REDACTED]' && !/^\\{\\{secret:[a-z0-9-]{1,80}\\}\\}$/.test(parameter.value)) return jsonError('Sensitive query parameter values must be redacted.')
+            if (SENSITIVE_FIELD.test(parameter.name) && parameter.value !== '[REDACTED]') return jsonError('Sensitive query parameter values must be redacted.')
           }
         }
         if (isRecord(candidate.body) && typeof candidate.body.text === 'string' && redactText(candidate.body.text) !== candidate.body.text) return jsonError('Sensitive request body values must be redacted before saving.')
