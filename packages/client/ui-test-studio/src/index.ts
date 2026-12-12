@@ -72,6 +72,8 @@ const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 const withSecretReferenceMutationLock = createAsyncMutationLock()
 // Serialize request-asset read/validate/write cycles so concurrent imports cannot reuse a revision.
 const withApiRequestAssetMutationLock = createAsyncMutationLock()
+// Serialize workflow restoration commits so their pinned request drafts and workflow stay atomic against other restorations.
+const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
 
 type JsonRecord = Record<string, unknown>
 
@@ -544,7 +546,7 @@ export async function apply(ctx: Context): Promise<void> {
       const parsed = apiRequestAssetRecordSchema.safeParse(record)
       if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
       const historyId = 'api-history-' + randomUUID()
-      await persistApiAssetRevisionOperations([
+      await withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations([
         {
           table: api_request_asset_history,
           id: historyId,
@@ -554,7 +556,7 @@ export async function apply(ctx: Context): Promise<void> {
           },
         },
         { table: api_request_assets, id, value: parsed.data },
-      ])
+      ]))
       return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
   }), 'ai-test-studio: restore historical API request as independent draft')
@@ -761,7 +763,7 @@ export async function apply(ctx: Context): Promise<void> {
         },
         { table: api_workflow_assets, id: workflowId, value: parsedWorkflow.data },
       )
-      await persistApiAssetRevisionOperations(restoreOperations)
+      await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations(restoreOperations)))
       return Response.json({
         workflow: parsedWorkflow.data,
         restoredFrom: { assetId: value.assetId, version: value.version },
