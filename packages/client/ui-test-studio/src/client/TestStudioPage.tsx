@@ -629,12 +629,8 @@ function ApiWorkspace(props: {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '读取执行详情失败')
       setHistoryDetail(JSON.stringify(result, null, 2))
-      const initialView = buildApiExecutionHistoryView(result)
-      if (!initialView) { setHistoryDetailView(null); return }
-      const currentView = buildApiExecutionHistoryView(result, {
-        workflowSnapshot: result.workflowSnapshot,
-        requestAssetSnapshots: result.requestAssetSnapshots ?? {},
-      })
+      const currentView = buildApiExecutionHistoryView(result)
+      if (!currentView) { setHistoryDetailView(null); return }
       setHistoryDetailView(currentView ?? null)
       if (currentView?.comparisonOfExecutionId) {
         try {
