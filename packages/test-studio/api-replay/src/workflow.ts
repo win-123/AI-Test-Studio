@@ -28,7 +28,7 @@ export function isValidApiResponseAssertion(value: unknown): value is ApiRespons
     || !ASSERTION_OPERATORS.has(item.operator as ApiResponseAssertion['operator'])) return false
   if (item.source === 'status' && item.path !== undefined) return false
   if (item.source === 'header' && (typeof item.path !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(item.path))) return false
-  if (item.source === 'json' && (typeof item.path !== 'string' || !JSON_PATH.test(item.path))) return false
+  if (item.source === 'json' && (typeof item.path !== 'string' || !isSafeJsonPath(item.path))) return false
   if (item.message !== undefined && (typeof item.message !== 'string' || item.message.length > 2000)) return false
   if (item.expected !== undefined) {
     try { if (JSON.stringify(item.expected).length > 4096) return false } catch { return false }
