@@ -760,10 +760,15 @@ export async function apply(ctx: Context): Promise<void> {
       const current = api_workflow_assets.get(id)
       if (current && current.projectId !== value.projectId) return jsonError('An API workflow cannot move between projects.', 409)
       const refs = new Map<string, number>()
+      const requestRevisions = [...api_request_asset_history.entries()].map(([, item]) => item)
       for (const step of workflowSteps) {
         const asset = api_request_assets.get(step.id)
         if (!asset || asset.projectId !== value.projectId) return jsonError('Every API workflow step must reference a saved request asset in this project.', 409)
-        if (!matchesApiRequestAssetStep(step, asset)) return jsonError('An API workflow step differs from its referenced saved request asset.', 409)
+        const revision = resolveApiRequestAssetRevision(requestRevisions, value.projectId, asset.id, asset.version)
+        if (revision.status !== 'available') return jsonError('A request asset revision required by this workflow is missing, ambiguous, or invalid.', 409)
+        if (!matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset)) {
+          return jsonError('An API workflow step differs from its exact immutable request asset revision.', 409)
+        }
         refs.set(asset.id, asset.version)
       }
       const now = new Date().toISOString()
@@ -775,12 +780,15 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = apiWorkflowAssetRecordSchema.safeParse(candidate)
       if (!parsed.success) return jsonError('API workflow asset failed durable record validation.')
-      await api_workflow_assets.put(id, parsed.data)
       const historyId = 'api-workflow-history-' + randomUUID()
-      await api_workflow_asset_history.put(historyId, {
+      const historyRecord = {
         id: historyId, projectId: parsed.data.projectId, assetId: parsed.data.id,
         version: parsed.data.version, changedAt: parsed.data.updatedAt, snapshot: parsed.data,
-      })
+      }
+      await persistApiAssetRevisionOperations([
+        { table: api_workflow_asset_history, id: historyId, value: historyRecord },
+        { table: api_workflow_assets, id, value: parsed.data },
+      ])
       return Response.json({ workflow: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API workflows.') }
   }), 'ai-test-studio: versioned multi-step API workflow assets')
