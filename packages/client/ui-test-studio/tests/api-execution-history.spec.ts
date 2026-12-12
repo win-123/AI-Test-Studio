@@ -80,6 +80,49 @@ describe('buildApiExecutionHistoryView', () => {
     ])
   })
 
+  it('preserves repeated assertion IDs as separate occurrences in execution diffs', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'assertions-before', status: 'failed' }, events: [
+      { type: 'assertion', data: { requestId: 'checkout', passed: false, assertions: [
+        { id: 'same-check', passed: true, actual: { status: 200, body: { ok: true } }, expected: { ok: true, status: 200 } },
+        { id: 'same-check', passed: false, actual: { status: 500 }, expected: { status: 200 } },
+      ] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'assertions-after', status: 'failed' }, events: [
+      { type: 'assertion', data: { requestId: 'checkout', passed: false, assertions: [
+        { id: 'same-check', passed: true, actual: { body: { ok: true }, status: 200 }, expected: { status: 200, ok: true } },
+        { id: 'same-check', passed: true, actual: { status: 200 }, expected: { status: 200 } },
+      ] } },
+    ] })
+
+    expect(before?.steps[0]?.assertions.map(item => item.occurrence)).toEqual([1, 2])
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps[0]?.assertions).toMatchObject([
+      { id: 'same-check', occurrence: 1, changed: false },
+      { id: 'same-check', occurrence: 2, changed: true },
+    ])
+  })
+
+  it('compares nested execution values structurally while preserving array order', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'shape-before', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'shape', passed: true, assertions: [
+        { id: 'payload', passed: true, actual: { nested: { a: 1, b: 2 }, values: [1, 2] }, expected: { a: 1, b: 2 } },
+      ] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'shape-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'shape', passed: true, assertions: [
+        { id: 'payload', passed: true, actual: { values: [1, 2], nested: { b: 2, a: 1 } }, expected: { b: 2, a: 1 } },
+      ] } },
+    ] })
+    expect(buildApiExecutionRunDiff(before, after)?.steps[0]?.assertions[0]?.changed).toBe(false)
+
+    const reorderedArray = buildApiExecutionHistoryView({ run: { id: 'shape-array', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'shape', passed: true, assertions: [
+        { id: 'payload', passed: true, actual: { values: [2, 1], nested: { a: 1, b: 2 } }, expected: { a: 1, b: 2 } },
+      ] } },
+    ] })
+    expect(buildApiExecutionRunDiff(before, reorderedArray)?.steps[0]?.assertions[0]?.changed).toBe(true)
+  })
+
   it('fails closed when workflow or request asset identities are duplicated', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'run-ambiguous', status: 'failed', apiWorkflowAssetId: 'workflow-1' },
