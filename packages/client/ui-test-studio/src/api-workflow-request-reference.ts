@@ -44,3 +44,24 @@ export function buildApiWorkflowRequestAssetReferences(
   }
   return [...versions].map(([id, version]) => ({ id, version }))
 }
+
+
+export type ApiWorkflowRequestReferenceSetResolution =
+  | { status: 'available'; references: ApiWorkflowRequestAssetReference[] }
+  | { status: 'missing' | 'ambiguous' | 'invalid' }
+
+/** Validate that every step has one pinned revision and that no stored reference is orphaned. */
+export function resolveApiWorkflowRequestReferencesForSteps(
+  references: readonly unknown[],
+  steps: readonly { id: string }[],
+): ApiWorkflowRequestReferenceSetResolution {
+  if (steps.length === 0 || references.length === 0) return { status: 'invalid' }
+  const resolved = new Map<string, ApiWorkflowRequestAssetReference>()
+  for (const step of steps) {
+    const result = resolveApiWorkflowRequestReference(references, step.id)
+    if (result.status !== 'available') return result
+    resolved.set(step.id, result.reference)
+  }
+  if (resolved.size !== references.length) return { status: 'invalid' }
+  return { status: 'available', references: [...resolved.values()] }
+}
