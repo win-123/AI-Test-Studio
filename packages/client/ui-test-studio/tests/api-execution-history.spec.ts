@@ -177,4 +177,60 @@ describe('buildApiExecutionHistoryView', () => {
     expect(result?.apiWorkflowAssetVersion).toBeUndefined()
     expect(buildApiExecutionHistoryView({ run: { id: 'bad' }, events: [] })).toBeUndefined()
   })
+  it('compares legacy persisted views without occurrence fields by stable array order', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'legacy-before', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'legacy-a', passed: true, assertions: [
+        { id: 'alpha', passed: true, actual: 1 }, { id: 'beta', passed: true, actual: 2 },
+        { id: 'alpha', passed: false, actual: 3 },
+      ] } },
+      { type: 'assertion', data: { requestId: 'legacy-a', passed: false, assertions: [{ id: 'alpha', passed: false, actual: 4 }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'legacy-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'legacy-a', passed: true, assertions: [
+        { id: 'alpha', passed: true, actual: 1 }, { id: 'beta', passed: true, actual: 2 },
+        { id: 'alpha', passed: true, actual: 3 },
+      ] } },
+      { type: 'assertion', data: { requestId: 'legacy-a', passed: false, assertions: [{ id: 'alpha', passed: false, actual: 4 }] } },
+    ] })
+    for (const view of [before, after]) {
+      for (const step of view!.steps) {
+        delete (step as unknown as { occurrence?: number }).occurrence
+        for (const assertion of step.assertions) {
+          delete (assertion as unknown as { occurrence?: number }).occurrence
+        }
+      }
+    }
+
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps.map(step => step.occurrence)).toEqual([1, 2])
+    expect(diff?.steps[0]?.assertions).toMatchObject([
+      { id: 'alpha', occurrence: 1, changed: false },
+      { id: 'beta', occurrence: 1, changed: false },
+      { id: 'alpha', occurrence: 2, changed: true },
+    ])
+    expect(diff?.steps[1]?.assertions).toMatchObject([{ id: 'alpha', occurrence: 1, changed: false }])
+  })
+
+  it('repairs malformed occurrence values instead of dropping historical steps', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'malformed-before', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'same', passed: true, assertions: [{ id: 'check', passed: true, actual: 'a' }] } },
+      { type: 'assertion', data: { requestId: 'same', passed: true, assertions: [{ id: 'check', passed: true, actual: 'b' }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'malformed-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'same', passed: true, assertions: [{ id: 'check', passed: true, actual: 'a' }] } },
+      { type: 'assertion', data: { requestId: 'same', passed: true, assertions: [{ id: 'check', passed: true, actual: 'b' }] } },
+    ] })
+    before!.steps[0]!.occurrence = 0
+    before!.steps[1]!.occurrence = Number.NaN
+    before!.steps[0]!.assertions[0]!.occurrence = -1
+    after!.steps[0]!.occurrence = 99
+    after!.steps[1]!.occurrence = 99
+    after!.steps[0]!.assertions[0]!.occurrence = Number.POSITIVE_INFINITY
+
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps.map(step => step.occurrence)).toEqual([1, 2])
+    expect(diff?.steps.map(step => step.assertions[0]?.occurrence)).toEqual([1, 1])
+    expect(diff?.steps.every(step => step.assertions[0]?.changed === false)).toBe(true)
+  })
+
 })
