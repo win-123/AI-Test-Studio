@@ -340,7 +340,7 @@ function ApiWorkspace(props: {
     let alive = true
     void fetch(`/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&collectionId=${encodeURIComponent(collectionId)}`)
       .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 请求集合失败'); return result as { assets?: Array<{ id: string; version: number; request: ApiRequestCase }> } })
-      .then(result => { if (!alive) return; const assets = result.assets ?? []; setRequestAssets(assets); if (assets.length) props.onReplace(assets.map(item => item.request)) })
+      .then(result => { if (!alive) return; const assets = result.assets ?? []; setRequestAssets(assets); props.onReplace(assets.map(item => item.request)) })
       .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
   }, [projectId])
