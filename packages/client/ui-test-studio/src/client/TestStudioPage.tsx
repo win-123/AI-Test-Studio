@@ -6,7 +6,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
 import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
-import { buildApiExecutionHistoryView } from '../api-execution-history.js'
+import { buildApiExecutionHistoryView, buildApiExecutionRunDiff } from '../api-execution-history.js'
 import { resolveApiFindingProvenance } from '../api-finding-provenance-view.js'
 import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
@@ -317,6 +317,7 @@ function ApiWorkspace(props: {
   const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
   const [historyDetailView, setHistoryDetailView] = useState<ReturnType<typeof buildApiExecutionHistoryView> | null>(null)
+  const [historyRunDiff, setHistoryRunDiff] = useState<ReturnType<typeof buildApiExecutionRunDiff> | null>(null)
   const [findingProvenanceDetail, setFindingProvenanceDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
@@ -640,6 +641,7 @@ function ApiWorkspace(props: {
   }
   const loadHistoryDetail = async (id: string) => {
     setHistoryDetailView(null)
+    setHistoryRunDiff(null)
     try {
       const response = await fetch(`/api/test-studio/history?id=${encodeURIComponent(id)}`)
       const result = await response.json()
@@ -674,7 +676,18 @@ function ApiWorkspace(props: {
           if (revision?.snapshot) requestAssetSnapshots[item.id] = { version: item.version, snapshot: revision.snapshot }
         } catch { /* Missing exact snapshots are surfaced per step below. */ }
       }))
-      setHistoryDetailView(buildApiExecutionHistoryView(result, { workflowSnapshot, requestAssetSnapshots }) ?? null)
+      const currentView = buildApiExecutionHistoryView(result, { workflowSnapshot, requestAssetSnapshots })
+      setHistoryDetailView(currentView ?? null)
+      if (currentView?.comparisonOfExecutionId) {
+        try {
+          const previousResponse = await fetch('/api/test-studio/history?id=' + encodeURIComponent(currentView.comparisonOfExecutionId))
+          const previousResult = await previousResponse.json()
+          if (previousResponse.ok) {
+            const previousView = buildApiExecutionHistoryView(previousResult)
+            setHistoryRunDiff(buildApiExecutionRunDiff(previousView, currentView) ?? null)
+          }
+        } catch { setHistoryRunDiff(null) }
+      }
     } catch (error) {
       setHistoryDetail(error instanceof Error ? error.message : String(error))
       setHistoryDetailView(null)
@@ -961,6 +974,17 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
       {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
+      {historyRunDiff && <div className={css.editorField}>
+        <label>两次完整执行逐步骤差异</label>
+        <p className={css.apiStatus}>原执行 {historyRunDiff.beforeExecutionId} → 当前执行 {historyRunDiff.afterExecutionId}</p>
+        {historyRunDiff.steps.map(step => <article className={css.historyItem} key={step.requestId}>
+          <span className={css.capabilityDot} /><span>
+            <strong>{step.requestId} · {step.before ? (step.before.passed ? '原执行通过' : '原执行失败') : '原执行无此步骤'} → {step.after ? (step.after.passed ? '当前通过' : '当前失败') : '当前无此步骤'}</strong>
+            <small>HTTP {step.before?.actualStatus ?? '—'} → {step.after?.actualStatus ?? '—'} · {step.before?.durationMs ?? '—'} ms → {step.after?.durationMs ?? '—'} ms</small>
+            {step.assertions.map(assertion => <small key={assertion.id}>{assertion.changed ? '变化' : '一致'} · 断言 {assertion.id}：{assertion.before ? (assertion.before.passed ? '通过' : '失败') + ' / ' + JSON.stringify(assertion.before.actual) : '原执行不存在'} → {assertion.after ? (assertion.after.passed ? '通过' : '失败') + ' / ' + JSON.stringify(assertion.after.actual) : '当前执行不存在'}</small>)}
+          </span>
+        </article>)}
+      </div>}
       {historyDetailView && <div className={css.editorField}>
         <label>执行步骤与历史资产快照</label>
         <p className={css.apiStatus}>执行 {historyDetailView.id} · {historyDetailView.status} · {historyDetailView.durationMs} ms
