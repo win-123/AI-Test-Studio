@@ -79,17 +79,24 @@ export function buildApiFindingCorrectionDraftStep(
     || !Array.isArray(request.headers)) return undefined
 
   const original = source.workflowStep ?? {}
+  const originalHeaders = original.headers && typeof original.headers === 'object' && !Array.isArray(original.headers)
+    ? original.headers as Record<string, unknown> : {}
   const headers: Record<string, unknown> = {}
   for (const item of request.headers) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined
     const header = item as Record<string, unknown>
     if (typeof header.name !== 'string' || typeof header.value !== 'string') return undefined
     if (header.redacted === true) {
-      // The request revision is authoritative for request headers. A redacted
-      // value is not safe to replay unless its opaque reference is present.
-      const reference = secretReference(header.value)
-      if (!reference) return undefined
-      headers[header.name] = { $secret: reference }
+      // The request revision redacts the value. Recover only an opaque secret
+      // reference from the pinned workflow step, never a resolved credential.
+      const originalName = Object.keys(originalHeaders).find(name => name.toLowerCase() === header.name!.toString().toLowerCase())
+      const originalValue = originalName ? originalHeaders[originalName] : undefined
+      const reference = secretReference(originalValue)
+      const objectReference = originalValue && typeof originalValue === 'object' && !Array.isArray(originalValue)
+        && typeof (originalValue as { $secret?: unknown }).$secret === 'string'
+        ? (originalValue as { $secret: string }).$secret : undefined
+      if (reference) headers[header.name] = { $secret: reference }
+      else if (objectReference) headers[header.name] = { $secret: objectReference }
       continue
     }
     const reference = secretReference(header.value)
