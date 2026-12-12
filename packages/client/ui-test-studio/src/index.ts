@@ -24,7 +24,7 @@ import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
-import { resolveApiWorkflowRequestReference } from './api-workflow-request-reference.js'
+import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
@@ -670,6 +670,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const restoredBySource = new Map<string, { id: string; version: number }>()
       const restoredRequests: Array<{ id: string; record: unknown }> = []
+      const restoredRequestById = new Map<string, unknown>()
       const restoredSteps: ApiReplayStep[] = []
       for (let index = 0; index < snapshot.steps.length; index += 1) {
         const originalStep = snapshot.steps[index]
@@ -713,10 +714,11 @@ export async function apply(ctx: Context): Promise<void> {
           const parsed = apiRequestAssetRecordSchema.safeParse(candidate)
           if (!parsed.success) return jsonError('A referenced historical request failed durable validation.', 422)
           restoredRequests.push({ id, record: parsed.data })
+          restoredRequestById.set(id, parsed.data)
           restoredRef = { id, version: 1 }
           restoredBySource.set(sourceReferenceKey, restoredRef)
         }
-        const originalRequest = restoredRequests.find(item => item.id === restoredRef!.id)?.record
+        const originalRequest = restoredRequestById.get(restoredRef.id)
         if (!isRecord(originalRequest) || !isRecord(originalRequest.request)) return jsonError('Unable to resolve restored request draft.', 422)
         const step = { ...originalStep, id: restoredRef.id } as unknown as ApiReplayStep
         if (!matchesApiRequestAssetStep(step, originalRequest as { request: unknown })) {
@@ -730,7 +732,7 @@ export async function apply(ctx: Context): Promise<void> {
         id: workflowId, projectId: value.projectId,
         name: snapshot.name + '（历史恢复草稿）',
         steps: restoredSteps,
-        requestAssetRefs: restoredSteps.map(step => ({ id: step.id, version: 1 })),
+        requestAssetRefs: buildApiWorkflowRequestAssetReferences(restoredSteps, () => 1),
         version: 1, createdAt: now, updatedAt: now,
       }
       const parsedWorkflow = apiWorkflowAssetRecordSchema.safeParse(candidate)
