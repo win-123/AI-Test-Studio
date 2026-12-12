@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateApiResponse, interpolateTemplate, isValidApiResponseAssertion, isValidApiVariableExtraction, readJsonPath } from '../src/workflow.js';
+import { evaluateApiResponse, interpolateTemplate, isValidApiResponseAssertion, isValidApiVariableExtraction, readJsonPath, validateApiWorkflowDependencies } from '../src/workflow.js';
 import type { ReplayResponse } from '../src/types.js';
 
 const response: ReplayResponse = {
