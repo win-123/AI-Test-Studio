@@ -234,6 +234,37 @@ export const executionRecordSchema = z.object({
   if (supplied === provenanceFields.length && !record.comparisonOfExecutionId) {
     context.addIssue({ code: 'custom', message: 'A correction execution must reference its original execution.' })
   }
+  const hasWorkflowSnapshot = record.apiWorkflowSnapshot !== undefined
+  const hasRequestSnapshots = record.apiWorkflowRequestSnapshots !== undefined
+  if (hasWorkflowSnapshot !== hasRequestSnapshots) {
+    context.addIssue({ code: 'custom', message: 'Execution workflow and request snapshots must be stored together.' })
+  }
+  if (hasWorkflowSnapshot) {
+    const workflow = record.apiWorkflowSnapshot
+    if (!record.projectId || !record.apiWorkflowAssetId || !record.apiWorkflowAssetVersion
+      || !workflow || typeof workflow !== 'object' || Array.isArray(workflow)
+      || (workflow as Record<string, unknown>).id !== record.apiWorkflowAssetId
+      || (workflow as Record<string, unknown>).projectId !== record.projectId
+      || (workflow as Record<string, unknown>).version !== record.apiWorkflowAssetVersion) {
+      context.addIssue({ code: 'custom', message: 'Execution workflow snapshot identity must match its pinned project, asset, and version.' })
+    } else {
+      const refs = (workflow as Record<string, unknown>).requestAssetRefs
+      const snapshots = record.apiWorkflowRequestSnapshots ?? []
+      if (!Array.isArray(refs) || refs.length !== snapshots.length
+        || snapshots.some((snapshot, index) => {
+          const ref = refs[index]
+          return !ref || typeof ref !== 'object' || Array.isArray(ref)
+            || (ref as Record<string, unknown>).id !== snapshot.id
+            || (ref as Record<string, unknown>).version !== snapshot.version
+            || !snapshot.snapshot || typeof snapshot.snapshot !== 'object' || Array.isArray(snapshot.snapshot)
+            || (snapshot.snapshot as Record<string, unknown>).id !== snapshot.id
+            || (snapshot.snapshot as Record<string, unknown>).projectId !== record.projectId
+            || (snapshot.snapshot as Record<string, unknown>).version !== snapshot.version
+        })) {
+        context.addIssue({ code: 'custom', message: 'Execution request snapshots must exactly match every workflow-pinned request revision.' })
+      }
+    }
+  }
 })
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
