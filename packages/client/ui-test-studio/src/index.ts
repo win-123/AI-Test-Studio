@@ -24,6 +24,7 @@ import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
+import { resolveApiWorkflowRequestReference } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
@@ -667,15 +668,17 @@ export async function apply(ctx: Context): Promise<void> {
         if (!isRecord(originalStep) || typeof originalStep.id !== 'string') {
           return jsonError('A historical workflow step has no valid request asset identity.', 422)
         }
-        const matchingReferences = snapshot.requestAssetRefs.filter(item => isRecord(item) && item.id === originalStep.id)
-        if (matchingReferences.length !== 1) {
-          return jsonError('A historical workflow step must have exactly one matching request asset version reference.', 422)
+        const referenceResolution = resolveApiWorkflowRequestReference(snapshot.requestAssetRefs, originalStep.id)
+        if (referenceResolution.status === 'missing') {
+          return jsonError('A historical workflow step has no matching request asset version reference.', 422)
         }
-        const reference = matchingReferences[0]
-        if (!isRecord(reference) || typeof reference.id !== 'string'
-          || !Number.isInteger(reference.version) || Number(reference.version) < 1) {
-          return jsonError('A historical workflow step has no valid request asset version reference.', 422)
+        if (referenceResolution.status === 'ambiguous') {
+          return jsonError('A historical workflow step has ambiguous request asset references.', 422)
         }
+        if (referenceResolution.status !== 'available') {
+          return jsonError('A historical workflow step has an invalid request asset version reference.', 422)
+        }
+        const reference = referenceResolution.reference
         const sourceReferenceKey = reference.id + '@' + reference.version
         let restoredRef = restoredBySource.get(sourceReferenceKey)
         if (!restoredRef) {
