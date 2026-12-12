@@ -225,6 +225,52 @@ describe('buildApiExecutionHistoryView', () => {
     expect(result?.apiWorkflowAssetVersion).toBeUndefined()
     expect(buildApiExecutionHistoryView({ run: { id: 'bad' }, events: [] })).toBeUndefined()
   })
+  it('resolves standalone request snapshots from the execution record identity', () => {
+    const result = buildApiExecutionHistoryView({
+      run: { id: 'direct-run', status: 'passed', projectId: 'project-a', apiAssetId: 'single', apiAssetVersion: 7 },
+      events: [{ type: 'assertion', data: { requestId: 'single', passed: true, assertions: [] } }],
+    }, {
+      requestAssetSnapshots: {
+        single: { version: 7, snapshot: { id: 'single', projectId: 'project-a', version: 7,
+          name: 'Pinned request', request: { method: 'POST', url: 'https://example.test/pinned' } } },
+      },
+    })
+    expect(result?.steps[0]).toMatchObject({
+      assetId: 'single', assetVersion: 7, assetRevisionStatus: 'available',
+      assetName: 'Pinned request', method: 'POST', url: 'https://example.test/pinned',
+    })
+  })
+
+  it('does not attach a direct asset revision to a mismatched event or snapshot identity', () => {
+    const mismatchedEvent = buildApiExecutionHistoryView({
+      run: { id: 'direct-mismatch', status: 'passed', projectId: 'project-a', apiAssetId: 'single', apiAssetVersion: 7 },
+      events: [{ type: 'assertion', data: { requestId: 'other', passed: true, assertions: [] } }],
+    }, { requestAssetSnapshots: { other: { version: 7, snapshot: { name: 'Wrong' } } } })
+    expect(mismatchedEvent?.steps[0]).toMatchObject({ assetRevisionStatus: 'not-recorded' })
+    expect(mismatchedEvent?.steps[0]?.assetId).toBeUndefined()
+
+    const mismatchedSnapshot = buildApiExecutionHistoryView({
+      run: { id: 'direct-snapshot-mismatch', status: 'passed', projectId: 'project-a', apiAssetId: 'single', apiAssetVersion: 7 },
+      events: [{ type: 'assertion', data: { requestId: 'single', passed: true, assertions: [] } }],
+    }, { requestAssetSnapshots: { single: { version: 7, snapshot: {
+      id: 'another-request', projectId: 'project-a', version: 7, name: 'Wrong',
+      request: { method: 'GET', url: 'https://example.test/wrong' },
+    } } } })
+    expect(mismatchedSnapshot?.steps[0]).toMatchObject({ assetId: 'single', assetVersion: 7, assetRevisionStatus: 'missing' })
+    expect(mismatchedSnapshot?.steps[0]?.assetName).toBeUndefined()
+    expect(mismatchedSnapshot?.steps[0]?.url).toBeUndefined()
+  })
+
+  it('does not infer a standalone request revision for workflow executions without a matching workflow ref', () => {
+    const result = buildApiExecutionHistoryView({
+      run: { id: 'workflow-run', status: 'passed', projectId: 'project-a',
+        apiAssetId: 'single', apiAssetVersion: 7, apiWorkflowAssetId: 'workflow-a', apiWorkflowAssetVersion: 2 },
+      events: [{ type: 'assertion', data: { requestId: 'single', passed: true, assertions: [] } }],
+    }, { requestAssetSnapshots: { single: { version: 7, snapshot: { name: 'Do not infer' } } } })
+    expect(result?.steps[0]).toMatchObject({ assetRevisionStatus: 'not-recorded' })
+    expect(result?.steps[0]?.assetId).toBeUndefined()
+  })
+
   it('compares legacy persisted views without occurrence fields by stable array order', () => {
     const before = buildApiExecutionHistoryView({ run: { id: 'legacy-before', status: 'passed' }, events: [
       { type: 'assertion', data: { requestId: 'legacy-a', passed: true, assertions: [
