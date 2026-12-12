@@ -26,6 +26,19 @@ describe('buildApiExecutionStepDiff', () => {
     ])
   })
 
+  it('selects a repeated request occurrence by stable step ID instead of event position', () => {
+    const result = buildApiExecutionStepDiff([
+      { type: 'log', data: { message: 'workflow started' } },
+      { type: 'assertion', data: { requestId: 'shared', stepId: 'first-use', passed: true, assertions: [{ id: 'ok', passed: true, actual: 200 }] } },
+      { type: 'log', data: { message: 'retry begins' } },
+      { type: 'assertion', data: { requestId: 'shared', stepId: 'retry-use', passed: false, assertions: [{ id: 'ok', passed: false, actual: 500 }] } },
+    ], [
+      { type: 'assertion', data: { requestId: 'correction-draft', passed: true, assertions: [{ id: 'ok', passed: true, actual: 200 }] } },
+    ], 0, 'retry-use')
+    expect(result?.before).toMatchObject({ requestId: 'shared', stepId: 'retry-use', passed: false })
+    expect(result?.after).toMatchObject({ requestId: 'correction-draft', passed: true })
+  })
+
   it('returns no comparison when either execution lacks the requested step', () => {
     expect(buildApiExecutionStepDiff([], [], 0)).toBeUndefined()
     expect(buildApiExecutionStepDiff([{ type: 'assertion', data: { requestId: 'a', passed: false } }], [], 0)).toBeUndefined()
