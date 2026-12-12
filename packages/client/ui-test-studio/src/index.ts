@@ -126,7 +126,6 @@ async function readJson(request: Request): Promise<unknown> {
 function validStep(value: unknown): value is ApiReplayStep {
   if (!isRecord(value) || typeof value.id !== 'string' || value.id.length > 128 || (value.stepId !== undefined && (typeof value.stepId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.stepId))) || typeof value.method !== 'string' || !METHODS.has(value.method.toUpperCase()) || typeof value.url !== 'string' || value.url.length > 8192) return false
   try { new URL(value.url.replace(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (_match, name: string) => name === 'baseUrl' ? 'https://workflow-placeholder.invalid' : 'workflow-placeholder')) } catch { return false }
-  if (value.stepId !== undefined && (typeof value.stepId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.stepId))) return false
   if (value.body !== undefined && (typeof value.body !== 'string' || value.body.length > MAX_REQUEST_BYTES)) return false
   if (value.expectedStatus !== undefined && (!Number.isInteger(value.expectedStatus) || Number(value.expectedStatus) < 100 || Number(value.expectedStatus) > 599)) return false
   if (value.assertions !== undefined && (!Array.isArray(value.assertions) || value.assertions.length > 50 || !value.assertions.every(isValidApiResponseAssertion))) return false
