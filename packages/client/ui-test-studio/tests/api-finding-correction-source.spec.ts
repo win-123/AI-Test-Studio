@@ -173,6 +173,16 @@ describe('buildApiFindingCorrectionDraftStep', () => {
     expect(JSON.stringify(step)).not.toContain('resolved-secret')
   })
 
+  it('fails closed when a redacted request header has no pinned opaque credential reference', () => {
+    expect(buildApiFindingCorrectionDraftStep({
+      request: {
+        method: 'GET', url: 'https://example.test',
+        headers: [{ name: 'Authorization', value: '********', redacted: true }],
+      },
+      workflowStep: { id: 'asset', headers: {} },
+    }, 'draft')).toBeUndefined()
+  })
+
   it('fails closed on malformed request header data', () => {
     expect(buildApiFindingCorrectionDraftStep({
       request: { method: 'POST', url: 'https://example.test', headers: [{ name: 'X-Bad' }] },
