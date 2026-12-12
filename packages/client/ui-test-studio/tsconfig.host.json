@@ -19,6 +19,7 @@
     "src/java-coverage-host.ts",
     "src/java-test-draft-export-host.ts",
     "src/java-test-draft-generation-host.ts",
+    "src/java-test-codegen.ts",
     "src/java-coverage-counter.ts",
     "src/java-coverage-mapping.ts",
     "src/java-coverage-callgraph.ts",
