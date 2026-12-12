@@ -69,6 +69,8 @@ const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 
 // Serialize persisted secret-reference mutations with secret deletion in this Host process.
 const withSecretReferenceMutationLock = createAsyncMutationLock()
+// Serialize request-asset read/validate/write cycles so concurrent imports cannot reuse a revision.
+const withApiRequestAssetMutationLock = createAsyncMutationLock()
 
 type JsonRecord = Record<string, unknown>
 
@@ -389,6 +391,7 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      return await withApiRequestAssetMutationLock(async () => {
       if (request.method === 'DELETE') {
         if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
         const current = api_request_assets.get(value.id)
@@ -503,6 +506,7 @@ export async function apply(ctx: Context): Promise<void> {
       })
       await persistApiAssetRevisionBatch(revisionWrites, api_request_assets, api_request_asset_history)
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
+      })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
   }), 'ai-test-studio: durable project API request collections')
 
