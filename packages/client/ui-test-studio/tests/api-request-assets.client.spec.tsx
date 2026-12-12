@@ -21,6 +21,7 @@ it('persists a project API request collection and executes the exact saved asset
     const url = String(input)
     if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
     if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets })
+    if (url.startsWith('/api/test-studio/api-request-assets?') && url.includes('assetId=')) return jsonResponse({ revisions: assets.map(item => ({ version: item.version, changedAt: '2026-12-12T00:00:00.000Z', snapshot: item.request })) })
     if (url === '/api/test-studio/api-request-assets' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { projectId: string; collectionId: string; sourceType: string; requests: Array<{ id: string }> }
       expect(body.projectId).toBe('payments')
