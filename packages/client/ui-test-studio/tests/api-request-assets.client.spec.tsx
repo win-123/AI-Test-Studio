@@ -363,3 +363,30 @@ it('restores a historical API workflow with ordered independent request drafts a
   expect(screen.getByRole('textbox', { name: '工作流名称' })).toHaveValue('Checkout（历史恢复草稿）')
   expect(screen.getByRole('textbox', { name: '高级工作流 JSON' })).toBeTruthy()
 })
+
+
+it('surfaces a missing pinned request revision when historical workflow restoration is rejected', async () => {
+  const project = { id: 'payments', name: 'Payments' }
+  const workflow = { id: 'apiwf-orphaned', name: 'Orphaned flow', version: 2, steps: [{ id: 'request-gone', method: 'GET', url: 'https://api.example.test/gone' }], requestAssetRefs: [{ id: 'request-gone', version: 7 }] }
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
+    if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: [] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [workflow] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments&assetId=apiwf-orphaned') return jsonResponse({ revisions: [{ version: 2, changedAt: '2026-12-12T00:00:00.000Z' }] })
+    if (url === '/api/test-studio/api-workflows/restore' && init?.method === 'POST') return jsonResponse({ error: 'Missing historical request asset request-gone v7; workflow restoration was not created.' }, 409)
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  await screen.findByRole('option', { name: 'Payments' })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联测试项目' }), { target: { value: 'payments' } })
+  await screen.findByRole('option', { name: 'Orphaned flow · v2' })
+  fireEvent.change(screen.getByRole('combobox', { name: '已保存 API 工作流' }), { target: { value: 'apiwf-orphaned' } })
+  await screen.findByRole('option', { name: 'v2' })
+  fireEvent.change(screen.getByRole('combobox', { name: '恢复历史工作流版本' }), { target: { value: '2' } })
+  fireEvent.click(screen.getByRole('button', { name: '恢复为独立工作流草稿' }))
+  await screen.findByText(/Missing historical request asset request-gone v7/)
+  expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/api-workflows/restore', expect.objectContaining({ method: 'POST' }))
+})
