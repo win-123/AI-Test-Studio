@@ -150,6 +150,8 @@ export interface ApiExecutionRunDiffStep {
   before?: ApiExecutionHistoryStep
   after?: ApiExecutionHistoryStep
   statusChanged: boolean
+  /** True when repeated request occurrences cannot be paired reliably across runs. */
+  alignmentAmbiguous: boolean
   assertions: ApiExecutionRunDiffAssertion[]
 }
 
@@ -179,18 +181,24 @@ export function buildApiExecutionRunDiff(
   if (!before || !after) return undefined
   // A request asset may legitimately be executed more than once in one workflow.
   // Align each occurrence independently instead of collapsing all repetitions to the first.
-  const keys = [...new Set([...before.steps, ...after.steps].map(step => JSON.stringify([step.requestId, step.occurrence])))]
-  const steps = keys.map(key => {
-    const [requestId, occurrence] = JSON.parse(key) as [string, number]
-    const oldStep = before.steps.find(step => step.requestId === requestId && step.occurrence === occurrence)
-    const newStep = after.steps.find(step => step.requestId === requestId && step.occurrence === occurrence)
+  const requestIds = [...new Set([...before.steps, ...after.steps].map(step => step.requestId))]
+  const steps = requestIds.flatMap(requestId => {
+    const oldOccurrences = before.steps.filter(step => step.requestId === requestId)
+    const newOccurrences = after.steps.filter(step => step.requestId === requestId)
+    const alignmentAmbiguous = Math.max(oldOccurrences.length, newOccurrences.length) > 1
+      && oldOccurrences.length !== newOccurrences.length
+    const maxOccurrence = Math.max(oldOccurrences.length, newOccurrences.length)
+    return Array.from({ length: maxOccurrence }, (_, offset) => {
+    const occurrence = offset + 1
+    const oldStep = oldOccurrences.find(step => step.occurrence === occurrence)
+    const newStep = newOccurrences.find(step => step.occurrence === occurrence)
     // Assertion IDs should be unique in normal output, but malformed/legacy events can
     // repeat them. Preserve each occurrence rather than silently comparing the first.
     const assertionKeys = [...new Set([
       ...(oldStep?.assertions ?? []).map((item, index) => JSON.stringify([item.id, item.occurrence ?? index + 1])),
       ...(newStep?.assertions ?? []).map((item, index) => JSON.stringify([item.id, item.occurrence ?? index + 1])),
     ])]
-    const assertions = assertionKeys.map(key => {
+    const assertions = alignmentAmbiguous ? [] : assertionKeys.map(key => {
       const [id, assertionOccurrence] = JSON.parse(key) as [string, number]
       const oldAssertion = oldStep?.assertions.find((item, index) => item.id === id && (item.occurrence ?? index + 1) === assertionOccurrence)
       const newAssertion = newStep?.assertions.find((item, index) => item.id === id && (item.occurrence ?? index + 1) === assertionOccurrence)
@@ -200,8 +208,9 @@ export function buildApiExecutionRunDiff(
       return { id, occurrence: assertionOccurrence, ...(oldAssertion ? { before: oldAssertion } : {}), ...(newAssertion ? { after: newAssertion } : {}), changed }
     })
     return { requestId, occurrence, ...(oldStep ? { before: oldStep } : {}), ...(newStep ? { after: newStep } : {}),
-      statusChanged: !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
-      assertions }
+      statusChanged: alignmentAmbiguous || !oldStep || !newStep || oldStep.passed !== newStep.passed || oldStep.actualStatus !== newStep.actualStatus,
+      alignmentAmbiguous, assertions }
+    })
   })
   return { beforeExecutionId: before.id, afterExecutionId: after.id, steps }
 }
