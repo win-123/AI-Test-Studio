@@ -96,7 +96,8 @@ export function buildApiFindingCorrectionDraftStep(
         && typeof (originalValue as { $secret?: unknown }).$secret === 'string'
         ? (originalValue as { $secret: string }).$secret : undefined
       if (reference) headers[header.name] = { $secret: reference }
-      else if (objectReference) headers[header.name] = { $secret: objectReference }
+      else if (objectReference && /^[a-z0-9-]{1,80}$/.test(objectReference)) headers[header.name] = { $secret: objectReference }
+      else return undefined
       continue
     }
     const reference = secretReference(header.value)
