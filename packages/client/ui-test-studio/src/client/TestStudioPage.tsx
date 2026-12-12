@@ -355,9 +355,9 @@ function ApiWorkspace(props: {
     return () => { alive = false }
   }, [projectId])
 
-  const createApiFinding = async (executionId: string, stepIndex: number) => {
+  const createApiFinding = async (executionId: string, requestId: string) => {
     try {
-      const response = await fetch('/api/test-studio/api-findings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, executionId, stepIndex }) })
+      const response = await fetch('/api/test-studio/api-findings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, executionId, requestId }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '创建问题记录失败')
       setApiFindings(previous => [result.finding, ...previous.filter(item => item.id !== result.finding.id)])
@@ -801,7 +801,7 @@ function ApiWorkspace(props: {
               <p className={css.apiStatus}>断言：{assertions.length} 项 · {assertions.filter(item => item.passed).length} 项通过</p>
               {assertions.map(item => <p className={item.passed ? css.apiStatus : css.apiWarning} key={item.id ?? item.message}>{item.passed ? '✓' : '✕'} {item.message ?? item.id ?? '断言'} · 实际值：{JSON.stringify(item.actual) ?? 'undefined'}{item.expected !== undefined ? ' · 预期：' + JSON.stringify(item.expected) : ''}</p>)}
               <p className={css.apiStatus}>提取变量：{extracted.length ? extracted.join('、') : '无（仅显示变量名，不显示值）'}</p>
-              {data.passed !== true && report.run.id && <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void createApiFinding(report!.run!.id!, index)}>将失败步骤转为问题记录</button></div>}
+              {data.passed !== true && report.run.id && <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void createApiFinding(report!.run!.id!, String(data.requestId))}>将失败步骤转为问题记录</button></div>}
               <details><summary>响应详情（已脱敏）</summary><p>响应头</p><pre>{JSON.stringify(responseHeaders, null, 2)}</pre><p>响应体</p><pre>{responseBody || '（空响应）'}</pre></details>
             </article>
           })}
