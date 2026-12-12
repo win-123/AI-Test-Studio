@@ -135,6 +135,9 @@ export const apiRequestAssetRecordSchema = z.object({
   request: z.json(),
   sourceType: z.enum(['har', 'openapi', 'manual']),
   sourceMetadata: z.record(z.string(), z.json()),
+  derivedFromFindingId: z.string().regex(/^api-finding-[a-f0-9-]{36}$/).optional(),
+  derivedFromRequestAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  derivedFromRequestAssetVersion: z.number().int().positive().optional(),
   version: z.number().int().positive(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -222,8 +225,8 @@ export type StoredRun = z.infer<typeof executionRecordSchema>
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 12,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  version: 14,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
