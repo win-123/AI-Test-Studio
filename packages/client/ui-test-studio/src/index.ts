@@ -26,7 +26,7 @@ import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
-import { apiTestStudioDomain, containsSecretReference } from './domain-store.js'
+import { apiTestStudioDomain, apiRequestAssetRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -379,7 +379,7 @@ export async function apply(ctx: Context): Promise<void> {
           version: current ? current.version + 1 : 1,
           createdAt: current?.createdAt ?? now, updatedAt: now,
         }
-        const parsed = (await import('./domain-store.js')).apiRequestAssetRecordSchema.safeParse(record)
+        const parsed = apiRequestAssetRecordSchema.safeParse(record)
         if (!parsed.success) return jsonError('API request asset failed durable record validation.')
         saved.push(parsed.data)
       }
