@@ -198,6 +198,12 @@ export const apiTestFindingRecordSchema = z.object({
 export type StoredApiTestFinding = z.infer<typeof apiTestFindingRecordSchema>
 
 export const executionRecordSchema = z.object({
+  apiWorkflowSnapshot: z.json().optional(),
+  apiWorkflowRequestSnapshots: z.array(z.object({
+    id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+    version: z.number().int().positive(),
+    snapshot: z.json(),
+  }).strict()).max(100).optional(),
   apiAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
   apiAssetVersion: z.number().int().positive().optional(),
   apiWorkflowAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
