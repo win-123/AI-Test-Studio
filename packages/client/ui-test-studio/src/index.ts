@@ -505,14 +505,18 @@ export async function apply(ctx: Context): Promise<void> {
         await api_test_findings.put(parsed.data.id, parsed.data)
         return Response.json({ finding: parsed.data }, { headers: { 'cache-control': 'no-store' } })
       }
-      if (typeof value.executionId !== 'string' || !Number.isInteger(value.stepIndex) || Number(value.stepIndex) < 0
-        || (value.assertionId !== undefined && typeof value.assertionId !== 'string')) return jsonError('Execution id and step index are required.')
+      if (typeof value.executionId !== 'string'
+        || (value.requestId !== undefined && (typeof value.requestId !== 'string' || !value.requestId))
+        || (value.requestId === undefined && (!Number.isInteger(value.stepIndex) || Number(value.stepIndex) < 0))
+        || (value.assertionId !== undefined && typeof value.assertionId !== 'string')) return jsonError('Execution id and request identity are required.')
       const run = executions.get(value.executionId)
       if (!run || run.projectId !== value.projectId) return jsonError('API execution was not found for this project.', 404)
       const stepEvents = run.events.filter(isRecord).filter(event => event.type === 'assertion' && isRecord(event.data)
         && typeof event.data.requestId === 'string')
-      const event = stepEvents[Number(value.stepIndex)]
-      if (!event || !isRecord(event.data)) return jsonError('The selected execution step was not found.', 404)
+      const event = typeof value.requestId === 'string'
+        ? stepEvents.find(candidate => isRecord(candidate.data) && candidate.data.requestId === value.requestId)
+        : stepEvents[Number(value.stepIndex)]
+      if (!event || !isRecord(event.data)) return jsonError('The selected execution request was not found.', 404)
       const data = event.data
       const assertions = Array.isArray(data.assertions) ? data.assertions.filter(isRecord) : []
       const assertion = typeof value.assertionId === 'string' ? assertions.find(item => item.id === value.assertionId && item.passed === false) : undefined
