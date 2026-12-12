@@ -1591,10 +1591,10 @@ export async function apply(ctx: Context): Promise<void> {
           return record.key
         },
       })
-      const policy = hostPolicy()
-      if (!policy.allowedOrigins.length) return jsonError('Workflow execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
       const validation = await executor.validate(input)
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
+      const policy = hostPolicy()
+      if (!policy.allowedOrigins.length) return jsonError('Workflow execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
       const controller = new AbortController()
       const abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
