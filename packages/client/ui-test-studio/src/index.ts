@@ -49,6 +49,7 @@ export const name = 'ai-test-studio'
 export const inject = ['connection', 'credentials', 'storageDomain', 'agents']
 
 const MAX_REQUEST_BYTES = 1024 * 1024
+const MAX_EXECUTION_SNAPSHOT_BYTES = 512 * 1024
 const SECRET_PREFIX = 'secret-'
 const SENSITIVE_FIELD = /(authorization|proxy-authorization|cookie|token|api[_-]?key|client[_-]?secret|password|passwd|secret|session[_-]?id)/i
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
@@ -78,6 +79,15 @@ const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
 type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
+function sanitizeExecutionSnapshot<T>(snapshot: T, knownSecrets: Iterable<string>): T {
+  const serialized = JSON.stringify(snapshot)
+  if (typeof serialized !== 'string') throw new Error('Execution snapshot is not serializable.')
+  const sanitized = JSON.parse(redactText(serialized, knownSecrets)) as T
+  if (Buffer.byteLength(JSON.stringify(sanitized), 'utf8') > MAX_EXECUTION_SNAPSHOT_BYTES) {
+    throw new Error('The selected API workflow and request snapshots exceed the 512 KiB execution-history limit. Reduce the saved request payload before running.')
+  }
+  return sanitized
+}
 function redactText(body: string, knownSecrets: Iterable<string> = []): string {
   try {
     const parsed: unknown = JSON.parse(body)
@@ -1909,12 +1919,18 @@ export async function apply(ctx: Context): Promise<void> {
             selectedApiWorkflow.projectId, ref.id, ref.version,
           )
           if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
-          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: revision.snapshot })
+          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: sanitizeExecutionSnapshot(revision.snapshot, knownSecrets) })
           const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
           if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
             return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
           }
         }
+      }
+      const selectedApiWorkflowSnapshot = selectedApiWorkflow
+        ? sanitizeExecutionSnapshot(selectedApiWorkflow, knownSecrets)
+        : undefined
+      if (selectedApiWorkflowSnapshot) {
+        sanitizeExecutionSnapshot({ workflow: selectedApiWorkflowSnapshot, requests: selectedWorkflowRequestSnapshots }, knownSecrets)
       }
       const selectedApiAssetResolution = requestedApiAssetId && requestedProjectId && requestedApiAssetVersion !== undefined
         ? resolveApiRequestAssetRevision(
@@ -2010,7 +2026,7 @@ export async function apply(ctx: Context): Promise<void> {
       const summary = isRecord(terminal?.data) ? terminal.data : {}
       const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
       const run: StoredRun = {
-        ...(selectedApiWorkflow ? { apiWorkflowSnapshot: selectedApiWorkflow, apiWorkflowRequestSnapshots: selectedWorkflowRequestSnapshots } : {}),
+        ...(selectedApiWorkflowSnapshot ? { apiWorkflowSnapshot: selectedApiWorkflowSnapshot, apiWorkflowRequestSnapshots: selectedWorkflowRequestSnapshots } : {}),
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
         ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
