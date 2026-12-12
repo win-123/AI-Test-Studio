@@ -476,6 +476,41 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
   }), 'ai-test-studio: durable project API request collections')
 
+  ctx.effect(() => register('/api/test-studio/api-request-assets/restore', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.assetId !== 'string'
+        || !Number.isInteger(value.version) || Number(value.version) < 1) {
+        return jsonError('projectId, assetId and a positive historical version are required.')
+      }
+      if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      const source = [...api_request_asset_history.entries()].map(([, item]) => item)
+        .find(item => item.projectId === value.projectId && item.assetId === value.assetId && item.version === value.version)
+      if (!source) return jsonError('The requested historical API request revision is unavailable.', 404)
+      const snapshot = source.snapshot
+      const restoredRequest = snapshot.request
+      if (!isRecord(restoredRequest)) return jsonError('The historical request snapshot is invalid.', 422)
+      const id = 'api-restore-' + randomUUID()
+      const now = new Date().toISOString()
+      const requestSnapshot = { ...restoredRequest, id, name: String(restoredRequest.name ?? snapshot.name) + '（历史恢复草稿）', reviewRequired: true }
+      const record = {
+        id, collectionId: snapshot.collectionId, projectId: snapshot.projectId,
+        name: requestSnapshot.name, request: requestSnapshot, sourceType: 'manual' as const,
+        sourceMetadata: { restoredFromAssetId: snapshot.id, restoredFromVersion: snapshot.version },
+        version: 1, createdAt: now, updatedAt: now,
+      }
+      const parsed = apiRequestAssetRecordSchema.safeParse(record)
+      if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
+      await api_request_assets.put(id, parsed.data)
+      const historyId = 'api-history-' + randomUUID()
+      await api_request_asset_history.put(historyId, {
+        id: historyId, projectId: parsed.data.projectId, assetId: id,
+        version: 1, changedAt: now, snapshot: parsed.data,
+      })
+      return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.assetId, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
+  }), 'ai-test-studio: restore historical API request as independent draft')
+
   ctx.effect(() => register('/api/test-studio/api-findings', ['GET', 'POST', 'PATCH'], async request => {
     try {
       if (request.method === 'GET') {
