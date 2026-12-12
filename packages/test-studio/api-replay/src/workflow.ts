@@ -144,8 +144,9 @@ export function validateApiWorkflowDependencies(
   const templateReferences = (value: string): string[] => [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g)].map(match => match[1]!);
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]!;
-    if (stepIds.has(step.id)) issues.push({ stepIndex: index, code: 'DUPLICATE_STEP_ID', message: `步骤 ${index + 1}：步骤 ID “${step.id}”重复。` });
-    stepIds.add(step.id);
+    const stepIdentity = step.stepId ?? step.id;
+    if (stepIds.has(stepIdentity)) issues.push({ stepIndex: index, code: 'DUPLICATE_STEP_ID', message: `步骤 ${index + 1}：步骤 ID “${stepIdentity}”重复。` });
+    stepIds.add(stepIdentity);
     const references = [
       ...templateReferences(step.url),
       ...(step.body === undefined ? [] : templateReferences(step.body)),
