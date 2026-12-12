@@ -29,7 +29,7 @@ import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecr
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
 import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
-import type { StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
+import type { StoredApiRequestAsset, StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
 import { analyzePerformanceOutput, evaluatePerformanceQualityGate } from '@ai-test-studio/performance-engine'
 import type { PerformanceMetrics, PerformanceScenario } from '@ai-test-studio/performance-engine'
@@ -670,13 +670,13 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsedWorkflow = apiWorkflowAssetRecordSchema.safeParse(candidate)
       if (!parsedWorkflow.success) return jsonError('Restored API workflow failed durable record validation.', 422)
-      for (const item of restoredRequests) await api_request_assets.put(item.id, item.record as Awaited<ReturnType<typeof api_request_assets.get>>)
+      for (const item of restoredRequests) await api_request_assets.put(item.id, item.record as StoredApiRequestAsset)
       for (const item of restoredRequests) {
         const record = item.record as { projectId: string }
         const historyId = 'api-history-' + randomUUID()
         await api_request_asset_history.put(historyId, {
           id: historyId, projectId: record.projectId, assetId: item.id, version: 1,
-          changedAt: now, snapshot: item.record as never,
+          changedAt: now, snapshot: item.record as StoredApiRequestAsset,
         })
       }
       await api_workflow_assets.put(workflowId, parsedWorkflow.data)
