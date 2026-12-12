@@ -172,6 +172,18 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     sourceType: 'manual', sourceMetadata: { restoredFromAssetId: 'request-1', restoredFromVersion: 2 },
     version: 1, createdAt: now, updatedAt: now,
   })
+  const restoredApiWorkflow = {
+    id: 'apiwf-restore-00000000-0000-4000-8000-000000000005', projectId: 'project-1',
+    name: 'Payment API workflow（历史恢复草稿）',
+    steps: [{ id: 'api-restore-00000000-0000-4000-8000-000000000004', method: 'GET', url: 'https://api.example.test/payments' }],
+    requestAssetRefs: [{ id: 'api-restore-00000000-0000-4000-8000-000000000004', version: 1 }],
+    version: 1, createdAt: now, updatedAt: now,
+  }
+  await domain.table('api_workflow_assets').put(restoredApiWorkflow.id, restoredApiWorkflow)
+  await domain.table('api_workflow_asset_history').put('api-workflow-history-00000000-0000-4000-8000-000000000006', {
+    id: 'api-workflow-history-00000000-0000-4000-8000-000000000006', projectId: 'project-1',
+    assetId: restoredApiWorkflow.id, version: 1, changedAt: now, snapshot: restoredApiWorkflow,
+  })
   await domain.table('executions').put('api-run-2', {
     id: 'api-run-2', projectId: 'project-1', comparisonOfExecutionId: 'api-run-1',
     status: 'passed', startedAt: now, finishedAt: now, durationMs: 9,
@@ -217,6 +229,10 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     expect(restored.table('api_request_assets').get('request-correction-1')?.derivedFromRequestAssetVersion).toBe(2)
     expect(restored.table('api_request_assets').get('api-restore-00000000-0000-4000-8000-000000000004')?.sourceMetadata)
       .toEqual({ restoredFromAssetId: 'request-1', restoredFromVersion: 2 })
+    expect(restored.table('api_workflow_assets').get('apiwf-restore-00000000-0000-4000-8000-000000000005')?.requestAssetRefs)
+      .toEqual([{ id: 'api-restore-00000000-0000-4000-8000-000000000004', version: 1 }])
+    expect(restored.table('api_workflow_asset_history').get('api-workflow-history-00000000-0000-4000-8000-000000000006')?.snapshot.name)
+      .toContain('历史恢复草稿')
     expect(restored.table('api_request_assets').get('request-1')?.version).toBe(2)
     expect(restored.table('executions').get('api-run-2')?.comparisonOfExecutionId).toBe('api-run-1')
     expect(restored.table('executions').get('api-run-1')?.apiWorkflowAssetVersion).toBe(1)
