@@ -313,7 +313,7 @@ function ApiWorkspace(props: {
   const [workflowBusy, setWorkflowBusy] = useState(false)
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
-  const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
+  const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;stepId?:string;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
   const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
   const [historyDetailView, setHistoryDetailView] = useState<ReturnType<typeof buildApiExecutionHistoryView> | null>(null)
@@ -396,6 +396,10 @@ function ApiWorkspace(props: {
         if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取原始工作流版本失败')
         const workflowRevision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === finding.apiWorkflowAssetVersion)
         originalStep = workflowRevision?.snapshot?.steps?.[finding.stepIndex] as Record<string, unknown> | undefined
+        if (!originalStep || originalStep.id !== finding.requestAssetId
+          || (finding.stepId && originalStep.stepId !== finding.stepId)) {
+          throw new Error('问题记录中的工作流步骤身份与原始版本不一致，已停止生成修正草稿。')
+        }
       }
       const draftResponse = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [draftRequest] }) })
