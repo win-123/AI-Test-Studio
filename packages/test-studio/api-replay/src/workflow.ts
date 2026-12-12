@@ -14,6 +14,37 @@ export interface WorkflowEvaluation {
   responseJson?: unknown;
 }
 
+const ASSERTION_OPERATORS = new Set<ApiResponseAssertion['operator']>([
+  'equals', 'not_equals', 'contains', 'exists', 'greater_than', 'less_than', 'matches',
+])
+const JSON_PATH = /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\])*$/;
+
+/** Runtime schema guard shared by the Host route and unit tests. */
+export function isValidApiResponseAssertion(value: unknown): value is ApiResponseAssertion {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const item = value as Record<string, unknown>
+  if (typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(item.id)
+    || !['status', 'header', 'json'].includes(String(item.source))
+    || !ASSERTION_OPERATORS.has(item.operator as ApiResponseAssertion['operator'])) return false
+  if (item.source === 'status' && item.path !== undefined) return false
+  if (item.source === 'header' && (typeof item.path !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(item.path))) return false
+  if (item.source === 'json' && (typeof item.path !== 'string' || !JSON_PATH.test(item.path))) return false
+  if (item.message !== undefined && (typeof item.message !== 'string' || item.message.length > 2000)) return false
+  if (item.expected !== undefined) {
+    try { if (JSON.stringify(item.expected).length > 4096) return false } catch { return false }
+  }
+  return true
+}
+
+/** Only simple variable names and the non-evaluating JSON path grammar are accepted. */
+export function isValidApiVariableExtraction(value: unknown): value is ApiVariableExtraction {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const item = value as Record<string, unknown>
+  return typeof item.name === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,80}$/.test(item.name)
+    && !['__proto__', 'prototype', 'constructor'].includes(item.name)
+    && typeof item.path === 'string' && JSON_PATH.test(item.path)
+}
+
 const TEMPLATE = /\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
 
 /** Expand named variables only; unresolved variables fail closed. */
