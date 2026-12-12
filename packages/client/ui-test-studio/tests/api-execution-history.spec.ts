@@ -80,6 +80,22 @@ describe('buildApiExecutionHistoryView', () => {
     ])
   })
 
+  it('marks repeated request alignment ambiguous when an occurrence is missing', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'missing-before', status: 'failed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', passed: true, assertions: [{ id: 'ready', passed: true, actual: 1 }] } },
+      { type: 'assertion', data: { requestId: 'poll', passed: false, assertions: [{ id: 'ready', passed: false, actual: 2 }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'missing-after', status: 'failed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', passed: false, assertions: [{ id: 'ready', passed: false, actual: 2 }] } },
+    ] })
+
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps).toMatchObject([
+      { requestId: 'poll', occurrence: 1, alignmentAmbiguous: true, statusChanged: true, assertions: [] },
+      { requestId: 'poll', occurrence: 2, alignmentAmbiguous: true, statusChanged: true, assertions: [] },
+    ])
+  })
+
   it('preserves repeated assertion IDs as separate occurrences in execution diffs', () => {
     const before = buildApiExecutionHistoryView({ run: { id: 'assertions-before', status: 'failed' }, events: [
       { type: 'assertion', data: { requestId: 'checkout', passed: false, assertions: [
