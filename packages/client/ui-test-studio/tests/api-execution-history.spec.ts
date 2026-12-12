@@ -31,6 +31,43 @@ describe('buildApiExecutionHistoryView', () => {
     })
   })
 
+  it('consumes exact snapshots embedded in the Host history response envelope', () => {
+    const payload = {
+      run: { id: 'host-history-run', status: 'passed', projectId: 'project-1',
+        apiWorkflowAssetId: 'workflow-1', apiWorkflowAssetVersion: 7 },
+      events: [{ type: 'assertion', data: { requestId: 'request-1', stepId: 'step-1', passed: true, actualStatus: 200 } }],
+      workflowSnapshot: {
+        id: 'workflow-1', projectId: 'project-1', version: 7,
+        steps: [{ id: 'request-1', stepId: 'step-1', method: 'POST', url: 'https://old.example.test/payments' }],
+        requestAssetRefs: [{ id: 'request-1', version: 5 }],
+      },
+      requestAssetSnapshots: {
+        'request-1': { version: 5, snapshot: {
+          id: 'request-1', projectId: 'project-1', version: 5, name: 'Historical payment',
+          request: { method: 'PATCH', url: 'https://revision-5.example.test/payments' },
+        } },
+      },
+    }
+    const result = buildApiExecutionHistoryView(payload)
+    expect(result).toMatchObject({
+      workflowRevisionStatus: 'available',
+      steps: [{ assetVersion: 5, assetRevisionStatus: 'available', assetName: 'Historical payment',
+        method: 'PATCH', url: 'https://revision-5.example.test/payments' }],
+    })
+  })
+
+  it('does not require the client to fetch snapshots separately when Host marks revisions missing', () => {
+    const payload = {
+      run: { id: 'host-history-missing', status: 'failed', projectId: 'project-1',
+        apiAssetId: 'request-1', apiAssetVersion: 5 },
+      events: [{ type: 'assertion', data: { requestId: 'request-1', passed: false } }],
+      requestAssetSnapshots: {},
+    }
+    expect(buildApiExecutionHistoryView(payload)?.steps).toMatchObject([
+      { assetVersion: 5, assetRevisionStatus: 'missing' },
+    ])
+  })
+
   it('resolves repeated request asset snapshots by stable workflow step identity', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'repeated-assets', status: 'passed', apiWorkflowAssetId: 'workflow-1' },
