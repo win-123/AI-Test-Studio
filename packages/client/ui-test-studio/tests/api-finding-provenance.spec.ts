@@ -18,6 +18,10 @@ describe('resolveApiWorkflowStepIndex', () => {
     expect(resolveApiWorkflowStepIndex(steps, 'shared-request', 'missing-use')).toBe(-1);
   });
 
+  it('falls back to unique request IDs for legacy workflow snapshots without step IDs', () => {
+    expect(resolveApiWorkflowStepIndex([{ id: 'legacy-request' }], 'legacy-request', 'legacy-request')).toBe(0);
+  })
+
   it('ignores malformed JSON workflow entries without throwing', () => {
     expect(resolveApiWorkflowStepIndex([null, 'invalid', 42, [], { id: 'charge' }], 'charge')).toBe(4)
     expect(resolveApiWorkflowStepIndex([null, 'invalid', 42, [], { id: 42 }], 'charge')).toBe(-1)
