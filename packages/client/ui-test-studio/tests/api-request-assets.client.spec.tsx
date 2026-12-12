@@ -25,7 +25,7 @@ it('persists a project API request collection and executes the exact saved asset
       const body = JSON.parse(String(init.body)) as { projectId: string; collectionId: string; sourceType: string; requests: Array<{ id: string }> }
       expect(body.projectId).toBe('payments')
       expect(body.collectionId).toBe('api-payments')
-      expect(body.sourceType).toBe('har')
+      expect(body.sourceType).toBe('manual')
       savedAssetId = body.requests[0]!.id
       assets = body.requests.map(request => ({ id: request.id, version: (assets.find(item => item.id === request.id)?.version ?? 0) + 1, request }))
       savedAssetVersion = assets[0]!.version
