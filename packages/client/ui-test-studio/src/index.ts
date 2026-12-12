@@ -546,7 +546,7 @@ export async function apply(ctx: Context): Promise<void> {
         || (value.assertionId !== undefined && typeof value.assertionId !== 'string')) return jsonError('Execution id and request identity are required.')
       const run = executions.get(value.executionId)
       if (!run || run.projectId !== value.projectId) return jsonError('API execution was not found for this project.', 404)
-      const stepEvents = run.events.filter((event): event is JsonRecord => isRecord(event)
+      const stepEvents = (run.events as unknown[]).filter((event): event is JsonRecord => isRecord(event)
         && event.type === 'assertion' && isRecord(event.data)
         && typeof event.data.requestId === 'string')
       const matchingEvents = typeof value.requestId === 'string'
