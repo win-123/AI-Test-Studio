@@ -165,6 +165,13 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     derivedFromRequestAssetId: 'request-1', derivedFromRequestAssetVersion: 2,
     version: 1, createdAt: now, updatedAt: now,
   })
+  await domain.table('api_request_assets').put('api-restore-00000000-0000-4000-8000-000000000004', {
+    id: 'api-restore-00000000-0000-4000-8000-000000000004', collectionId: 'api-project-1', projectId: 'project-1',
+    name: 'Get payment（历史恢复草稿）',
+    request: { id: 'api-restore-00000000-0000-4000-8000-000000000004', name: 'Get payment（历史恢复草稿）', method: 'GET', url: 'https://api.example.test/payments' },
+    sourceType: 'manual', sourceMetadata: { restoredFromAssetId: 'request-1', restoredFromVersion: 2 },
+    version: 1, createdAt: now, updatedAt: now,
+  })
   await domain.table('executions').put('api-run-2', {
     id: 'api-run-2', projectId: 'project-1', comparisonOfExecutionId: 'api-run-1',
     status: 'passed', startedAt: now, finishedAt: now, durationMs: 9,
@@ -208,6 +215,9 @@ async function verifyRestart(label: string, createBackend: BackendFactory) {
     expect(restored.table('api_test_findings').get('api-finding-00000000-0000-4000-8000-000000000003')?.apiWorkflowAssetVersion).toBe(1)
     expect(restored.table('api_request_assets').get('request-correction-1')?.derivedFromFindingId).toBe('api-finding-00000000-0000-4000-8000-000000000003')
     expect(restored.table('api_request_assets').get('request-correction-1')?.derivedFromRequestAssetVersion).toBe(2)
+    expect(restored.table('api_request_assets').get('api-restore-00000000-0000-4000-8000-000000000004')?.sourceMetadata)
+      .toEqual({ restoredFromAssetId: 'request-1', restoredFromVersion: 2 })
+    expect(restored.table('api_request_assets').get('request-1')?.version).toBe(2)
     expect(restored.table('executions').get('api-run-2')?.comparisonOfExecutionId).toBe('api-run-1')
     expect(restored.table('executions').get('api-run-1')?.apiWorkflowAssetVersion).toBe(1)
     expect(restored.table('java_coverage_reports').get('coverage-00000000-0000-4000-8000-000000000001')?.reportName)
