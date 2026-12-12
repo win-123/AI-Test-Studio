@@ -187,6 +187,7 @@ it('creates and updates a durable finding from a failed API workflow step', asyn
     const url = String(input)
     if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
     if (url === '/api/test-studio/api-findings?projectId=payments') return jsonResponse({ findings: finding ? [finding] : [] })
+    if (url === '/api/test-studio/history?id=api-run-failed') return jsonResponse({ run: { id: 'api-run-failed', status: 'failed', message: 'assertion failed', passed: 0, total: 1, failed: 1, durationMs: 20 } })
     if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: [{ id: request.id, version: 1, request }] })
     if (url.startsWith('/api/test-studio/api-request-assets?') && url.includes('assetId=')) return jsonResponse({ revisions: [] })
     if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [{ id: 'apiwf-payments', name: 'Auth flow', version: 1, steps: [{ ...request, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }], requestAssetRefs: [{ id: request.id, version: 1 }] }] })
@@ -255,7 +256,7 @@ it('creates an immutable correction request from a failed finding and reruns its
       return jsonResponse({ assets: [correction] })
     }
     if (url === '/api/test-studio/workflow' && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { apiAssetId?: string; apiAssetVersion?: number; apiWorkflowAssetId?: string; steps: Array<Record<string, unknown>> }
+      const body = JSON.parse(String(init.body)) as { apiAssetId?: string; apiAssetVersion?: number; apiWorkflowAssetId?: string; comparisonOfExecutionId?: string; steps: Array<Record<string, unknown>> }
       runCount += 1
       if (runCount === 1) {
         expect(body.apiWorkflowAssetId).toBe('apiwf-payments')
@@ -263,6 +264,7 @@ it('creates an immutable correction request from a failed finding and reruns its
       }
       expect(body.apiAssetId).toBe(correction?.id)
       expect(body.apiAssetVersion).toBe(1)
+      expect(body.comparisonOfExecutionId).toBe('api-run-failed')
       expect(body.steps[0]?.id).toBe(correction?.id)
       expect(body.steps[0]?.assertions).toEqual(step.assertions)
       return jsonResponse({ run: { id: 'api-run-fixed', status: 'passed', message: 'assertion passed', total: 1, passed: 1, failed: 0, durationMs: 14 }, events: [{ type: 'assertion', data: { requestId: correction?.id, passed: true, actualStatus: 200, durationMs: 14, assertions: [{ id: 'status-ok', passed: true, message: 'status equals 200', actual: 200, expected: 200 }] } }] })
