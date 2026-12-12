@@ -374,6 +374,7 @@ function ApiWorkspace(props: {
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
 
+  useEffect(() => {
     setSelectedWorkflowAssetId('')
     setWorkflowName('API 工作流')
     if (!projectId) { setWorkflowAssets([]); return }
