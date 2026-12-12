@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveApiExecutionHistorySnapshots } from '../src/api-execution-history-snapshots.js'
+import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from '../src/api-execution-history-snapshots.js'
 
 const workflow = { id: 'wf-1', projectId: 'p-1', version: 4, requestAssetRefs: [{ id: 'req-1', version: 2 }] }
 const request = { id: 'req-1', projectId: 'p-1', version: 2, name: 'Pinned', request: { method: 'GET', url: 'https://example.test/pinned' } }
@@ -7,6 +7,25 @@ const workflows = [{ projectId: 'p-1', assetId: 'wf-1', version: 4, snapshot: wo
 const requests = [{ projectId: 'p-1', assetId: 'req-1', version: 2, snapshot: request }]
 
 describe('resolveApiExecutionHistorySnapshots', () => {
+  it('redacts credential fields and known secret values from execution snapshots', () => {
+    const sanitized = sanitizeApiExecutionHistorySnapshot({
+      id: 'req-1',
+      headers: { Authorization: 'Bearer top-secret', 'X-Api-Key': 'top-secret' },
+      body: { password: 'hidden', note: 'value=top-secret' },
+    }, ['top-secret'])
+    expect(sanitized).toEqual({
+      id: 'req-1',
+      headers: { Authorization: '[REDACTED]', 'X-Api-Key': '[REDACTED]' },
+      body: { password: '[REDACTED]', note: 'value=[REDACTED]' },
+    })
+  })
+  it('rejects oversized or non-serializable execution snapshots', () => {
+    expect(sanitizeApiExecutionHistorySnapshot({ body: 'x'.repeat(512 * 1024) })).toBeUndefined()
+    const circular: { self?: unknown } = {}
+    circular.self = circular
+    expect(sanitizeApiExecutionHistorySnapshot(circular)).toBeUndefined()
+  })
+
   it('resolves the exact workflow and every pinned request revision', () => {
     expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }, workflows, requests))
       .toMatchObject({ status: 'available', workflowSnapshot: workflow, requestAssetSnapshots: { 'req-1': { version: 2, snapshot: request } } })
