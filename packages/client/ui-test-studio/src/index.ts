@@ -145,17 +145,26 @@ function matchesApiRequestAssetStep(step: ApiReplayStep, asset: { request: unkno
   const request = asset.request
   if (step.id !== request.id || step.method !== request.method || step.url !== request.url) return false
   const expectedHeaders: JsonRecord = Object.create(null) as JsonRecord
+  const redactedHeaderNames = new Set<string>()
   if (Array.isArray(request.headers)) {
     for (const header of request.headers) {
-      if (!isRecord(header) || header.redacted === true || typeof header.name !== 'string' || typeof header.value !== 'string') continue
+      if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string') continue
+      if (header.redacted === true) {
+        redactedHeaderNames.add(header.name.toLowerCase())
+        continue
+      }
       const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
       expectedHeaders[header.name] = secret ? { $secret: secret[1] } : header.value
     }
   }
   const suppliedHeaders = step.headers ?? {}
   const headerKeys = Object.keys(expectedHeaders)
-  if (Object.keys(suppliedHeaders).length !== headerKeys.length
-    || headerKeys.some(key => JSON.stringify(suppliedHeaders[key]) !== JSON.stringify(expectedHeaders[key]))) return false
+  if (headerKeys.some(key => JSON.stringify(suppliedHeaders[key]) !== JSON.stringify(expectedHeaders[key]))) return false
+  for (const [key, value] of Object.entries(suppliedHeaders)) {
+    if (Object.prototype.hasOwnProperty.call(expectedHeaders, key)) continue
+    if (!redactedHeaderNames.has(key.toLowerCase()) || !isRecord(value)
+      || typeof value.$secret !== 'string' || !/^[a-z0-9-]{1,80}$/.test(value.$secret)) return false
+  }
   const expectedBody = isRecord(request.body) && typeof request.body.text === 'string' && request.body.text ? request.body.text : undefined
   if (step.body !== expectedBody) return false
   const expectedStatus = isRecord(request.expectedResponse) && typeof request.expectedResponse.status === 'number' && request.expectedResponse.status ? request.expectedResponse.status : undefined
