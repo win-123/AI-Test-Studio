@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveApiFindingCorrectionSource } from '../src/api-finding-correction-source.js'
+import { buildApiFindingCorrectionDraftStep, resolveApiFindingCorrectionSource } from '../src/api-finding-correction-source.js'
 
 describe('resolveApiFindingCorrectionSource', () => {
   const finding = {
@@ -96,5 +96,85 @@ describe('resolveApiFindingCorrectionSource', () => {
     expect(resolveApiFindingCorrectionSource({
       requestAssetId: 'shared-request', requestAssetVersion: 4, stepIndex: 0,
     }, requestRevision)).toEqual({ request: requestRevision.snapshot.request })
+  })
+})
+
+
+describe('buildApiFindingCorrectionDraftStep', () => {
+  it('preserves assertions, timeout, retry policy, workflow-only headers and an explicitly empty body', () => {
+    const source = {
+      request: {
+        method: 'PATCH',
+        url: 'https://example.test/v4',
+        headers: [{ name: 'X-Request', value: 'request-v4' }],
+        body: { text: '' },
+      },
+      workflowStep: {
+        id: 'old-asset',
+        stepId: 'retry-attempt',
+        timeoutMs: 9000,
+        retries: 2,
+        retryDelayMs: 250,
+        assertions: [{ id: 'status', expected: 204 }],
+        extract: [{ name: 'token', expression: '$.token' }],
+        headers: { 'X-Workflow': 'workflow-only', 'X-Request': 'old-value' },
+        body: '{"old":"workflow-body"}',
+      },
+    }
+    const step = buildApiFindingCorrectionDraftStep(source, 'new-draft-asset')
+    expect(step).toEqual({
+      id: 'new-draft-asset',
+      stepId: 'retry-attempt',
+      method: 'PATCH',
+      url: 'https://example.test/v4',
+      timeoutMs: 9000,
+      retries: 2,
+      retryDelayMs: 250,
+      assertions: [{ id: 'status', expected: 204 }],
+      extract: [{ name: 'token', expression: '$.token' }],
+      headers: { 'X-Workflow': 'workflow-only', 'X-Request': 'request-v4' },
+      body: '',
+    })
+  })
+
+  it('preserves the original body when the pinned request has no text body', () => {
+    const step = buildApiFindingCorrectionDraftStep({
+      request: { method: 'GET', url: 'https://example.test', headers: [] },
+      workflowStep: { id: 'asset', body: '{"preserve":true}', timeoutMs: 3000 },
+    }, 'draft')
+    expect(step?.body).toBe('{"preserve":true}')
+    expect(step?.timeoutMs).toBe(3000)
+  })
+
+  it('retains opaque secret references and redacted workflow credentials without exposing resolved values', () => {
+    const step = buildApiFindingCorrectionDraftStep({
+      request: {
+        method: 'POST', url: 'https://example.test',
+        headers: [
+          { name: 'Authorization', value: '{{secret:credential-42}}', redacted: false },
+          { name: 'X-Redacted', value: '********', redacted: true },
+        ],
+      },
+      workflowStep: {
+        id: 'asset',
+        headers: {
+          Authorization: { $secret: 'credential-42' },
+          'X-Redacted': '{{secret:credential-77}}',
+          'X-Workflow': 'keep-me',
+        },
+      },
+    }, 'draft')
+    expect(step?.headers).toEqual({
+      Authorization: { $secret: 'credential-42' },
+      'X-Redacted': { $secret: 'credential-77' },
+      'X-Workflow': 'keep-me',
+    })
+    expect(JSON.stringify(step)).not.toContain('resolved-secret')
+  })
+
+  it('fails closed on malformed request header data', () => {
+    expect(buildApiFindingCorrectionDraftStep({
+      request: { method: 'POST', url: 'https://example.test', headers: [{ name: 'X-Bad' }] },
+    }, 'draft')).toBeUndefined()
   })
 })
