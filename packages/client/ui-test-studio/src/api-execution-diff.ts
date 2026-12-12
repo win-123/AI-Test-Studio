@@ -7,6 +7,7 @@ export interface ApiExecutionAssertionView {
 }
 export interface ApiExecutionStepView {
   requestId: string
+  stepId?: string
   passed: boolean
   actualStatus?: number
   durationMs?: number
@@ -22,6 +23,7 @@ export function buildApiExecutionStepDiff(
   beforeEvents: readonly ApiExecutionEventLike[],
   afterEvents: readonly ApiExecutionEventLike[],
   sourceStepIndex: number,
+  sourceStepId?: string,
 ): { before: ApiExecutionStepView; after: ApiExecutionStepView; assertions: Array<{ id: string; before?: ApiExecutionAssertionView; after?: ApiExecutionAssertionView; changed: boolean }> } | undefined {
   const read = (events: readonly ApiExecutionEventLike[]): ApiExecutionStepView[] => events.flatMap(event => {
     if (event.type !== 'assertion' || !event.data || typeof event.data !== 'object' || Array.isArray(event.data)) return []
@@ -35,11 +37,19 @@ export function buildApiExecutionStepDiff(
         ...(value.expected === undefined ? {} : { expected: value.expected }),
         ...(typeof value.message === 'string' ? { message: value.message } : {}) }]
     }) : []
-    return [{ requestId: data.requestId, passed: data.passed === true,
+    return [{ requestId: data.requestId, ...(typeof data.stepId === 'string' ? { stepId: data.stepId } : {}), passed: data.passed === true,
       ...(typeof data.actualStatus === 'number' ? { actualStatus: data.actualStatus } : {}),
       ...(typeof data.durationMs === 'number' ? { durationMs: data.durationMs } : {}), assertions }]
   })
-  const before = read(beforeEvents)[sourceStepIndex]
+  const sourceSteps = read(beforeEvents)
+  let before: ApiExecutionStepView | undefined
+  if (sourceStepId) {
+    const matches = sourceSteps.filter(step => step.stepId === sourceStepId)
+    if (matches.length !== 1) return undefined
+    before = matches[0]
+  } else {
+    before = sourceSteps[sourceStepIndex]
+  }
   const after = read(afterEvents)[0]
   if (!before || !after) return undefined
   const ids = [...new Set([...before.assertions.map(item => item.id), ...after.assertions.map(item => item.id)])]
