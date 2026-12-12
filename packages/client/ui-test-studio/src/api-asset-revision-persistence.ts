@@ -11,32 +11,29 @@ export interface ApiAssetRevisionTable<T> {
   delete(id: string): Promise<unknown>
 }
 
+export interface ApiAssetRevisionOperation<T = unknown> {
+  table: ApiAssetRevisionTable<T>
+  id: string
+  value: T
+}
+
 /**
- * Keep the current asset and its immutable revision in sync. If any write
- * fails, restore every touched key to its pre-batch value before propagating
- * the original error. History is written first so a visible current version
- * never points at a revision that has not yet been persisted.
+ * Apply writes spanning multiple domain tables as one compensating transaction.
+ * Rollback handlers are registered before writes because a backend may mutate
+ * storage and then reject its promise.
  */
-export async function persistApiAssetRevisionBatch<TAsset, THistory>(
-  writes: readonly ApiAssetRevisionWrite<TAsset, THistory>[],
-  assets: ApiAssetRevisionTable<TAsset>,
-  history: ApiAssetRevisionTable<THistory>,
+export async function persistApiAssetRevisionOperations(
+  operations: readonly ApiAssetRevisionOperation[],
 ): Promise<void> {
   const rollback: Array<() => Promise<unknown>> = []
   try {
-    for (const item of writes) {
-      const previousAsset = assets.get(item.assetId)
-      const previousHistory = history.get(item.historyId)
+    for (const operation of operations) {
+      const previous = operation.table.get(operation.id)
       rollback.push(async () => {
-        if (previousHistory === undefined) await history.delete(item.historyId)
-        else await history.put(item.historyId, previousHistory)
+        if (previous === undefined) await operation.table.delete(operation.id)
+        else await operation.table.put(operation.id, previous)
       })
-      await history.put(item.historyId, item.history)
-      rollback.push(async () => {
-        if (previousAsset === undefined) await assets.delete(item.assetId)
-        else await assets.put(item.assetId, previousAsset)
-      })
-      await assets.put(item.assetId, item.asset)
+      await operation.table.put(operation.id, operation.value)
     }
   } catch (error) {
     const rollbackErrors: unknown[] = []
@@ -50,4 +47,23 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
     }
     throw error
   }
+}
+
+/**
+ * Keep the current asset and its immutable revision in sync. History is
+ * written first so a visible current version never points at a missing revision.
+ */
+export async function persistApiAssetRevisionBatch<TAsset, THistory>(
+  writes: readonly ApiAssetRevisionWrite<TAsset, THistory>[],
+  assets: ApiAssetRevisionTable<TAsset>,
+  history: ApiAssetRevisionTable<THistory>,
+): Promise<void> {
+  const operations: ApiAssetRevisionOperation[] = []
+  for (const item of writes) {
+    operations.push(
+      { table: history, id: item.historyId, value: item.history },
+      { table: assets, id: item.assetId, value: item.asset },
+    )
+  }
+  await persistApiAssetRevisionOperations(operations)
 }
