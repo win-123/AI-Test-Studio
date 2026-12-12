@@ -1,7 +1,7 @@
 /**
- * Resolve an API execution request back to its immutable workflow position.
- * Event-array offsets are not durable step identities. Ambiguous duplicate IDs
- * fail closed instead of silently selecting the first occurrence.
+ * Resolve an execution event to its immutable workflow position.
+ * A stable stepId distinguishes repeated uses of the same request asset;
+ * legacy events fall back to the request asset ID and fail closed if duplicated.
  */
 export function resolveApiWorkflowStepIndex(
   steps: readonly unknown[],
@@ -12,7 +12,11 @@ export function resolveApiWorkflowStepIndex(
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]
     if (!step || typeof step !== 'object' || Array.isArray(step)) continue
-    if (!('id' in step) || step.id !== requestAssetId) continue
+    if (stepId) {
+      if (!('stepId' in step) || step.stepId !== stepId) continue
+    } else {
+      if (!('id' in step) || step.id !== requestAssetId) continue
+    }
     matches.push(index)
     if (matches.length > 1) return -1
   }
