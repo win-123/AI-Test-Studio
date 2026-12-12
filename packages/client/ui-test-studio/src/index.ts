@@ -24,6 +24,7 @@ import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
+import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots } from './api-execution-history-snapshots.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
@@ -448,6 +449,16 @@ export async function apply(ctx: Context): Promise<void> {
         const id = candidate.id
         const current = api_request_assets.get(id)
         if (current && (current.projectId !== value.projectId || current.collectionId !== value.collectionId)) return jsonError('An API request asset cannot move between projects or collections.', 409)
+        const nextRevision = resolveNextApiRequestAssetRevision(
+          current,
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+          value.projectId,
+          id,
+          value.collectionId,
+        )
+        if (nextRevision.status !== 'available') {
+          return jsonError('The API request asset history is missing, ambiguous, or inconsistent; save was rejected to protect revision identity.', 409)
+        }
         let draftProvenance: { derivedFromFindingId: string; derivedFromRequestAssetId: string; derivedFromRequestAssetVersion: number } | undefined
         if (candidate.derivedFromFindingId !== undefined) {
           if (typeof candidate.derivedFromFindingId !== 'string' || typeof candidate.derivedFromRequestAssetId !== 'string'
@@ -471,8 +482,8 @@ export async function apply(ctx: Context): Promise<void> {
           sourceType: value.sourceType as 'har' | 'openapi' | 'manual',
           sourceMetadata: sourceMetadata as Record<string, unknown>,
           ...(draftProvenance ?? {}),
-          version: current ? current.version + 1 : 1,
-          createdAt: current?.createdAt ?? now, updatedAt: now,
+          version: nextRevision.version,
+          createdAt: nextRevision.createdAt ?? now, updatedAt: now,
         }
         const parsed = apiRequestAssetRecordSchema.safeParse(record)
         if (!parsed.success) return jsonError('API request asset failed durable record validation.')
