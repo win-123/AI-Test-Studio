@@ -152,7 +152,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             } finally { input.value = '' }
           }}
           onNew={() => {
-            const next: ApiRequestCase = { id: `manual-${Date.now()}`, name: 'GET /get', method: 'GET', url: 'https://httpbin.org/get', headers: [], query: [], source: { format: 'har', entryIndex: -1 }, reviewRequired: true, warnings: [] }
+            const next: ApiRequestCase = { id: `manual-${Date.now()}-${apiRequests.length + 1}`, name: 'GET /get', method: 'GET', url: 'https://httpbin.org/get', headers: [], query: [], source: { format: 'har', entryIndex: -1 }, reviewRequired: true, warnings: [] }
             setApiRequests(previous => [...previous, next])
             setSelectedRequest(apiRequests.length)
             setApiStatus('已创建请求草稿；执行前请确认目标地址和授权范围')
