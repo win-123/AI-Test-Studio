@@ -1490,6 +1490,18 @@ export async function apply(ctx: Context): Promise<void> {
       const requestedScenarioId = typeof value.scenarioId === 'string' ? value.scenarioId : undefined
       const requestedApiAssetId = typeof value.apiAssetId === 'string' ? value.apiAssetId : undefined
       const requestedApiAssetVersion = typeof value.apiAssetVersion === 'number' ? value.apiAssetVersion : undefined
+      const requestedApiWorkflowId = typeof value.apiWorkflowAssetId === 'string' ? value.apiWorkflowAssetId : undefined
+      const requestedApiWorkflowVersion = typeof value.apiWorkflowAssetVersion === 'number' ? value.apiWorkflowAssetVersion : undefined
+      const selectedApiWorkflow = requestedApiWorkflowId ? api_workflow_assets.get(requestedApiWorkflowId) : undefined
+      if (requestedApiWorkflowId && (!selectedApiWorkflow || selectedApiWorkflow.projectId !== requestedProjectId
+        || requestedApiWorkflowVersion !== selectedApiWorkflow.version)) return jsonError('The selected API workflow revision is unavailable or does not belong to this project.', 409)
+      if (selectedApiWorkflow) {
+        if (JSON.stringify(value.steps) !== JSON.stringify(selectedApiWorkflow.steps)) return jsonError('Executed steps do not match the saved API workflow revision.', 409)
+        for (const ref of selectedApiWorkflow.requestAssetRefs) {
+          const current = api_request_assets.get(ref.id)
+          if (!current || current.projectId !== selectedApiWorkflow.projectId || current.version !== ref.version) return jsonError('A request asset referenced by this workflow has changed or was deleted. Save a new workflow revision.', 409)
+        }
+      }
       const selectedApiAsset = requestedApiAssetId ? api_request_assets.get(requestedApiAssetId) : undefined
       if (requestedApiAssetId && (!selectedApiAsset || selectedApiAsset.projectId !== requestedProjectId
         || requestedApiAssetVersion !== selectedApiAsset.version)) return jsonError('The selected API request asset version is unavailable or does not belong to this project.', 409)
@@ -1584,6 +1596,7 @@ export async function apply(ctx: Context): Promise<void> {
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
         ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
         ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
+        ...(selectedApiWorkflow ? { apiWorkflowAssetId: selectedApiWorkflow.id, apiWorkflowAssetVersion: selectedApiWorkflow.version } : {}),
         id: executionId, status, startedAt, finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
         total: typeof summary.total === 'number' ? summary.total : value.steps.length,
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
