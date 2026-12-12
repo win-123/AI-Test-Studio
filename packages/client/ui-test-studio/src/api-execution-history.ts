@@ -118,7 +118,7 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     // A standalone request execution has no workflow reference; use its persisted run identity.
     // Do not apply that fallback to workflow runs, where each step must resolve through its pinned ref.
     const directAssetRef = !workflowAssetRef && typeof runValue.apiWorkflowAssetId !== 'string'
-      && runValue.apiAssetId === data.requestId && Number.isInteger(runValue.apiAssetVersion)
+      && runValue.apiAssetId === data.requestId && typeof runValue.apiAssetVersion === 'number' && Number.isInteger(runValue.apiAssetVersion)
       ? { id: runValue.apiAssetId, version: runValue.apiAssetVersion }
       : undefined
     const assetRef = workflowAssetRef ?? directAssetRef
