@@ -417,10 +417,14 @@ async function verifyApiHistorySurvivesAssetDeletion(label: string, createBacken
   await first.backend.close()
 
   const reopened = await openDomain(`${label}-reopen`, createBackend(root))
+  let reopenedClosed = false
+  let reopenedBackendClosed = false
   try {
     await reopened.domain.table('api_request_assets').delete(asset.id)
     await reopened.domain.close()
+    reopenedClosed = true
     await reopened.backend.close()
+    reopenedBackendClosed = true
     const afterDelete = await openDomain(`${label}-after-delete`, createBackend(root))
     try {
       expect(afterDelete.domain.table('api_request_assets').get(asset.id)).toBeUndefined()
@@ -431,9 +435,8 @@ async function verifyApiHistorySurvivesAssetDeletion(label: string, createBacken
       await afterDelete.backend.close()
     }
   } finally {
-    // The domain/backend may already have been closed before the second reopen.
-    await reopened.domain.close()
-    await reopened.backend.close()
+    if (!reopenedClosed) await reopened.domain.close()
+    if (!reopenedBackendClosed) await reopened.backend.close()
   }
 }
 
