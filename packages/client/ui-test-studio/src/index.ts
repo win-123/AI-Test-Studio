@@ -589,6 +589,7 @@ export async function apply(ctx: Context): Promise<void> {
         id: 'api-finding-' + randomUUID(), projectId: run.projectId!, executionId: run.id,
         ...(run.apiWorkflowAssetId ? { apiWorkflowAssetId: run.apiWorkflowAssetId, apiWorkflowAssetVersion: run.apiWorkflowAssetVersion } : {}),
         requestAssetId, requestAssetVersion, stepIndex: sourceStepIndex,
+        ...(typeof data.stepId === 'string' ? { stepId: data.stepId } : {}),
         ...(assertion ? { assertionId: String(assertion.id) } : {}),
         title: typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 240) : `API 步骤失败：${requestSnapshot.snapshot.name}`,
         description: typeof value.description === 'string' ? value.description.slice(0, 4000) : (assertion?.message as string | undefined) ?? run.message,
