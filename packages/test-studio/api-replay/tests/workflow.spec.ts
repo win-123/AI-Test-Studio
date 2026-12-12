@@ -54,4 +54,42 @@ describe('API workflow utilities', () => {
     expect(() => evaluateApiResponse({ ...response, bodyText: 'not-json' }, [], [{ name: 'x', path: '$.x' }])).toThrow('not valid JSON');
     expect(() => evaluateApiResponse(response, [], [{ name: 'x', path: '$.missing' }])).toThrow('did not match');
   });
+
+  it('validates workflow variable references in execution order before replay', () => {
+    const steps = [
+      { id: 'login', method: 'POST', url: 'https://api.example.test/login', extract: [{ name: 'token', path: '$.data.token' }] },
+      { id: 'profile', method: 'GET', url: 'https://api.example.test/profile', headers: { authorization: 'Bearer ${token}' } },
+    ];
+    expect(validateApiWorkflowDependencies(steps)).toEqual([]);
+    expect(validateApiWorkflowDependencies([
+      { id: 'profile', method: 'GET', url: 'https://api.example.test/${token}' },
+      steps[0]!,
+    ])).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stepIndex: 0, code: 'VARIABLE_NOT_YET_EXTRACTED', variable: 'token' }),
+    ]));
+  });
+
+  it('reports unresolved, duplicate, and preconfigured workflow variables with step indexes', () => {
+    const issues = validateApiWorkflowDependencies([
+      { id: 'one', method: 'GET', url: 'https://api.example.test/${missing}/${baseUrl}', body: '${missing}', headers: { 'x-token': '${token}' }, extract: [{ name: 'token', path: '$.token' }] },
+      { id: 'two', method: 'GET', url: 'https://api.example.test/${token}', extract: [{ name: 'token', path: '$.token' }] },
+    ], { baseUrl: 'https://api.example.test' });
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stepIndex: 0, code: 'UNRESOLVED_VARIABLE', variable: 'missing' }),
+      expect.objectContaining({ stepIndex: 0, code: 'DUPLICATE_VARIABLE', variable: 'token' }),
+      expect.objectContaining({ stepIndex: 1, code: 'DUPLICATE_VARIABLE', variable: 'token' }),
+    ]));
+  });
+
+  it('rejects duplicate step ids and invalid extraction paths', () => {
+    const issues = validateApiWorkflowDependencies([
+      { id: 'same', method: 'GET', url: 'https://api.example.test', extract: [{ name: 'bad', path: '$.constructor' }] },
+      { id: 'same', method: 'GET', url: 'https://api.example.test' },
+    ]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stepIndex: 0, code: 'INVALID_EXTRACTION' }),
+      expect.objectContaining({ stepIndex: 1, code: 'DUPLICATE_STEP_ID' }),
+    ]));
+  });
+
 });
