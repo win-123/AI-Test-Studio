@@ -543,12 +543,18 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const parsed = apiRequestAssetRecordSchema.safeParse(record)
       if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
-      await api_request_assets.put(id, parsed.data)
       const historyId = 'api-history-' + randomUUID()
-      await api_request_asset_history.put(historyId, {
-        id: historyId, projectId: parsed.data.projectId, assetId: id,
-        version: 1, changedAt: now, snapshot: parsed.data,
-      })
+      await persistApiAssetRevisionOperations([
+        {
+          table: api_request_asset_history,
+          id: historyId,
+          value: {
+            id: historyId, projectId: parsed.data.projectId, assetId: id,
+            version: 1, changedAt: now, snapshot: parsed.data,
+          },
+        },
+        { table: api_request_assets, id, value: parsed.data },
+      ])
       return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
   }), 'ai-test-studio: restore historical API request as independent draft')
