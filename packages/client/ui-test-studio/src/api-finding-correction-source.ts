@@ -17,10 +17,14 @@ export interface ApiFindingCorrectionSource {
   workflowStep?: Record<string, unknown>
 }
 
-/**
- * Resolve only the exact revisions pinned by a finding. Missing or partial
- * workflow provenance is an error, never an invitation to use the current asset.
- */
+export interface ApiFindingCorrectionDraftStep extends Record<string, unknown> {
+  id: string
+  method: string
+  url: string
+  headers: Record<string, unknown>
+}
+
+/** Resolve only the exact revisions pinned by a finding. */
 export function resolveApiFindingCorrectionSource(
   finding: ApiFindingCorrectionReference,
   requestRevision: ApiFindingCorrectionRevision | undefined,
@@ -55,4 +59,58 @@ export function resolveApiFindingCorrectionSource(
   if (workflowStep.id !== finding.requestAssetId
     || (finding.stepId && workflowStep.stepId !== finding.stepId)) return undefined
   return { request: request as Record<string, unknown>, workflowStep }
+}
+
+function secretReference(value: unknown): string | undefined {
+  return typeof value === 'string' ? /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(value)?.[1] : undefined
+}
+
+/**
+ * Rebuild the single-step rerun from the pinned workflow step, preserving
+ * execution policy and workflow-only headers while overlaying the pinned
+ * request's editable method, URL, headers and explicitly present text body.
+ */
+export function buildApiFindingCorrectionDraftStep(
+  source: ApiFindingCorrectionSource,
+  savedRequestAssetId: string,
+): ApiFindingCorrectionDraftStep | undefined {
+  const request = source.request
+  if (!savedRequestAssetId || typeof request.method !== 'string' || typeof request.url !== 'string'
+    || !Array.isArray(request.headers)) return undefined
+
+  const original = source.workflowStep ?? {}
+  const originalHeaders = original.headers && typeof original.headers === 'object' && !Array.isArray(original.headers)
+    ? original.headers as Record<string, unknown> : {}
+  const headers: Record<string, unknown> = { ...originalHeaders }
+  for (const item of request.headers) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined
+    const header = item as Record<string, unknown>
+    if (typeof header.name !== 'string' || typeof header.value !== 'string') return undefined
+    const existingName = Object.keys(headers).find(name => name.toLowerCase() === header.name!.toString().toLowerCase())
+    if (header.redacted === true) {
+      const existing = existingName ? headers[existingName] : undefined
+      const reference = secretReference(existing)
+      if (reference) headers[header.name] = { $secret: reference }
+      else if (existing && typeof existing === 'object' && !Array.isArray(existing)
+        && typeof (existing as { $secret?: unknown }).$secret === 'string') headers[header.name] = existing
+      continue
+    }
+    headers[header.name] = secretReference(header.value)
+      ? { $secret: secretReference(header.value)! }
+      : header.value
+  }
+
+  const step: Record<string, unknown> = {
+    ...original,
+    id: savedRequestAssetId,
+    method: request.method,
+    url: request.url,
+    headers,
+  }
+  const body = request.body
+  if (body && typeof body === 'object' && !Array.isArray(body)
+    && typeof (body as { text?: unknown }).text === 'string') {
+    step.body = (body as { text: string }).text
+  }
+  return step as ApiFindingCorrectionDraftStep
 }
