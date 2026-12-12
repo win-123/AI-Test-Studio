@@ -371,7 +371,7 @@ function ApiWorkspace(props: {
       if (!revisionsResponse.ok) throw new Error(revisionsResult.error ?? '读取原始请求版本失败')
       const sourceRevision = (revisionsResult.revisions ?? []).find((item: { version: number }) => item.version === finding.requestAssetVersion)
       if (!sourceRevision?.snapshot?.request) throw new Error('找不到问题记录引用的原始请求版本。')
-      const draftRequest = structuredClone(sourceRevision.snapshot.request) as ApiRequestCase
+      const draftRequest = structuredClone(sourceRevision.snapshot.request) as ApiRequestCase & { derivedFromFindingId?: string; derivedFromRequestAssetId?: string; derivedFromRequestAssetVersion?: number }
       draftRequest.id = 'draft-' + crypto.randomUUID()
       draftRequest.name = draftRequest.name + '（修正草稿）'
       draftRequest.derivedFromFindingId = finding.id
@@ -392,7 +392,8 @@ function ApiWorkspace(props: {
       const savedDraft = draftResult.assets?.[0]
       if (!savedDraft) throw new Error('Host 未返回已保存的修正草稿。')
       setRequestAssets(previous => [...previous.filter(item => item.id !== savedDraft.id), savedDraft])
-      const step = { ...(originalStep ?? {}), ...draftRequest, id: savedDraft.id }
+      const { derivedFromFindingId: _findingSource, derivedFromRequestAssetId: _assetSource, derivedFromRequestAssetVersion: _assetVersion, ...stepRequest } = draftRequest
+      const step = { ...(originalStep ?? {}), ...stepRequest, id: savedDraft.id }
       const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
           apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, steps: [step] }) })
