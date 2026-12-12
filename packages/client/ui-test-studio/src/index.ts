@@ -122,11 +122,34 @@ async function readJson(request: Request): Promise<unknown> {
   if (new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) throw new Error('Request body too large.')
   return JSON.parse(text) as unknown
 }
+const API_ASSERTION_OPERATORS = new Set(['equals', 'not_equals', 'contains', 'exists', 'greater_than', 'less_than', 'matches'])
+function validApiAssertion(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(value.id)
+    || !['status', 'header', 'json'].includes(String(value.source))
+    || !API_ASSERTION_OPERATORS.has(String(value.operator))) return false
+  if (value.source === 'status' && value.path !== undefined) return false
+  if (value.source === 'header' && (typeof value.path !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(value.path))) return false
+  if (value.source === 'json' && (typeof value.path !== 'string' || !/^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\])*$/.test(value.path))) return false
+  if (value.message !== undefined && (typeof value.message !== 'string' || value.message.length > 2000)) return false
+  if (value.expected !== undefined) {
+    try { if (Buffer.byteLength(JSON.stringify(value.expected), 'utf8') > 4096) return false } catch { return false }
+  }
+  return true
+}
+function validApiExtraction(value: unknown): boolean {
+  return isRecord(value) && typeof value.name === 'string'
+    && /^[A-Za-z_][A-Za-z0-9_.-]{0,80}$/.test(value.name)
+    && !['__proto__', 'prototype', 'constructor'].includes(value.name)
+    && typeof value.path === 'string'
+    && /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\])*$/.test(value.path)
+}
 function validStep(value: unknown): value is ApiReplayStep {
   if (!isRecord(value) || typeof value.id !== 'string' || value.id.length > 128 || typeof value.method !== 'string' || !METHODS.has(value.method.toUpperCase()) || typeof value.url !== 'string' || value.url.length > 8192) return false
   try { new URL(value.url.replace(/\$\{baseUrl\}/g, 'https://workflow-placeholder.invalid')) } catch { return false }
   if (value.body !== undefined && (typeof value.body !== 'string' || value.body.length > MAX_REQUEST_BYTES)) return false
   if (value.expectedStatus !== undefined && (!Number.isInteger(value.expectedStatus) || Number(value.expectedStatus) < 100 || Number(value.expectedStatus) > 599)) return false
+  if (value.assertions !== undefined && (!Array.isArray(value.assertions) || value.assertions.length > 50 || !value.assertions.every(validApiAssertion))) return false
+  if (value.extract !== undefined && (!Array.isArray(value.extract) || value.extract.length > 50 || !value.extract.every(validApiExtraction))) return false
   if (value.headers !== undefined) {
     if (!isRecord(value.headers) || Object.keys(value.headers).length > 80) return false
     for (const [key, item] of Object.entries(value.headers)) {
