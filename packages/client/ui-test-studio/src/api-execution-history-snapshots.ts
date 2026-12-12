@@ -21,20 +21,23 @@ export function resolveApiExecutionHistorySnapshots(
   workflowRevisions: readonly ApiExecutionHistoryRevisionRecord[],
   requestRevisions: readonly ApiExecutionHistoryRevisionRecord[],
 ): ApiExecutionHistorySnapshotResolution {
-  if (!run.projectId) return { status: 'invalid' }
+  const hasPinnedReferences = run.apiWorkflowAssetId !== undefined || run.apiAssetId !== undefined
+  if (!run.projectId) return hasPinnedReferences ? { status: 'invalid' } : { status: 'available', requestAssetSnapshots: {} }
   let workflowSnapshot: Record<string, unknown> | undefined
   if (run.apiWorkflowAssetId !== undefined) {
-    if (!Number.isInteger(run.apiWorkflowAssetVersion) || Number(run.apiWorkflowAssetVersion) < 1) return { status: 'invalid' }
+    if (typeof run.apiWorkflowAssetVersion !== 'number' || !Number.isInteger(run.apiWorkflowAssetVersion) || run.apiWorkflowAssetVersion < 1) return { status: 'invalid' }
     const matches = workflowRevisions.filter(item => item.projectId === run.projectId
       && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
     if (!matches.length) return { status: 'missing' }
     if (matches.length !== 1) return { status: 'ambiguous' }
     if (!matches[0].snapshot || typeof matches[0].snapshot !== 'object' || Array.isArray(matches[0].snapshot)) return { status: 'invalid' }
-    workflowSnapshot = structuredClone(matches[0].snapshot as Record<string, unknown>)
+    const candidate = matches[0].snapshot as Record<string, unknown>
+    if (candidate.id !== run.apiWorkflowAssetId || candidate.projectId !== run.projectId || candidate.version !== run.apiWorkflowAssetVersion) return { status: 'invalid' }
+    workflowSnapshot = structuredClone(candidate)
   }
   const refs = workflowSnapshot
     ? Array.isArray(workflowSnapshot.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
-    : run.apiAssetId && Number.isInteger(run.apiAssetVersion) && Number(run.apiAssetVersion) > 0
+    : run.apiAssetId && typeof run.apiAssetVersion === 'number' && Number.isInteger(run.apiAssetVersion) && run.apiAssetVersion > 0
       ? [{ id: run.apiAssetId, version: run.apiAssetVersion }] : []
   if (workflowSnapshot && !Array.isArray(workflowSnapshot.requestAssetRefs)) return { status: 'invalid' }
   const requestAssetSnapshots: Record<string, { version: number; snapshot: unknown }> = {}
