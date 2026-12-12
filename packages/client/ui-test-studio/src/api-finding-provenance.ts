@@ -8,17 +8,29 @@ export function resolveApiWorkflowStepIndex(
   requestAssetId: string,
   stepId?: string,
 ): number {
-  const matches: number[] = []
+  if (stepId) {
+    const stableMatches: number[] = []
+    let hasStableIdentities = false
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index]
+      if (!step || typeof step !== 'object' || Array.isArray(step)) continue
+      if ('stepId' in step && typeof step.stepId === 'string') {
+        hasStableIdentities = true
+        if (step.stepId === stepId) stableMatches.push(index)
+      }
+    }
+    if (stableMatches.length > 1) return -1
+    if (stableMatches.length === 1) return stableMatches[0]!
+    // Legacy workflow snapshots have no stepId field; their request IDs were unique.
+    if (hasStableIdentities) return -1
+  }
+  const assetMatches: number[] = []
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]
     if (!step || typeof step !== 'object' || Array.isArray(step)) continue
-    if (stepId) {
-      if (!('stepId' in step) || step.stepId !== stepId) continue
-    } else {
-      if (!('id' in step) || step.id !== requestAssetId) continue
-    }
-    matches.push(index)
-    if (matches.length > 1) return -1
+    if (!('id' in step) || step.id !== requestAssetId) continue
+    assetMatches.push(index)
+    if (assetMatches.length > 1) return -1
   }
-  return matches[0] ?? -1
+  return assetMatches[0] ?? -1
 }
