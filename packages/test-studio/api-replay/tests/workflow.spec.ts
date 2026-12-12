@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateApiResponse, interpolateTemplate, readJsonPath } from '../src/workflow.js';
+import { evaluateApiResponse, interpolateTemplate, isValidApiResponseAssertion, isValidApiVariableExtraction, readJsonPath } from '../src/workflow.js';
 import type { ReplayResponse } from '../src/types.js';
 
 const response: ReplayResponse = {
@@ -31,6 +31,18 @@ describe('API workflow utilities', () => {
     expect(result.assertions.every((item) => item.passed)).toBe(true);
     expect(result.extracted).toEqual({ accessToken: 'abc-123', userId: 42 });
   });
+
+  it('validates response assertions and variable extraction before Host execution', () => {
+    expect(isValidApiResponseAssertion({ id: 'status-200', source: 'status', operator: 'equals', expected: 200 })).toBe(true)
+    expect(isValidApiResponseAssertion({ id: 'body-id', source: 'json', path: '$.data.id', operator: 'exists' })).toBe(true)
+    expect(isValidApiResponseAssertion({ id: 'bad-path', source: 'json', path: '$.data.constructor', operator: 'exists' })).toBe(false)
+    expect(isValidApiResponseAssertion({ id: 'bad-source', source: 'script', operator: 'exists' })).toBe(false)
+    expect(isValidApiResponseAssertion({ id: 'bad-regex-op', source: 'status', operator: 'execute' })).toBe(false)
+    expect(isValidApiResponseAssertion({ id: 'huge', source: 'json', path: '$.data', operator: 'equals', expected: 'x'.repeat(5000) })).toBe(false)
+    expect(isValidApiVariableExtraction({ name: 'accessToken', path: '$.data.token' })).toBe(true)
+    expect(isValidApiVariableExtraction({ name: '__proto__', path: '$.data.token' })).toBe(false)
+    expect(isValidApiVariableExtraction({ name: 'token', path: '$.data.constructor' })).toBe(false)
+  })
 
   it('keeps extracted special property names on a null-prototype map', () => {
     const result = evaluateApiResponse(response, [], [{ name: '__proto__', path: '$.data.token' }])
