@@ -209,6 +209,7 @@ export function buildApiExecutionRunDiff(
       && new Set(items.map(step => step.stepId)).size === items.length
     const canAlignByStableId = oldOccurrences.length > 0 && newOccurrences.length > 0
       && hasUniqueStableIds(oldOccurrences) && hasUniqueStableIds(newOccurrences)
+    const hasAnyStableIds = [...oldOccurrences, ...newOccurrences].some(step => typeof step.stepId === 'string' && step.stepId.length > 0)
     const pairs: Array<{ oldStep?: ApiExecutionHistoryStep; newStep?: ApiExecutionHistoryStep }> = canAlignByStableId
       ? [
           ...oldOccurrences.map(oldStep => ({
@@ -222,8 +223,9 @@ export function buildApiExecutionRunDiff(
           oldStep: oldOccurrences[index],
           newStep: newOccurrences[index],
         }))
-    const alignmentAmbiguous = !canAlignByStableId && Math.max(oldOccurrences.length, newOccurrences.length) > 1
-      && oldOccurrences.length !== newOccurrences.length
+    const repeatedSteps = Math.max(oldOccurrences.length, newOccurrences.length) > 1
+    const alignmentAmbiguous = repeatedSteps && !canAlignByStableId
+      && (oldOccurrences.length !== newOccurrences.length || hasAnyStableIds)
     return pairs.map(({ oldStep, newStep }, offset) => {
       const occurrence = offset + 1
       const assertionKeys = [...new Set([
