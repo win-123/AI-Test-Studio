@@ -6,6 +6,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
 import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
+import { resolveApiFindingProvenance } from '../api-finding-provenance-view.js'
 import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
 
@@ -314,6 +315,7 @@ function ApiWorkspace(props: {
   const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
   const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
+  const [findingProvenanceDetail, setFindingProvenanceDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
   const [assetHistory, setAssetHistory] = useState<Array<{ version: number; changedAt: string; snapshot: { name: string } }>>([])
@@ -606,6 +608,44 @@ function ApiWorkspace(props: {
     } catch (error) { setHistoryDetail(error instanceof Error ? error.message : String(error)) }
   }
 
+  const loadFindingProvenance = async (finding: typeof apiFindings[number]) => {
+    setFindingProvenanceDetail('正在读取问题来源的历史快照与执行事件…')
+    try {
+      const requestUrl = `/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(finding.requestAssetId)}`
+      const requestResponse = await fetch(requestUrl)
+      const requestResult = await requestResponse.json()
+      if (!requestResponse.ok) throw new Error(requestResult.error ?? '读取请求资产历史失败')
+      let workflowRevisions: Array<{version:number;snapshot?:{name?:string;steps?:unknown[];requestAssetRefs?:Array<{id:string;version:number}>}}> = []
+      if (finding.apiWorkflowAssetId) {
+        const workflowResponse = await fetch(`/api/test-studio/api-workflows?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(finding.apiWorkflowAssetId)}`)
+        const workflowResult = await workflowResponse.json()
+        if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取工作流历史失败')
+        workflowRevisions = workflowResult.revisions ?? []
+      }
+      const executionResponse = await fetch(`/api/test-studio/history?id=${encodeURIComponent(finding.executionId)}`)
+      const execution = executionResponse.ok ? await executionResponse.json() : undefined
+      const provenance = resolveApiFindingProvenance({
+        finding,
+        requestRevisions: requestResult.revisions ?? [],
+        workflowRevisions,
+        execution,
+      })
+      setFindingProvenanceDetail(JSON.stringify({
+        findingId: finding.id,
+        executionId: finding.executionId,
+        stepIndex: finding.stepIndex,
+        requestAsset: { id: finding.requestAssetId, version: finding.requestAssetVersion, missing: provenance.requestRevisionMissing, snapshot: provenance.requestRevision?.snapshot ?? null },
+        workflowAsset: finding.apiWorkflowAssetId ? { id: finding.apiWorkflowAssetId, version: finding.apiWorkflowAssetVersion, missing: provenance.workflowRevisionMissing, name: provenance.workflowRevision?.snapshot?.name ?? null, step: provenance.workflowStep } : null,
+        execution: { missing: provenance.executionMissing, event: provenance.executionEvent },
+        recovery: [
+          ...(provenance.requestRevisionMissing ? ['原请求版本不可用：不能用当前版本冒充历史版本；请从备份恢复或保留该问题记录作为不可复现证据。'] : []),
+          ...(provenance.workflowRevisionMissing ? ['原工作流版本不可用：无法可靠定位历史步骤，禁止按当前工作流猜测。'] : []),
+          ...(provenance.executionMissing ? ['原始执行记录不可用：无法还原事件与断言证据。'] : []),
+        ],
+      }, null, 2))
+    } catch (error) { setFindingProvenanceDetail(error instanceof Error ? error.message : String(error)) }
+  }
+
   const runWorkflow = async () => {
     setWorkflowBusy(true); setWorkflowOutput('工作流执行中…')
     const controller = new AbortController()
@@ -842,13 +882,14 @@ function ApiWorkspace(props: {
       <div className={css.panelTitle}><h2>API 问题记录</h2><span>{apiFindings.length} FINDINGS</span></div>
       {apiFindings.length === 0 ? <p>尚无从失败执行中创建的问题记录。</p> : <div className={css.capabilityList}>{apiFindings.map(finding => <article className={css.historyItem} key={finding.id}>
         <span className={css.capabilityDot} /><span><strong>{finding.title} · {finding.status}</strong><small>{finding.description} · 执行 {finding.executionId} · 请求 {finding.requestAssetId} v{finding.requestAssetVersion}{finding.apiWorkflowAssetId ? ` · 工作流 ${finding.apiWorkflowAssetId} v${finding.apiWorkflowAssetVersion}` : ''}</small></span>
-        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void createCorrectionDraftAndRerun(finding)}>生成修正草稿并回归</button><button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button></div>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void loadFindingProvenance(finding)}>追溯原始版本与执行证据</button><button className={css.secondaryButton} type="button" onClick={() => void createCorrectionDraftAndRerun(finding)}>生成修正草稿并回归</button><button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button></div>
       </article>)}</div>}
     </section>
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
       {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
       {historyDetail && <div className={css.editorField}><label>执行详情（脱敏后的事件、响应和断言）</label><pre>{historyDetail}</pre></div>}
+      {findingProvenanceDetail && <div className={css.editorField}><label>问题来源追溯（固定请求/工作流版本，不回退到当前版本猜测）</label><pre>{findingProvenanceDetail}</pre></div>}
     </section>
     <section className={css.hostPolicy}><div><strong>Host 网络授权</strong><p>执行目标由 Desktop Host 的 AI_TEST_STUDIO_ALLOWED_ORIGINS 配置控制，Renderer 无权自行扩大白名单。内网、loopback 和特殊用途 IP 默认拒绝；仅在明确授权时额外设置 AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK=true。</p></div><span>Host-owned policy · default deny</span></section>
   </div>
