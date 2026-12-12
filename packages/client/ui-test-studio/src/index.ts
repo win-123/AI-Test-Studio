@@ -600,6 +600,99 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API findings.') }
   }), 'ai-test-studio: durable API execution findings')
 
+  ctx.effect(() => register('/api/test-studio/api-workflows/restore', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.assetId !== 'string'
+        || !Number.isInteger(value.version) || Number(value.version) < 1) {
+        return jsonError('projectId, assetId and a positive historical workflow version are required.')
+      }
+      if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      const source = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+        .find(item => item.projectId === value.projectId && item.assetId === value.assetId && item.version === value.version)
+      if (!source) return jsonError('The requested historical API workflow revision is unavailable.', 404)
+      const snapshot = source.snapshot
+      if (!Array.isArray(snapshot.steps) || !Array.isArray(snapshot.requestAssetRefs)
+        || snapshot.steps.length < 1 || snapshot.steps.length > 100
+        || snapshot.steps.length !== snapshot.requestAssetRefs.length) {
+        return jsonError('The historical workflow snapshot has invalid step/reference structure.', 422)
+      }
+      const restoredBySource = new Map<string, { id: string; version: number }>()
+      const restoredRequests: Array<{ id: string; record: unknown }> = []
+      const restoredSteps: ApiReplayStep[] = []
+      for (let index = 0; index < snapshot.steps.length; index += 1) {
+        const originalStep = snapshot.steps[index]
+        const reference = snapshot.requestAssetRefs.find(item => isRecord(item) && isRecord(originalStep) && item.id === originalStep.id)
+          ?? snapshot.requestAssetRefs[index]
+        if (!isRecord(originalStep) || !isRecord(reference) || typeof reference.id !== 'string'
+          || !Number.isInteger(reference.version) || Number(reference.version) < 1) {
+          return jsonError('A historical workflow step has no valid request asset version reference.', 422)
+        }
+        let restoredRef = restoredBySource.get(reference.id)
+        if (!restoredRef) {
+          const requestRevision = [...api_request_asset_history.entries()].map(([, item]) => item)
+            .find(item => item.projectId === value.projectId && item.assetId === reference.id && item.version === reference.version)
+          if (!requestRevision) return jsonError('Missing historical request asset ' + reference.id + ' v' + reference.version + '; workflow restoration was not created.', 409)
+          const originalAsset = requestRevision.snapshot
+          if (!isRecord(originalAsset.request)) return jsonError('A referenced historical request snapshot is invalid.', 422)
+          const id = 'api-restore-' + randomUUID()
+          const now = new Date().toISOString()
+          const originalRequest = originalAsset.request
+          const restoredRequest = { ...originalRequest, id, name: String(originalRequest.name ?? originalAsset.name) + '（工作流恢复草稿）', reviewRequired: true }
+          const candidate = {
+            id, collectionId: originalAsset.collectionId, projectId: value.projectId,
+            name: restoredRequest.name, request: restoredRequest, sourceType: 'manual' as const,
+            sourceMetadata: { restoredFromAssetId: reference.id, restoredFromVersion: reference.version, restoredFromWorkflowId: value.assetId, restoredFromWorkflowVersion: value.version },
+            version: 1, createdAt: now, updatedAt: now,
+          }
+          const parsed = apiRequestAssetRecordSchema.safeParse(candidate)
+          if (!parsed.success) return jsonError('A referenced historical request failed durable validation.', 422)
+          restoredRequests.push({ id, record: parsed.data })
+          restoredRef = { id, version: 1 }
+          restoredBySource.set(reference.id, restoredRef)
+        }
+        const originalRequest = restoredRequests.find(item => item.id === restoredRef!.id)?.record
+        if (!isRecord(originalRequest) || !isRecord(originalRequest.request)) return jsonError('Unable to resolve restored request draft.', 422)
+        const step = { ...originalStep, id: restoredRef.id } as unknown as ApiReplayStep
+        if (!matchesApiRequestAssetStep(step, originalRequest as { request: unknown })) {
+          return jsonError('Historical workflow step ' + (index + 1) + ' does not match its referenced request snapshot.', 409)
+        }
+        restoredSteps.push(step)
+      }
+      const now = new Date().toISOString()
+      const workflowId = 'apiwf-restore-' + randomUUID()
+      const candidate = {
+        id: workflowId, projectId: value.projectId,
+        name: snapshot.name + '（历史恢复草稿）',
+        steps: restoredSteps,
+        requestAssetRefs: restoredSteps.map(step => ({ id: step.id, version: 1 })),
+        version: 1, createdAt: now, updatedAt: now,
+      }
+      const parsedWorkflow = apiWorkflowAssetRecordSchema.safeParse(candidate)
+      if (!parsedWorkflow.success) return jsonError('Restored API workflow failed durable record validation.', 422)
+      for (const item of restoredRequests) await api_request_assets.put(item.id, item.record as Awaited<ReturnType<typeof api_request_assets.get>>)
+      for (const item of restoredRequests) {
+        const record = item.record as { projectId: string }
+        const historyId = 'api-history-' + randomUUID()
+        await api_request_asset_history.put(historyId, {
+          id: historyId, projectId: record.projectId, assetId: item.id, version: 1,
+          changedAt: now, snapshot: item.record as never,
+        })
+      }
+      await api_workflow_assets.put(workflowId, parsedWorkflow.data)
+      const workflowHistoryId = 'api-workflow-history-' + randomUUID()
+      await api_workflow_asset_history.put(workflowHistoryId, {
+        id: workflowHistoryId, projectId: value.projectId, assetId: workflowId,
+        version: 1, changedAt: now, snapshot: parsedWorkflow.data,
+      })
+      return Response.json({
+        workflow: parsedWorkflow.data,
+        restoredFrom: { assetId: value.assetId, version: value.version },
+        requestAssets: restoredRequests.map(item => item.record),
+      }, { status: 201, headers: { 'cache-control': 'no-store' } })
+    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API workflow revision.') }
+  }), 'ai-test-studio: restore historical API workflow and pinned request revisions as independent drafts')
+
   ctx.effect(() => register('/api/test-studio/api-workflows', ['GET', 'POST', 'DELETE'], async request => {
     try {
       if (request.method === 'GET') {
