@@ -103,6 +103,35 @@ describe('API asset revision batch persistence', () => {
     expect(workflowHistory.values()).toEqual({ old: { version: 2 } })
   })
 
+
+  it('rolls back a workflow update when its immutable workflow history write fails after mutation', async () => {
+    const workflows = table({ workflow: { version: 4, name: 'previous' } })
+    const history = table({ previous: { version: 4, name: 'previous' } })
+    history.failAfterWrite(id => id === 'history-v5')
+
+    await expect(persistApiAssetRevisionOperations([
+      { table: history, id: 'history-v5', value: { version: 5, name: 'next' } },
+      { table: workflows, id: 'workflow', value: { version: 5, name: 'next' } },
+    ])).rejects.toThrow('injected post-write failure')
+
+    expect(workflows.values()).toEqual({ workflow: { version: 4, name: 'previous' } })
+    expect(history.values()).toEqual({ previous: { version: 4, name: 'previous' } })
+  })
+
+  it('removes a new workflow draft if its history cannot be persisted', async () => {
+    const workflows = table<{ version: number }>({})
+    const history = table<{ version: number }>({})
+    history.failWhen(id => id === 'history-new')
+
+    await expect(persistApiAssetRevisionOperations([
+      { table: history, id: 'history-new', value: { version: 1 } },
+      { table: workflows, id: 'workflow-new', value: { version: 1 } },
+    ])).rejects.toThrow('injected write failure')
+
+    expect(workflows.values()).toEqual({})
+    expect(history.values()).toEqual({})
+  })
+
   it('commits every current record only after its immutable revision is stored', async () => {
     const writes: string[] = []
     const assets = {
