@@ -802,6 +802,7 @@ export async function apply(ctx: Context): Promise<void> {
         await withApiWorkflowRestoreMutationLock(() => api_workflow_assets.delete(current.id))
         return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
       }
+      return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
       if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
         || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) {
         return jsonError('A workflow name and 1–100 valid API steps are required.')
@@ -846,11 +847,12 @@ export async function apply(ctx: Context): Promise<void> {
         id: historyId, projectId: parsed.data.projectId, assetId: parsed.data.id,
         version: parsed.data.version, changedAt: parsed.data.updatedAt, snapshot: parsed.data,
       }
-      await withApiWorkflowRestoreMutationLock(() => persistApiAssetRevisionOperations([
+      await persistApiAssetRevisionOperations([
         { table: api_workflow_asset_history, id: historyId, value: historyRecord },
         { table: api_workflow_assets, id, value: parsed.data },
-      ]))
+      ])
       return Response.json({ workflow: parsed.data }, { headers: { 'cache-control': 'no-store' } })
+      }))
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API workflows.') }
   }), 'ai-test-studio: versioned multi-step API workflow assets')
 
