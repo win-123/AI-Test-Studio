@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import { resolveApiFindingCorrectionSource } from '../src/api-finding-correction-source.js'
+
+describe('resolveApiFindingCorrectionSource', () => {
+  const finding = {
+    requestAssetId: 'shared-request',
+    requestAssetVersion: 4,
+    stepIndex: 1,
+    stepId: 'retry-attempt',
+    apiWorkflowAssetId: 'checkout-flow',
+    apiWorkflowAssetVersion: 7,
+  }
+  const requestRevision = {
+    version: 4,
+    snapshot: {
+      name: 'Checkout request',
+      request: {
+        id: 'shared-request',
+        method: 'POST',
+        url: 'https://example.test/checkout-v4',
+        headers: [
+          { name: 'Authorization', value: '{{secret:credential-42}}', redacted: false },
+          { name: 'X-Trace', value: 'trace-v4', redacted: false },
+        ],
+        body: { text: '{"attempt":"original"}' },
+      },
+    },
+  }
+  const workflowRevision = {
+    version: 7,
+    snapshot: {
+      id: 'checkout-flow',
+      version: 7,
+      steps: [
+        { id: 'shared-request', stepId: 'first-attempt', timeoutMs: 1000, assertions: [{ id: 'first', expected: 201 }] },
+        {
+          id: 'shared-request',
+          stepId: 'retry-attempt',
+          timeoutMs: 9000,
+          retries: 2,
+          assertions: [{ id: 'retry-status', expected: 202 }],
+          headers: { Authorization: { $secret: 'credential-42' }, 'X-Workflow': 'retry-only' },
+        },
+      ],
+    },
+  }
+
+  it('restores the exact second repeated step and pinned request revision', () => {
+    expect(resolveApiFindingCorrectionSource(finding, requestRevision, workflowRevision)).toEqual({
+      request: requestRevision.snapshot.request,
+      workflowStep: workflowRevision.snapshot.steps[1],
+    })
+    expect(resolveApiFindingCorrectionSource(finding, requestRevision, workflowRevision)?.workflowStep)
+      .not.toEqual(workflowRevision.snapshot.steps[0])
+  })
+
+  it('fails closed when either pinned revision is missing, stale, or malformed', () => {
+    expect(resolveApiFindingCorrectionSource(finding, undefined, workflowRevision)).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource(finding, { ...requestRevision, version: 5 }, workflowRevision)).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource(finding, requestRevision, { ...workflowRevision, version: 8 })).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource(finding, requestRevision, {
+      ...workflowRevision, snapshot: { ...workflowRevision.snapshot, version: 8 },
+    })).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource(finding, requestRevision, {
+      ...workflowRevision, snapshot: { ...workflowRevision.snapshot, steps: [] },
+    })).toBeUndefined()
+  })
+
+  it('rejects a step index or stable step ID that points at another occurrence', () => {
+    expect(resolveApiFindingCorrectionSource({ ...finding, stepIndex: 0 }, requestRevision, workflowRevision)).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource({ ...finding, stepId: 'first-attempt' }, requestRevision, workflowRevision)).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource({ ...finding, stepIndex: 2 }, requestRevision, workflowRevision)).toBeUndefined()
+  })
+
+  it('rejects partial workflow provenance instead of treating the finding as standalone', () => {
+    expect(resolveApiFindingCorrectionSource({
+      ...finding, apiWorkflowAssetVersion: undefined,
+    }, requestRevision, workflowRevision)).toBeUndefined()
+    expect(resolveApiFindingCorrectionSource({
+      ...finding, apiWorkflowAssetId: undefined,
+    }, requestRevision, workflowRevision)).toBeUndefined()
+  })
+
+  it('keeps opaque credential references and does not mutate historical source snapshots', () => {
+    const beforeRequest = structuredClone(requestRevision)
+    const beforeWorkflow = structuredClone(workflowRevision)
+    const result = resolveApiFindingCorrectionSource(finding, requestRevision, workflowRevision)
+    expect(result?.request.headers).toEqual(requestRevision.snapshot.request.headers)
+    expect(result?.workflowStep?.headers).toEqual(workflowRevision.snapshot.steps[1].headers)
+    expect(JSON.stringify(result)).not.toContain('resolved-secret-value')
+    expect(requestRevision).toEqual(beforeRequest)
+    expect(workflowRevision).toEqual(beforeWorkflow)
+  })
+
+  it('supports standalone findings only when no workflow identity was recorded', () => {
+    expect(resolveApiFindingCorrectionSource({
+      requestAssetId: 'shared-request', requestAssetVersion: 4, stepIndex: 0,
+    }, requestRevision)).toEqual({ request: requestRevision.snapshot.request })
+  })
+})
