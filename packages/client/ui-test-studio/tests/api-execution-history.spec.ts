@@ -54,6 +54,34 @@ describe('buildApiExecutionHistoryView', () => {
     expect(buildApiExecutionRunDiff(undefined, after)).toBeUndefined()
   })
 
+  it('fails closed when workflow or request asset identities are duplicated', () => {
+    const result = buildApiExecutionHistoryView({
+      run: { id: 'run-ambiguous', status: 'failed', apiWorkflowAssetId: 'workflow-1' },
+      events: [{ type: 'assertion', data: { requestId: 'charge', passed: false, assertions: [] } }],
+    }, {
+      workflowSnapshot: {
+        steps: [
+          { id: 'charge', method: 'POST', url: 'https://first.example.test/charge' },
+          { id: 'charge', method: 'DELETE', url: 'https://second.example.test/charge' },
+        ],
+        requestAssetRefs: [{ id: 'charge', version: 1 }, { id: 'charge', version: 2 }],
+      },
+      requestAssetSnapshots: {
+        charge: { version: 2, snapshot: { name: 'Ambiguous', request: { method: 'DELETE', url: 'https://second.example.test/charge' } } },
+      },
+    })
+
+    expect(result?.steps[0]).toMatchObject({
+      requestId: 'charge',
+      assetRevisionStatus: 'not-recorded',
+    })
+    expect(result?.steps[0]?.assetId).toBeUndefined()
+    expect(result?.steps[0]?.assetVersion).toBeUndefined()
+    expect(result?.steps[0]?.assetName).toBeUndefined()
+    expect(result?.steps[0]?.method).toBeUndefined()
+    expect(result?.steps[0]?.url).toBeUndefined()
+  })
+
   it('uses a direct single-request version and does not invent missing versions', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'run-2', status: 'passed', startedAt: '', durationMs: 0, apiAssetId: 'single', apiAssetVersion: 7 },
