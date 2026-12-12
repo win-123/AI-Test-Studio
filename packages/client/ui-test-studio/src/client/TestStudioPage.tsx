@@ -479,7 +479,7 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
-      <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select aria-label="关联测试项目" value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+      <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select aria-label="关联测试项目" value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div><p className={css.apiStatus}>单请求执行必须关联项目；执行记录将保存到该项目，并出现在报告中心。</p>
       <div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
       <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
