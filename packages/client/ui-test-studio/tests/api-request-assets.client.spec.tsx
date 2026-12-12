@@ -223,3 +223,66 @@ it('creates and updates a durable finding from a failed API workflow step', asyn
   expect(await screen.findByText(/API step failed · resolved/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/api-findings', expect.objectContaining({ method: 'PATCH' }))
 })
+
+
+it('creates an immutable correction request from a failed finding and reruns its saved assertions', async () => {
+  const project = { id: 'payments', name: 'Payments' }
+  const request = { id: 'request-auth', name: 'Auth request', method: 'GET', url: 'https://api.example.test/auth', headers: [], body: { text: '' } }
+  const step = { ...request, assertions: [{ id: 'status-ok', source: 'status', operator: 'equals', expected: 200 }] }
+  let finding: Record<string, unknown> | undefined
+  let correction: Record<string, unknown> | undefined
+  let runCount = 0
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({ projects: [project], environments: [], secrets: [], history: [] })
+    if (url === '/api/test-studio/api-findings?projectId=payments') return jsonResponse({ findings: finding ? [finding] : [] })
+    if (url === '/api/test-studio/api-request-assets?projectId=payments&collectionId=api-payments') return jsonResponse({ assets: [correction ?? { id: request.id, version: 1, request }] })
+    if (url.startsWith('/api/test-studio/api-request-assets?') && url.includes('assetId=')) return jsonResponse({ revisions: [{ version: 1, snapshot: { request } }] })
+    if (url === '/api/test-studio/api-workflows?projectId=payments') return jsonResponse({ workflows: [{ id: 'apiwf-payments', name: 'Auth flow', version: 1, steps: [step], requestAssetRefs: [{ id: request.id, version: 1 }] }] })
+    if (url.startsWith('/api/test-studio/api-workflows?') && url.includes('assetId=')) return jsonResponse({ revisions: [{ version: 1, snapshot: { steps: [step] } }] })
+    if (url === '/api/test-studio/api-findings' && init?.method === 'POST') {
+      finding = { id: 'api-finding-00000000-0000-4000-8000-000000000001', title: 'Auth assertion failed', description: 'status equals 200', status: 'open', executionId: 'api-run-failed', requestAssetId: request.id, requestAssetVersion: 1, stepIndex: 0, apiWorkflowAssetId: 'apiwf-payments', apiWorkflowAssetVersion: 1 }
+      return jsonResponse({ finding }, 201)
+    }
+    if (url === '/api/test-studio/api-request-assets' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { requests: Array<Record<string, unknown>> }
+      const draft = body.requests[0]!
+      expect(draft.derivedFromFindingId).toBe(finding?.id)
+      expect(draft.derivedFromRequestAssetId).toBe(request.id)
+      expect(draft.derivedFromRequestAssetVersion).toBe(1)
+      expect(draft.id).not.toBe(request.id)
+      correction = { id: String(draft.id), version: 1, request: draft }
+      return jsonResponse({ assets: [correction] })
+    }
+    if (url === '/api/test-studio/workflow' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { apiAssetId?: string; apiAssetVersion?: number; apiWorkflowAssetId?: string; steps: Array<Record<string, unknown>> }
+      runCount += 1
+      if (runCount === 1) {
+        expect(body.apiWorkflowAssetId).toBe('apiwf-payments')
+        return jsonResponse({ run: { id: 'api-run-failed', status: 'failed', message: 'assertion failed', total: 1, passed: 0, failed: 1, durationMs: 20 }, events: [{ type: 'assertion', data: { requestId: request.id, passed: false, actualStatus: 500, durationMs: 20, assertions: [{ id: 'status-ok', passed: false, message: 'status equals 200', actual: 500, expected: 200 }] } }] })
+      }
+      expect(body.apiAssetId).toBe(correction?.id)
+      expect(body.apiAssetVersion).toBe(1)
+      expect(body.steps[0]?.id).toBe(correction?.id)
+      expect(body.steps[0]?.assertions).toEqual(step.assertions)
+      return jsonResponse({ run: { id: 'api-run-fixed', status: 'passed', message: 'assertion passed', total: 1, passed: 1, failed: 0, durationMs: 14 }, events: [{ type: 'assertion', data: { requestId: correction?.id, passed: true, actualStatus: 200, durationMs: 14, assertions: [{ id: 'status-ok', passed: true, message: 'status equals 200', actual: 200, expected: 200 }] } }] })
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  await screen.findByRole('option', { name: 'Payments' })
+  fireEvent.change(screen.getByRole('combobox', { name: '关联测试项目' }), { target: { value: 'payments' } })
+  await screen.findByRole('option', { name: 'Auth flow · v1' })
+  fireEvent.change(screen.getByRole('combobox', { name: '已保存 API 工作流' }), { target: { value: 'apiwf-payments' } })
+  fireEvent.click(screen.getByRole('button', { name: '载入版本' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '执行工作流（1 步）' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: '执行工作流（1 步）' }))
+  fireEvent.click(await screen.findByRole('button', { name: '将失败步骤转为问题记录' }))
+  await screen.findByText(/Auth assertion failed · open/)
+  fireEvent.click(screen.getByRole('button', { name: '生成修正草稿并回归' }))
+  await waitFor(() => expect(runCount).toBe(2))
+  expect(await screen.findByText(/1\/1 通过 · 14 ms/)).toBeTruthy()
+  expect(correction?.id).not.toBe(request.id)
+})
