@@ -127,7 +127,23 @@ export const javaCoverageReportRecordSchema = z.object({
 }).strict()
 export type StoredJavaCoverageReport = z.infer<typeof javaCoverageReportRecordSchema>
 
+export const apiRequestAssetRecordSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  collectionId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  name: z.string().min(1).max(240),
+  request: z.json(),
+  sourceType: z.enum(['har', 'openapi', 'manual']),
+  sourceMetadata: z.record(z.string(), z.json()),
+  version: z.number().int().positive(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}).strict()
+export type StoredApiRequestAsset = z.infer<typeof apiRequestAssetRecordSchema>
+
 export const executionRecordSchema = z.object({
+  apiAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/).optional(),
+  apiAssetVersion: z.number().int().positive().optional(),
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
   scenarioVersion: z.number().int().positive().optional(),
@@ -145,13 +161,13 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
+ * Version 10 adds versioned, project-scoped API request assets.
  * Version 9 adds immutable scenario revision snapshots for audit and rollback review.
- * Version 8 adds durable project-scoped JaCoCo runtime coverage reports.
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 9,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8],
+  version: 10,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
@@ -170,5 +186,6 @@ export const apiTestStudioDomain = defineDomain({
     secrets: domainTable<string, StoredSecret>(secretMetadataSchema),
     executions: domainTable<string, StoredRun>(executionRecordSchema),
     java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
+    api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
   },
 })
