@@ -10,19 +10,13 @@ export function resolveApiWorkflowStepIndex(
 ): number {
   if (stepId) {
     const stableMatches: number[] = []
-    let hasStableIdentities = false
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index]
       if (!step || typeof step !== 'object' || Array.isArray(step)) continue
-      if ('stepId' in step && typeof step.stepId === 'string') {
-        hasStableIdentities = true
-        if (step.stepId === stepId && 'id' in step && step.id === requestAssetId) stableMatches.push(index)
-      }
+      if ('stepId' in step && step.stepId === stepId && 'id' in step && step.id === requestAssetId) stableMatches.push(index)
     }
     if (stableMatches.length > 1) return -1
     if (stableMatches.length === 1) return stableMatches[0]!
-    // Legacy workflow snapshots have no stepId field; their request IDs were unique.
-    if (hasStableIdentities) return -1
   }
   const assetMatches: number[] = []
   for (let index = 0; index < steps.length; index += 1) {
@@ -32,5 +26,9 @@ export function resolveApiWorkflowStepIndex(
     assetMatches.push(index)
     if (assetMatches.length > 1) return -1
   }
-  return assetMatches[0] ?? -1
+  if (assetMatches.length === 1) {
+    const candidate = steps[assetMatches[0]!] as Record<string, unknown>
+    // A unique legacy step without stepId remains resolvable in mixed-version workflows.
+    if (!stepId || typeof candidate.stepId !== 'string') return assetMatches[0]!
+  }
 }
