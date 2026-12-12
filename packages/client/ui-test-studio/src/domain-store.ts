@@ -185,6 +185,7 @@ export const apiTestFindingRecordSchema = z.object({
   requestAssetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
   requestAssetVersion: z.number().int().positive(),
   stepIndex: z.number().int().nonnegative(),
+  stepId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
   assertionId: z.string().max(128).optional(),
   title: z.string().min(1).max(240),
   description: z.string().max(4000),
