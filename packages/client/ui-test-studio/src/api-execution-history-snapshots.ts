@@ -75,11 +75,14 @@ export function sanitizeApiExecutionHistorySnapshot<T>(
   knownSecrets: Iterable<string> = [],
 ): T | undefined {
   const secrets = [...knownSecrets].filter(secret => secret.length > 0).sort((a, b) => b.length - a.length)
+  const redactString = (value: string): string => secrets.reduce((text, secret) => text.split(secret).join('[REDACTED]'), value)
+    .replace(/([?&](?:access_token|refresh_token|api[_-]?key|token|password|secret)=)[^&#]*/ig, '$1[REDACTED]')
+    .replace(/\\b(?:bearer|basic)\\s+[A-Za-z0-9._~+\\/-]+=*/ig, '[REDACTED]')
   const redact = (item: unknown): unknown => {
     if (Array.isArray(item)) return item.map(redact)
     if (!item || typeof item !== 'object') {
       if (typeof item !== 'string') return item
-      return secrets.reduce((text, secret) => text.split(secret).join('[REDACTED]'), item)
+      return redactString(item)
     }
     const output: Record<string, unknown> = {}
     for (const [key, child] of Object.entries(item)) {
