@@ -518,10 +518,17 @@ export async function apply(ctx: Context): Promise<void> {
         return jsonError('projectId, assetId and a positive historical version are required.')
       }
       if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
-      const source = [...api_request_asset_history.entries()].map(([, item]) => item)
-        .find(item => item.projectId === value.projectId && item.assetId === value.assetId && item.version === value.version)
-      if (!source) return jsonError('The requested historical API request revision is unavailable.', 404)
-      const snapshot = source.snapshot
+      const sourceResolution = resolveApiRequestAssetRevision(
+        [...api_request_asset_history.entries()].map(([, item]) => item),
+        value.projectId, value.assetId, Number(value.version),
+      )
+      if (sourceResolution.status === 'missing') return jsonError('The requested historical API request revision is unavailable.', 404)
+      if (sourceResolution.status === 'ambiguous') return jsonError('The requested historical API request revision is ambiguous; restoration was rejected.', 409)
+      if (sourceResolution.status !== 'available') return jsonError('The historical request snapshot identity is invalid.', 422)
+      const parsedSource = apiRequestAssetRecordSchema.safeParse(sourceResolution.snapshot)
+      if (!parsedSource.success) return jsonError('The historical request snapshot failed durable record validation.', 422)
+      const source = parsedSource.data
+      const snapshot = source
       const restoredRequest = snapshot.request
       if (!isRecord(restoredRequest)) return jsonError('The historical request snapshot is invalid.', 422)
       const id = 'api-restore-' + randomUUID()
@@ -657,20 +664,31 @@ export async function apply(ctx: Context): Promise<void> {
       const restoredSteps: ApiReplayStep[] = []
       for (let index = 0; index < snapshot.steps.length; index += 1) {
         const originalStep = snapshot.steps[index]
-        const reference = snapshot.requestAssetRefs.find(item => isRecord(item) && isRecord(originalStep) && item.id === originalStep.id)
-          ?? snapshot.requestAssetRefs[index]
-        if (!isRecord(originalStep) || !isRecord(reference) || typeof reference.id !== 'string'
+        if (!isRecord(originalStep) || typeof originalStep.id !== 'string') {
+          return jsonError('A historical workflow step has no valid request asset identity.', 422)
+        }
+        const matchingReferences = snapshot.requestAssetRefs.filter(item => isRecord(item) && item.id === originalStep.id)
+        if (matchingReferences.length !== 1) {
+          return jsonError('A historical workflow step must have exactly one matching request asset version reference.', 422)
+        }
+        const reference = matchingReferences[0]
+        if (!isRecord(reference) || typeof reference.id !== 'string'
           || !Number.isInteger(reference.version) || Number(reference.version) < 1) {
           return jsonError('A historical workflow step has no valid request asset version reference.', 422)
         }
         const sourceReferenceKey = reference.id + '@' + reference.version
         let restoredRef = restoredBySource.get(sourceReferenceKey)
         if (!restoredRef) {
-          const requestRevision = [...api_request_asset_history.entries()].map(([, item]) => item)
-            .find(item => item.projectId === value.projectId && item.assetId === reference.id && item.version === reference.version)
-          if (!requestRevision) return jsonError('Missing historical request asset ' + reference.id + ' v' + reference.version + '; workflow restoration was not created.', 409)
-          const originalAsset = requestRevision.snapshot
-          if (!isRecord(originalAsset.request)) return jsonError('A referenced historical request snapshot is invalid.', 422)
+          const requestRevision = resolveApiRequestAssetRevision(
+            [...api_request_asset_history.entries()].map(([, item]) => item),
+            value.projectId, reference.id, Number(reference.version),
+          )
+          if (requestRevision.status === 'missing') return jsonError('Missing historical request asset ' + reference.id + ' v' + reference.version + '; workflow restoration was not created.', 409)
+          if (requestRevision.status === 'ambiguous') return jsonError('Historical request asset ' + reference.id + ' v' + reference.version + ' is ambiguous; workflow restoration was not created.', 409)
+          if (requestRevision.status !== 'available') return jsonError('A referenced historical request snapshot has invalid identity.', 422)
+          const parsedOriginalAsset = apiRequestAssetRecordSchema.safeParse(requestRevision.snapshot)
+          if (!parsedOriginalAsset.success) return jsonError('A referenced historical request snapshot failed durable validation.', 422)
+          const originalAsset = parsedOriginalAsset.data
           const id = 'api-restore-' + randomUUID()
           const now = new Date().toISOString()
           const originalRequest = originalAsset.request
