@@ -361,6 +361,13 @@ export async function apply(ctx: Context): Promise<void> {
           || (candidate.body !== undefined && JSON.stringify(candidate.body).length > 65_536)) return jsonError('An API request asset failed schema validation.')
         if (seen.has(candidate.id)) return jsonError('Duplicate API request ids are not allowed.')
         seen.add(candidate.id)
+        let requestUrl: URL
+        try { requestUrl = new URL(candidate.url) } catch { return jsonError('API request URLs must be absolute HTTP(S) URLs.') }
+        if (!['http:', 'https:'].includes(requestUrl.protocol) || requestUrl.username || requestUrl.password) return jsonError('API request URLs must use HTTP(S) and cannot embed credentials.')
+        for (const [key, item] of requestUrl.searchParams) {
+          if (SENSITIVE_FIELD.test(key) && item !== '[REDACTED]' && !/^\\{\\{secret:[a-z0-9-]{1,80}\\}\\}$/.test(item)) return jsonError('Sensitive URL query values must be redacted.')
+        }
+        if (isRecord(candidate.body) && typeof candidate.body.text === 'string' && redactText(candidate.body.text) !== candidate.body.text) return jsonError('Sensitive request body values must be redacted before saving.')
         for (const header of candidate.headers) {
           if (!isRecord(header) || typeof header.name !== 'string' || typeof header.value !== 'string' || header.name.length > 128 || header.value.length > 16_384) return jsonError('An API request header is invalid.')
           if (SENSITIVE_FIELD.test(header.name) && header.value !== '[REDACTED]'
