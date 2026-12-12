@@ -617,7 +617,7 @@ function ApiWorkspace(props: {
                 const current = JSON.parse(workflowJson) as Array<Record<string, unknown>>
                 const source = asset.request
                 const headers = Object.fromEntries(source.headers.filter(header => !header.redacted).map(header => {
-                  const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(header.value)
+                  const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
                   return [header.name, secret ? { $secret: secret[1] } : header.value]
                 }))
                 const step = { id: source.id, method: source.method, url: source.url, headers,
