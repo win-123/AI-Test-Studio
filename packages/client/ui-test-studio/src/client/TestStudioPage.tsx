@@ -45,7 +45,6 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   const [apiBusy, setApiBusy] = useState(false)
   const [apiResponse, setApiResponse] = useState('')
   const [overview, setOverview] = useState<{ projectCount: number; requirementCount: number; scenarioCount: number; history: Array<{ id: string; status: string; startedAt: string; durationMs: number; message: string; total: number; passed: number }> }>({ projectCount: 0, requirementCount: 0, scenarioCount: 0, history: [] })
-  const currentRequest = apiRequests[selectedRequest]
   const current = sections.find(section => section.id === active) ?? sections[0]!
 
   useEffect(() => {
@@ -165,7 +164,7 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             setApiBusy(true); setApiResponse(''); setApiStatus('正在通过 Desktop Host 执行并保存请求记录…')
             try {
               const headers = Object.fromEntries(request.headers.filter(item => !item.redacted).map(item => {
-                const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(item.value)
+                const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(item.value)
                 return [item.name, secret ? { $secret: secret[1] } : item.value]
               }))
               const response = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
