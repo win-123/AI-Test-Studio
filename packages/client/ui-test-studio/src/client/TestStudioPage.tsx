@@ -436,6 +436,20 @@ function ApiWorkspace(props: {
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
 
+  const restoreFindingRequestRevision = async (finding: typeof apiFindings[number]) => {
+    try {
+      const response = await fetch('/api/test-studio/api-request-assets/restore', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, assetId: finding.requestAssetId, version: finding.requestAssetVersion }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '恢复历史请求版本失败')
+      if (!result.asset) throw new Error('Host 未返回独立恢复草稿。')
+      setRequestAssets(previous => [...previous.filter(item => item.id !== result.asset.id), result.asset])
+      setSettingsMessage(`已从 ${finding.requestAssetId} v${finding.requestAssetVersion} 恢复为独立草稿 ${result.asset.id} v1；原始资产未修改。`)
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
   const updateApiFindingStatus = async (finding: typeof apiFindings[number]) => {
     const status = finding.status === 'open' ? 'resolved' : 'open'
     try {
@@ -882,7 +896,7 @@ function ApiWorkspace(props: {
       <div className={css.panelTitle}><h2>API 问题记录</h2><span>{apiFindings.length} FINDINGS</span></div>
       {apiFindings.length === 0 ? <p>尚无从失败执行中创建的问题记录。</p> : <div className={css.capabilityList}>{apiFindings.map(finding => <article className={css.historyItem} key={finding.id}>
         <span className={css.capabilityDot} /><span><strong>{finding.title} · {finding.status}</strong><small>{finding.description} · 执行 {finding.executionId} · 请求 {finding.requestAssetId} v{finding.requestAssetVersion}{finding.apiWorkflowAssetId ? ` · 工作流 ${finding.apiWorkflowAssetId} v${finding.apiWorkflowAssetVersion}` : ''}</small></span>
-        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void loadFindingProvenance(finding)}>追溯原始版本与执行证据</button><button className={css.secondaryButton} type="button" onClick={() => void createCorrectionDraftAndRerun(finding)}>生成修正草稿并回归</button><button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button></div>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void loadFindingProvenance(finding)}>追溯原始版本与执行证据</button><button className={css.secondaryButton} type="button" onClick={() => void restoreFindingRequestRevision(finding)}>恢复原请求版本为独立草稿</button><button className={css.secondaryButton} type="button" onClick={() => void createCorrectionDraftAndRerun(finding)}>生成修正草稿并回归</button><button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button></div>
       </article>)}</div>}
     </section>
     <section className={css.panelCard}>
