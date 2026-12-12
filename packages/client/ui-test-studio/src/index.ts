@@ -433,11 +433,26 @@ export async function apply(ctx: Context): Promise<void> {
         const id = candidate.id
         const current = api_request_assets.get(id)
         if (current && (current.projectId !== value.projectId || current.collectionId !== value.collectionId)) return jsonError('An API request asset cannot move between projects or collections.', 409)
+        let draftProvenance: { derivedFromFindingId: string; derivedFromRequestAssetId: string; derivedFromRequestAssetVersion: number } | undefined
+        if (candidate.derivedFromFindingId !== undefined) {
+          if (typeof candidate.derivedFromFindingId !== 'string' || typeof candidate.derivedFromRequestAssetId !== 'string'
+            || !Number.isInteger(candidate.derivedFromRequestAssetVersion) || current) return jsonError('A correction draft must be a new immutable request asset.')
+          const finding = api_test_findings.get(candidate.derivedFromFindingId)
+          if (!finding || finding.projectId !== value.projectId || finding.requestAssetId !== candidate.derivedFromRequestAssetId
+            || finding.requestAssetVersion !== candidate.derivedFromRequestAssetVersion) return jsonError('Correction draft provenance does not match its source finding.', 409)
+          const sourceRevision = [...api_request_asset_history.entries()].map(([, item]) => item)
+            .find(item => item.projectId === value.projectId && item.assetId === finding.requestAssetId && item.version === finding.requestAssetVersion)
+          if (!sourceRevision) return jsonError('The source request revision for this correction draft is unavailable.', 409)
+          draftProvenance = { derivedFromFindingId: finding.id, derivedFromRequestAssetId: finding.requestAssetId, derivedFromRequestAssetVersion: finding.requestAssetVersion as number }
+        } else if (candidate.derivedFromRequestAssetId !== undefined || candidate.derivedFromRequestAssetVersion !== undefined) {
+          return jsonError('Correction draft source metadata must be complete.')
+        }
         const record = {
           id, collectionId: value.collectionId, projectId: value.projectId,
           name: candidate.name.trim(), request: candidate,
           sourceType: value.sourceType as 'har' | 'openapi' | 'manual',
           sourceMetadata: sourceMetadata as Record<string, unknown>,
+          ...(draftProvenance ?? {}),
           version: current ? current.version + 1 : 1,
           createdAt: current?.createdAt ?? now, updatedAt: now,
         }
