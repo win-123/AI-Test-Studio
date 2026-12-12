@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from '../src/api-execution-history-snapshots.js'
 
 const workflow = { id: 'wf-1', projectId: 'p-1', version: 4, requestAssetRefs: [{ id: 'req-1', version: 2 }] }
-const request = { id: 'req-1', projectId: 'p-1', version: 2, name: 'Pinned', request: { method: 'GET', url: 'https://example.test/pinned' } }
+const request = { id: 'req-1', projectId: 'p-1', version: 2, name: 'Pinned', request: { method: 'GET', url: 'https://example.test/pinned?access_token=url-secret' } }
 const workflows = [{ projectId: 'p-1', assetId: 'wf-1', version: 4, snapshot: workflow }]
 const requests = [{ projectId: 'p-1', assetId: 'req-1', version: 2, snapshot: request }]
 
@@ -19,6 +19,15 @@ describe('resolveApiExecutionHistorySnapshots', () => {
       body: { password: '[REDACTED]', note: 'value=[REDACTED]' },
     })
   })
+  it('redacts credential query parameters embedded in snapshot URLs', () => {
+    const sanitized = sanitizeApiExecutionHistorySnapshot({
+      request: { url: 'https://example.test/path?token=private&keep=yes' },
+    })
+    expect(sanitized).toEqual({
+      request: { url: 'https://example.test/path?token=[REDACTED]&keep=yes' },
+    })
+  })
+
   it('rejects oversized or non-serializable execution snapshots', () => {
     expect(sanitizeApiExecutionHistorySnapshot({ body: 'x'.repeat(512 * 1024) })).toBeUndefined()
     const circular: { self?: unknown } = {}
