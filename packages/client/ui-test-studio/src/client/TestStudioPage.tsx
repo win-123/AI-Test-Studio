@@ -456,7 +456,7 @@ function ApiWorkspace(props: {
       const assertions = JSON.parse(assertionsJson) as unknown
       if (!Array.isArray(assertions)) throw new Error('响应断言必须是 JSON 数组。')
       const asset = requestAssets.find(item => item.id === request.id)
-      if (!asset) throw new Error('请先保存请求集合，再执行请求以确保历史记录可追溯到资产版本。')
+      if (!asset || JSON.stringify(asset.request) !== JSON.stringify(request)) throw new Error('请求内容有未保存修改；请先保存请求集合，再执行以确保历史记录关联正确版本。')
       await props.onRun(request, projectId, environmentId, assertions, asset.version)
       const refreshed = await fetch('/api/test-studio/state').then(async response => {
         if (!response.ok) throw new Error('执行已提交，但刷新历史记录失败。')
@@ -465,6 +465,8 @@ function ApiWorkspace(props: {
       setHistory(refreshed.history ?? [])
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
+  const savedSelectedAsset = requestAssets.find(item => item.id === request?.id)
+  const selectedRequestIsSaved = Boolean(request && savedSelectedAsset && JSON.stringify(savedSelectedAsset.request) === JSON.stringify(request))
   const update = (patch: Partial<ApiRequestCase>) => { if (request) props.onChange({ ...request, ...patch }) }
   return <div className={css.content}>
     <section className={css.apiToolbar}>
@@ -473,7 +475,7 @@ function ApiWorkspace(props: {
         <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
         <button className={css.secondaryButton} type="button" disabled={!projectId || !props.requests.length || assetBusy} onClick={() => void saveRequestCollection()}>{assetBusy ? '保存中…' : '保存请求集合'}</button>
-        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId || !requestAssets.some(item => item.id === request.id)} onClick={() => void runSelectedRequest()}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
+        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId || !selectedRequestIsSaved} onClick={() => void runSelectedRequest()}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
       </div>
     </section>
     <section className={css.apiWorkspace}>
