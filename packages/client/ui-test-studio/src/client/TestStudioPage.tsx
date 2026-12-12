@@ -310,6 +310,7 @@ function ApiWorkspace(props: {
   const [workflowBusy, setWorkflowBusy] = useState(false)
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
+  const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
   const [historyDetail, setHistoryDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
@@ -344,6 +345,35 @@ function ApiWorkspace(props: {
 
 
   useEffect(() => {
+    if (!projectId) { setApiFindings([]); return }
+    let alive = true
+    void fetch('/api/test-studio/api-findings?projectId=' + encodeURIComponent(projectId))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 问题记录失败'); return result as { findings?: typeof apiFindings } })
+      .then(result => { if (alive) setApiFindings(result.findings ?? []) })
+      .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  const createApiFinding = async (executionId: string, stepIndex: number) => {
+    try {
+      const response = await fetch('/api/test-studio/api-findings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, executionId, stepIndex }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '创建问题记录失败')
+      setApiFindings(previous => [result.finding, ...previous.filter(item => item.id !== result.finding.id)])
+      setSettingsMessage('失败证据已转为问题记录，并保留执行与请求版本来源。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const updateApiFindingStatus = async (finding: typeof apiFindings[number]) => {
+    const status = finding.status === 'open' ? 'resolved' : 'open'
+    try {
+      const response = await fetch('/api/test-studio/api-findings', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, id: finding.id, status }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '更新问题状态失败')
+      setApiFindings(previous => previous.map(item => item.id === finding.id ? result.finding : item))
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
     setSelectedWorkflowAssetId('')
     setWorkflowName('API 工作流')
     if (!projectId) { setWorkflowAssets([]); return }
@@ -700,7 +730,7 @@ function ApiWorkspace(props: {
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length || !workflowIsSaved} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
       {(() => {
         if (!workflowOutput) return <p>执行后将在此展示逐步骤报告。</p>
-        let report: { run?: { status?: string; message?: string; total?: number; passed?: number; failed?: number; durationMs?: number }; events?: Array<{ type?: string; status?: string; message?: string; data?: Record<string, unknown> }> } | undefined
+        let report: { run?: { id?: string; status?: string; message?: string; total?: number; passed?: number; failed?: number; durationMs?: number }; events?: Array<{ type?: string; status?: string; message?: string; data?: Record<string, unknown> }> } | undefined
         try { report = JSON.parse(workflowOutput) as typeof report } catch { return <pre>{workflowOutput}</pre> }
         if (!report?.run || !Array.isArray(report.events)) return <pre>{workflowOutput}</pre>
         const stepEvents = report.events.filter(event => event.type === 'assertion' && event.data && typeof event.data.requestId === 'string')
@@ -717,12 +747,20 @@ function ApiWorkspace(props: {
               <p className={css.apiStatus}>断言：{assertions.length} 项 · {assertions.filter(item => item.passed).length} 项通过</p>
               {assertions.map(item => <p className={item.passed ? css.apiStatus : css.apiWarning} key={item.id ?? item.message}>{item.passed ? '✓' : '✕'} {item.message ?? item.id ?? '断言'} · 实际值：{JSON.stringify(item.actual) ?? 'undefined'}{item.expected !== undefined ? ' · 预期：' + JSON.stringify(item.expected) : ''}</p>)}
               <p className={css.apiStatus}>提取变量：{extracted.length ? extracted.join('、') : '无（仅显示变量名，不显示值）'}</p>
+              {data.passed !== true && report.run.id && <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void createApiFinding(report!.run!.id!, index)}>将失败步骤转为问题记录</button></div>}
               <details><summary>响应详情（已脱敏）</summary><p>响应头</p><pre>{JSON.stringify(responseHeaders, null, 2)}</pre><p>响应体</p><pre>{responseBody || '（空响应）'}</pre></details>
             </article>
           })}
           {report.events.filter(event => event.type === 'error').map((event, index) => <p className={css.apiWarning} key={'error:' + index}>执行错误：{event.message}</p>)}
         </div>
       })()}
+    </section>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>API 问题记录</h2><span>{apiFindings.length} FINDINGS</span></div>
+      {apiFindings.length === 0 ? <p>尚无从失败执行中创建的问题记录。</p> : <div className={css.capabilityList}>{apiFindings.map(finding => <article className={css.historyItem} key={finding.id}>
+        <span className={css.capabilityDot} /><span><strong>{finding.title} · {finding.status}</strong><small>{finding.description} · 执行 {finding.executionId} · 请求 {finding.requestAssetId} v{finding.requestAssetVersion}{finding.apiWorkflowAssetId ? ` · 工作流 ${finding.apiWorkflowAssetId} v${finding.apiWorkflowAssetVersion}` : ''}</small></span>
+        <button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button>
+      </article>)}</div>}
     </section>
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
