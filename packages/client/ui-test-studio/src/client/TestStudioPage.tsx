@@ -5,6 +5,7 @@ import { parseRequirementDocument } from '../requirement-import.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
+import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
 import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
 
@@ -311,7 +312,7 @@ function ApiWorkspace(props: {
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
   const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
-  const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number}} | null>(null)
+  const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
@@ -425,7 +426,8 @@ function ApiWorkspace(props: {
       const rerunResult = await rerunResponse.json()
       if (!rerunResponse.ok) throw new Error(rerunResult.error ?? '修正草稿重新执行失败')
       setWorkflowOutput(JSON.stringify(rerunResult, null, 2))
-      setApiRunComparison({ before: sourceExecutionResult.run, after: rerunResult.run })
+      setApiRunComparison({ before: sourceExecutionResult.run, after: rerunResult.run,
+        stepDiff: buildApiExecutionStepDiff(sourceExecutionResult.events ?? [], rerunResult.events ?? [], finding.stepIndex) })
       const refreshed = await fetch('/api/test-studio/state').then(response => response.json()) as { history?: typeof history }
       setHistory(refreshed.history ?? [])
       setSettingsMessage('已创建独立修正草稿并完成重新执行；原始请求资产和问题来源版本保持不变。')
@@ -830,6 +832,10 @@ function ApiWorkspace(props: {
         <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>修正前 · {apiRunComparison.before.status}</strong><small>{apiRunComparison.before.id} · {apiRunComparison.before.passed}/{apiRunComparison.before.total} 通过 · 失败 {apiRunComparison.before.failed} · {apiRunComparison.before.durationMs} ms · {apiRunComparison.before.message}</small></span></article>
         <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>修正后 · {apiRunComparison.after.status}</strong><small>{apiRunComparison.after.id} · {apiRunComparison.after.passed}/{apiRunComparison.after.total} 通过 · 失败 {apiRunComparison.after.failed} · {apiRunComparison.after.durationMs} ms · {apiRunComparison.after.message}</small></span></article>
       </div>
+      {apiRunComparison.stepDiff ? <div className={css.capabilityList}>
+        <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>失败步骤对比 · {apiRunComparison.stepDiff.before.requestId} → {apiRunComparison.stepDiff.after.requestId}</strong><small>HTTP {apiRunComparison.stepDiff.before.actualStatus ?? '—'} → {apiRunComparison.stepDiff.after.actualStatus ?? '—'} · {apiRunComparison.stepDiff.before.passed ? '原始步骤通过' : '原始步骤失败'} → {apiRunComparison.stepDiff.after.passed ? '修正后通过' : '修正后失败'} · {apiRunComparison.stepDiff.before.durationMs ?? '—'} ms → {apiRunComparison.stepDiff.after.durationMs ?? '—'} ms</small></span></article>
+        {apiRunComparison.stepDiff.assertions.map(assertion => <article className={css.historyItem} key={assertion.id}><span className={css.capabilityDot} /><span><strong>断言 {assertion.id} · {assertion.changed ? '结果有变化' : '结果一致'}</strong><small>{assertion.before ? (assertion.before.passed ? '通过' : '失败') + '，实际值 ' + JSON.stringify(assertion.before.actual) : '修正前不存在'} → {assertion.after ? (assertion.after.passed ? '通过' : '失败') + '，实际值 ' + JSON.stringify(assertion.after.actual) : '修正后不存在'}{assertion.after?.expected !== undefined ? ' · 预期 ' + JSON.stringify(assertion.after.expected) : ''}</small></span></article>)}
+      </div> : <p className={css.apiWarning}>未能从两次执行记录中解析出可对齐的步骤断言，保留整体执行对比。</p>}
       <p className={css.apiStatus}>回归执行已在 Host 历史中持久化，并通过 comparisonOfExecutionId 关联原始执行。</p>
     </section>}
     <section className={css.panelCard}>
