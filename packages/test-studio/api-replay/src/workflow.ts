@@ -135,7 +135,7 @@ export function validateApiWorkflowDependencies(
       if (!allExtractedAt.has(extraction.name)) allExtractedAt.set(extraction.name, index);
     }
   }
-  const templateReferences = (value: string): string[] => [...value.matchAll(/\\$\\{([A-Za-z_][A-Za-z0-9_.-]*)\\}/g)].map(match => match[1]!);
+  const templateReferences = (value: string): string[] => [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g)].map(match => match[1]!);
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]!;
     if (stepIds.has(step.id)) issues.push({ stepIndex: index, code: 'DUPLICATE_STEP_ID', message: `步骤 ${index + 1}：步骤 ID “${step.id}”重复。` });
