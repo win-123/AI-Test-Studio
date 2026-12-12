@@ -1,0 +1,60 @@
+export interface ApiExecutionHistoryRevisionRecord {
+  projectId: string
+  assetId: string
+  version: number
+  snapshot: unknown
+}
+export interface ApiExecutionHistoryRunIdentity {
+  projectId?: string
+  apiAssetId?: string
+  apiAssetVersion?: number
+  apiWorkflowAssetId?: string
+  apiWorkflowAssetVersion?: number
+}
+export type ApiExecutionHistorySnapshotResolution =
+  | { status: 'available'; workflowSnapshot?: Record<string, unknown>; requestAssetSnapshots: Record<string, { version: number; snapshot: unknown }> }
+  | { status: 'missing' | 'ambiguous' | 'invalid' }
+
+/** Resolve every revision pinned by a persisted run, scoped to its project. */
+export function resolveApiExecutionHistorySnapshots(
+  run: ApiExecutionHistoryRunIdentity,
+  workflowRevisions: readonly ApiExecutionHistoryRevisionRecord[],
+  requestRevisions: readonly ApiExecutionHistoryRevisionRecord[],
+): ApiExecutionHistorySnapshotResolution {
+  if (!run.projectId) return { status: 'invalid' }
+  let workflowSnapshot: Record<string, unknown> | undefined
+  if (run.apiWorkflowAssetId !== undefined) {
+    if (!Number.isInteger(run.apiWorkflowAssetVersion) || Number(run.apiWorkflowAssetVersion) < 1) return { status: 'invalid' }
+    const matches = workflowRevisions.filter(item => item.projectId === run.projectId
+      && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
+    if (!matches.length) return { status: 'missing' }
+    if (matches.length !== 1) return { status: 'ambiguous' }
+    if (!matches[0].snapshot || typeof matches[0].snapshot !== 'object' || Array.isArray(matches[0].snapshot)) return { status: 'invalid' }
+    workflowSnapshot = structuredClone(matches[0].snapshot as Record<string, unknown>)
+  }
+  const refs = workflowSnapshot
+    ? Array.isArray(workflowSnapshot.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
+    : run.apiAssetId && Number.isInteger(run.apiAssetVersion) && Number(run.apiAssetVersion) > 0
+      ? [{ id: run.apiAssetId, version: run.apiAssetVersion }] : []
+  if (workflowSnapshot && !Array.isArray(workflowSnapshot.requestAssetRefs)) return { status: 'invalid' }
+  const requestAssetSnapshots: Record<string, { version: number; snapshot: unknown }> = {}
+  for (const ref of refs) {
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return { status: 'invalid' }
+    const item = ref as Record<string, unknown>
+    if (typeof item.id !== 'string' || !item.id || !Number.isInteger(item.version) || Number(item.version) < 1) return { status: 'invalid' }
+    const previous = requestAssetSnapshots[item.id]
+    if (previous) {
+      if (previous.version !== item.version) return { status: 'ambiguous' }
+      continue
+    }
+    const matches = requestRevisions.filter(record => record.projectId === run.projectId
+      && record.assetId === item.id && record.version === item.version)
+    if (!matches.length) return { status: 'missing' }
+    if (matches.length !== 1) return { status: 'ambiguous' }
+    if (!matches[0].snapshot || typeof matches[0].snapshot !== 'object' || Array.isArray(matches[0].snapshot)) return { status: 'invalid' }
+    const snapshot = matches[0].snapshot as Record<string, unknown>
+    if (snapshot.id !== item.id || snapshot.projectId !== run.projectId || snapshot.version !== item.version) return { status: 'invalid' }
+    requestAssetSnapshots[item.id] = { version: item.version, snapshot: structuredClone(snapshot) }
+  }
+  return { status: 'available', ...(workflowSnapshot ? { workflowSnapshot } : {}), requestAssetSnapshots }
+}
