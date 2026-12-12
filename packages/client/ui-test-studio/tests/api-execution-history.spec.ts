@@ -46,13 +46,10 @@ describe('buildApiExecutionHistoryView', () => {
         ],
         requestAssetRefs: [{ id: 'shared-request', version: 3 }],
       },
-      requestAssetSnapshots: {
-        'shared-request': { version: 3, snapshot: { name: 'Shared request', request: { method: 'GET', url: 'https://example.test/shared' } } },
-      },
     });
     expect(result?.steps).toMatchObject([
-      { stepId: 'first-use', method: 'GET', url: 'https://example.test/shared', assetVersion: 3 },
-      { stepId: 'retry-use', method: 'GET', url: 'https://example.test/shared', assetVersion: 3 },
+      { stepId: 'first-use', method: 'GET', url: 'https://example.test/first', assetVersion: 3, assetRevisionStatus: 'missing' },
+      { stepId: 'retry-use', method: 'POST', url: 'https://example.test/retry', assetVersion: 3, assetRevisionStatus: 'missing' },
     ]);
   });
 
