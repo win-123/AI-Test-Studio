@@ -233,4 +233,46 @@ describe('buildApiExecutionHistoryView', () => {
     expect(diff?.steps.every(step => step.assertions[0]?.changed === false)).toBe(true)
   })
 
+  it('aligns reordered repeated request steps by stable workflow step ID', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'stable-before', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-primary', passed: true, actualStatus: 200,
+        assertions: [{ id: 'ready', passed: true, actual: 'primary' }] } },
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-secondary', passed: false, actualStatus: 503,
+        assertions: [{ id: 'ready', passed: false, actual: 'secondary' }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'stable-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-secondary', passed: false, actualStatus: 503,
+        assertions: [{ id: 'ready', passed: false, actual: 'secondary' }] } },
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-primary', passed: true, actualStatus: 200,
+        assertions: [{ id: 'ready', passed: true, actual: 'primary' }] } },
+    ] })
+
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps).toMatchObject([
+      { occurrence: 1, before: { stepId: 'poll-primary' }, after: { stepId: 'poll-primary' }, statusChanged: false,
+        assertions: [{ id: 'ready', changed: false }] },
+      { occurrence: 2, before: { stepId: 'poll-secondary' }, after: { stepId: 'poll-secondary' }, statusChanged: false,
+        assertions: [{ id: 'ready', changed: false }] },
+    ])
+  })
+
+  it('reports added and removed repeated steps by stable ID without pairing the wrong occurrence', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'stable-remove-before', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-a', passed: true, assertions: [] } },
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-b', passed: true, assertions: [] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'stable-remove-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-b', passed: true, assertions: [] } },
+      { type: 'assertion', data: { requestId: 'poll', stepId: 'poll-c', passed: true, assertions: [] } },
+    ] })
+
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps).toMatchObject([
+      { before: { stepId: 'poll-a' }, after: undefined, statusChanged: true },
+      { before: { stepId: 'poll-b' }, after: { stepId: 'poll-b' }, statusChanged: false },
+      { before: undefined, after: { stepId: 'poll-c' }, statusChanged: true },
+    ])
+    expect(diff?.steps.every(step => !step.alignmentAmbiguous)).toBe(true)
+  })
+
 })
