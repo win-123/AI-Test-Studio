@@ -847,12 +847,11 @@ function ApiWorkspace(props: {
                   const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
                   return [header.name, secret ? { $secret: secret[1] } : header.value]
                 }))
-                const step = { id: source.id, method: source.method, url: source.url, headers,
+                const step = { id: source.id, stepId: 'step-' + crypto.randomUUID(), method: source.method, url: source.url, headers,
                   ...(source.body?.text ? { body: source.body.text } : {}),
                   ...(source.expectedResponse?.status ? { expectedStatus: source.expectedResponse.status } : {}) }
-                if (current.some(item => item.id === step.id)) throw new Error('该请求资产已在当前工作流中。')
                 setWorkflowJson(JSON.stringify([...current, step], null, 2))
-                setSettingsMessage('已添加请求资产步骤；调整顺序或断言后请保存新工作流版本。')
+                setSettingsMessage('已添加独立工作流步骤（引用同一请求资产）；可重复添加并分别配置断言。保存后生效。')
               } catch (error) { setSettingsMessage(error instanceof Error ? error.message : '当前工作流 JSON 无效，请先修复高级编辑内容。') }
             }}>添加步骤</button>
           </div>)}
