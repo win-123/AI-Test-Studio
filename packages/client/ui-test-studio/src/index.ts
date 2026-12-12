@@ -797,7 +797,7 @@ export async function apply(ctx: Context): Promise<void> {
         if (typeof value.id !== 'string') return jsonError('API workflow asset id is required.')
         const current = api_workflow_assets.get(value.id)
         if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
-        await api_workflow_assets.delete(current.id)
+        await withApiWorkflowRestoreMutationLock(() => api_workflow_assets.delete(current.id))
         return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
       }
       if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
@@ -844,10 +844,10 @@ export async function apply(ctx: Context): Promise<void> {
         id: historyId, projectId: parsed.data.projectId, assetId: parsed.data.id,
         version: parsed.data.version, changedAt: parsed.data.updatedAt, snapshot: parsed.data,
       }
-      await persistApiAssetRevisionOperations([
+      await withApiWorkflowRestoreMutationLock(() => persistApiAssetRevisionOperations([
         { table: api_workflow_asset_history, id: historyId, value: historyRecord },
         { table: api_workflow_assets, id, value: parsed.data },
-      ])
+      ]))
       return Response.json({ workflow: parsed.data }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API workflows.') }
   }), 'ai-test-studio: versioned multi-step API workflow assets')
