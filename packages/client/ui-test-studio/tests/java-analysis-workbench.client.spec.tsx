@@ -257,3 +257,43 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/scenarios/restore', expect.any(Object)))
   expect(await screen.findByText(/恢复为新草稿 v5/)).toBeTruthy()
 })
+
+
+it('runs a single API request through the durable project workflow with response assertions', async () => {
+  let workflowBody: Record<string, unknown> | undefined
+  let workflowFinished = false
+  const project = { id: 'payments', name: 'Payments' }
+  const environment = { id: 'dev', name: 'Development', baseUrl: 'https://api.example.test', variables: { tenant: 'demo' } }
+  const savedRun = { id: 'api-run-1', projectId: 'payments', status: 'passed', startedAt: '2026-12-12T00:00:00.000Z', durationMs: 42, total: 1, passed: 1, failed: 0, message: '1/1 API requests passed' }
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input)
+    if (url === '/api/test-studio/state') return jsonResponse({
+      projects: [project], environments: [environment], secrets: [],
+      history: workflowFinished ? [savedRun] : [],
+    })
+    if (url === '/api/test-studio/workflow') {
+      expect(init?.method).toBe('POST')
+      workflowBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      workflowFinished = true
+      return jsonResponse({ run: savedRun, events: [{ type: 'assertion', data: { passed: true } }] })
+    }
+    throw new Error(`Unexpected API request: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<TestStudioPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'API 自动化' }))
+  fireEvent.change(await screen.findByLabelText('关联测试项目'), { target: { value: 'payments' } })
+  fireEvent.click(screen.getByRole('button', { name: '新建请求' }))
+  fireEvent.change(screen.getByLabelText('Request URL'), { target: { value: 'https://api.example.test/users/42' } })
+  fireEvent.change(screen.getByLabelText('响应断言 JSON'), { target: { value: '[{"id":"user-id","source":"json","path":"$.data.id","operator":"equals","expected":42}]' } })
+  fireEvent.click(screen.getByRole('button', { name: '执行请求并保存记录' }))
+  expect(await screen.findByText(/请求完成：断言通过，执行记录已保存/)).toBeTruthy()
+  expect(workflowBody).toMatchObject({
+    name: 'GET /get', projectId: 'payments', environmentId: 'dev',
+    steps: [{
+      method: 'GET', url: 'https://api.example.test/users/42', expectedStatus: 200,
+      assertions: [{ id: 'user-id', source: 'json', path: '$.data.id', operator: 'equals', expected: 42 }],
+    }],
+  })
+  expect(await screen.findByText(/1\/1 通过/)).toBeTruthy()
+})
