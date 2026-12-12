@@ -10,6 +10,7 @@ export interface ApiExecutionHistoryStep {
   index: number
   requestId: string
   occurrence: number
+  stepId?: string
   passed: boolean
   actualStatus?: number
   durationMs?: number
@@ -108,6 +109,8 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
       index: 0,
       requestId: data.requestId,
       occurrence,
+      ...(typeof data.stepId === 'string' && data.stepId ? { stepId: data.stepId }
+        : typeof data.workflowStepId === 'string' && data.workflowStepId ? { stepId: data.workflowStepId } : {}),
       passed: data.passed === true,
       ...(typeof data.actualStatus === 'number' ? { actualStatus: data.actualStatus } : {}),
       ...(typeof data.durationMs === 'number' ? { durationMs: data.durationMs } : {}),
@@ -202,13 +205,27 @@ export function buildApiExecutionRunDiff(
   const steps = requestIds.flatMap(requestId => {
     const oldOccurrences = beforeSteps.filter(step => step.requestId === requestId)
     const newOccurrences = afterSteps.filter(step => step.requestId === requestId)
-    const alignmentAmbiguous = Math.max(oldOccurrences.length, newOccurrences.length) > 1
+    const hasUniqueStableIds = (items: ApiExecutionHistoryStep[]) => items.every(step => typeof step.stepId === 'string' && step.stepId.length > 0)
+      && new Set(items.map(step => step.stepId)).size === items.length
+    const canAlignByStableId = oldOccurrences.length > 0 && newOccurrences.length > 0
+      && hasUniqueStableIds(oldOccurrences) && hasUniqueStableIds(newOccurrences)
+    const pairs: Array<{ oldStep?: ApiExecutionHistoryStep; newStep?: ApiExecutionHistoryStep }> = canAlignByStableId
+      ? [
+          ...oldOccurrences.map(oldStep => ({
+            oldStep,
+            newStep: newOccurrences.find(candidate => candidate.stepId === oldStep.stepId),
+          })),
+          ...newOccurrences.filter(newStep => !oldOccurrences.some(candidate => candidate.stepId === newStep.stepId))
+            .map(newStep => ({ newStep })),
+        ]
+      : Array.from({ length: Math.max(oldOccurrences.length, newOccurrences.length) }, (_, index) => ({
+          oldStep: oldOccurrences[index],
+          newStep: newOccurrences[index],
+        }))
+    const alignmentAmbiguous = !canAlignByStableId && Math.max(oldOccurrences.length, newOccurrences.length) > 1
       && oldOccurrences.length !== newOccurrences.length
-    const maxOccurrence = Math.max(oldOccurrences.length, newOccurrences.length)
-    return Array.from({ length: maxOccurrence }, (_, offset) => {
+    return pairs.map(({ oldStep, newStep }, offset) => {
       const occurrence = offset + 1
-      const oldStep = oldOccurrences.find(step => step.occurrence === occurrence)
-      const newStep = newOccurrences.find(step => step.occurrence === occurrence)
       const assertionKeys = [...new Set([
         ...(oldStep?.assertions ?? []).map(item => JSON.stringify([item.id, item.occurrence])),
         ...(newStep?.assertions ?? []).map(item => JSON.stringify([item.id, item.occurrence])),
