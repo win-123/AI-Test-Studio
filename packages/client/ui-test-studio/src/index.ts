@@ -164,6 +164,7 @@ export async function apply(ctx: Context): Promise<void> {
   const executions = domain.table('executions')
   const java_coverage_reports = domain.table('java_coverage_reports')
   const api_request_assets = domain.table('api_request_assets')
+  const api_request_asset_history = domain.table('api_request_asset_history')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -327,7 +328,16 @@ export async function apply(ctx: Context): Promise<void> {
         const params = new URL(request.url).searchParams
         const projectId = params.get('projectId')
         const collectionId = params.get('collectionId')
+        const assetId = params.get('assetId')
         if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+        if (assetId) {
+          const asset = api_request_assets.get(assetId)
+          if (!asset || asset.projectId !== projectId) return jsonError('API request asset was not found.', 404)
+          const revisions = [...api_request_asset_history.entries()].map(([, item]) => item)
+            .filter(item => item.projectId === projectId && item.assetId === assetId)
+            .sort((a, b) => b.version - a.version)
+          return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
+        }
         const assets = [...api_request_assets.entries()].map(([, item]) => item)
           .filter(item => item.projectId === projectId && (!collectionId || item.collectionId === collectionId))
           .sort((a, b) => a.name.localeCompare(b.name))
@@ -390,7 +400,14 @@ export async function apply(ctx: Context): Promise<void> {
         if (!parsed.success) return jsonError('API request asset failed durable record validation.')
         saved.push(parsed.data)
       }
-      for (const item of saved) await api_request_assets.put(item.id, item)
+      for (const item of saved) {
+        await api_request_assets.put(item.id, item)
+        const historyId = 'api-history-' + randomUUID()
+        await api_request_asset_history.put(historyId, {
+          id: historyId, projectId: item.projectId, assetId: item.id,
+          version: item.version, changedAt: item.updatedAt, snapshot: item,
+        })
+      }
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
   }), 'ai-test-studio: durable project API request collections')
