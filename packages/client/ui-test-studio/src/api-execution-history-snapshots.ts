@@ -35,10 +35,13 @@ export function resolveApiExecutionHistorySnapshots(
     if (candidate.id !== run.apiWorkflowAssetId || candidate.projectId !== run.projectId || candidate.version !== run.apiWorkflowAssetVersion) return { status: 'invalid' }
     workflowSnapshot = structuredClone(candidate)
   }
+  if (!workflowSnapshot && run.apiAssetId !== undefined
+    && (typeof run.apiAssetVersion !== 'number' || !Number.isInteger(run.apiAssetVersion) || run.apiAssetVersion < 1)) {
+    return { status: 'invalid' }
+  }
   const refs = workflowSnapshot
     ? Array.isArray(workflowSnapshot.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
-    : run.apiAssetId && typeof run.apiAssetVersion === 'number' && Number.isInteger(run.apiAssetVersion) && run.apiAssetVersion > 0
-      ? [{ id: run.apiAssetId, version: run.apiAssetVersion }] : []
+    : run.apiAssetId ? [{ id: run.apiAssetId, version: run.apiAssetVersion }] : []
   if (workflowSnapshot && !Array.isArray(workflowSnapshot.requestAssetRefs)) return { status: 'invalid' }
   const requestAssetSnapshots: Record<string, { version: number; snapshot: unknown }> = {}
   for (const ref of refs) {
