@@ -22,6 +22,7 @@ import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
+import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -1798,24 +1799,21 @@ export async function apply(ctx: Context): Promise<void> {
       const linkedProjectId = selectedScenario?.projectId ?? selectedProject?.id
       const comparisonRun = requestedComparisonExecutionId ? executions.get(requestedComparisonExecutionId) : undefined
       if (requestedComparisonExecutionId && (!comparisonRun || !linkedProjectId || comparisonRun.projectId !== linkedProjectId)) return jsonError('The comparison execution must belong to the same project.', 409)
-      let correctionProvenance: { derivedFromFindingId: string; derivedFromRequestAssetId: string; derivedFromRequestAssetVersion: number } | undefined
-      if (selectedApiAsset?.derivedFromFindingId !== undefined) {
-        const finding = api_test_findings.get(selectedApiAsset.derivedFromFindingId)
-        if (!finding || finding.projectId !== selectedApiAsset.projectId
-          || finding.requestAssetId !== selectedApiAsset.derivedFromRequestAssetId
-          || finding.requestAssetVersion !== selectedApiAsset.derivedFromRequestAssetVersion
-          || !comparisonRun || comparisonRun.id !== finding.executionId) {
-          return jsonError('The correction execution must reference its exact source finding, request revision, and original execution.', 409)
-        }
-        correctionProvenance = {
-          derivedFromFindingId: finding.id,
-          derivedFromRequestAssetId: finding.requestAssetId,
-          derivedFromRequestAssetVersion: finding.requestAssetVersion,
-        }
-      } else if (selectedApiAsset?.derivedFromRequestAssetId !== undefined
-        || selectedApiAsset?.derivedFromRequestAssetVersion !== undefined) {
-        return jsonError('The correction request asset has incomplete source provenance.', 409)
+      const correctionSourceFinding = selectedApiAsset?.derivedFromFindingId
+        ? api_test_findings.get(selectedApiAsset.derivedFromFindingId)
+        : undefined
+      const correctionResolution = resolveApiCorrectionExecutionProvenance({
+        asset: selectedApiAsset,
+        finding: correctionSourceFinding,
+        comparisonExecution: comparisonRun,
+      })
+      if (!correctionResolution.valid) {
+        const message = correctionResolution.reason === 'incomplete-source'
+          ? 'The correction request asset has incomplete source provenance.'
+          : 'The correction execution must reference its exact source finding, request revision, and original execution.'
+        return jsonError(message, 409)
       }
+      const correctionProvenance = correctionResolution.provenance
       const linkedProject = linkedProjectId ? projects.get(linkedProjectId) : undefined
       const environment = typeof value.environmentId === 'string' ? environments.get(value.environmentId) : undefined
       if (value.environmentId && !environment) return jsonError('Selected environment was not found.', 404)
