@@ -437,7 +437,7 @@ function ApiWorkspace(props: {
       if (!rerunResponse.ok) throw new Error(rerunResult.error ?? '修正草稿重新执行失败')
       setWorkflowOutput(JSON.stringify(rerunResult, null, 2))
       setApiRunComparison({ before: sourceExecutionResult.run, after: rerunResult.run,
-        stepDiff: buildApiExecutionStepDiff(sourceExecutionResult.events ?? [], rerunResult.events ?? [], finding.stepIndex) })
+        stepDiff: buildApiExecutionStepDiff(sourceExecutionResult.events ?? [], rerunResult.events ?? [], finding.stepIndex, finding.stepId) })
       const refreshed = await fetch('/api/test-studio/state').then(response => response.json()) as { history?: typeof history }
       setHistory(refreshed.history ?? [])
       setSettingsMessage('已创建独立修正草稿并完成重新执行；原始请求资产和问题来源版本保持不变。')
