@@ -605,7 +605,79 @@ function ApiWorkspace(props: {
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
       <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select aria-label="关联测试项目" value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div><p className={css.apiStatus}>单请求执行必须关联项目；执行记录将保存到该项目，并出现在报告中心。</p>
-      <div className={css.editorField}><label>工作流名称</label><input aria-label="工作流名称" value={workflowName} onChange={event => setWorkflowName(event.target.value)} maxLength={240} /></div><div className={css.editorField}><label>已保存工作流版本</label><div className={css.urlRow}><select aria-label="已保存 API 工作流" value={selectedWorkflowAssetId} onChange={event => setSelectedWorkflowAssetId(event.target.value)}><option value="">新建工作流 / 选择已有</option>{workflowAssets.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={!selectedWorkflowAssetId} onClick={loadWorkflowAsset}>载入版本</button><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => void saveWorkflowAsset()}>{workflowAssetBusy ? "保存中…" : "保存工作流版本"}</button></div><p className={css.apiStatus}>当前历史版本：{workflowRevisionHistory.map(item => "v" + item.version).join("、") || "暂无"}</p></div><div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
+      <div className={css.editorField}><label>工作流名称</label><input aria-label="工作流名称" value={workflowName} onChange={event => setWorkflowName(event.target.value)} maxLength={240} /></div><div className={css.editorField}><label>已保存工作流版本</label><div className={css.urlRow}><select aria-label="已保存 API 工作流" value={selectedWorkflowAssetId} onChange={event => setSelectedWorkflowAssetId(event.target.value)}><option value="">新建工作流 / 选择已有</option>{workflowAssets.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={!selectedWorkflowAssetId} onClick={loadWorkflowAsset}>载入版本</button><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => void saveWorkflowAsset()}>{workflowAssetBusy ? "保存中…" : "保存工作流版本"}</button></div><p className={css.apiStatus}>当前历史版本：{workflowRevisionHistory.map(item => "v" + item.version).join("、") || "暂无"}</p></div><div className={css.editorField}>
+        <label>从已保存请求资产添加步骤</label>
+        <p className={css.apiStatus}>仅能添加当前项目已保存的请求资产；每个步骤固定引用该资产的当前版本，保存和执行时由 Host 再次校验。</p>
+        <div className={css.capabilityList}>
+          {requestAssets.map(asset => <div className={css.historyItem} key={asset.id}>
+            <span className={css.capabilityDot} /><span><strong>{asset.request.method} · {asset.request.name}</strong><small>{asset.request.url} · 请求资产 v{asset.version}</small></span>
+            <button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => {
+              try {
+                const current = JSON.parse(workflowJson) as Array<Record<string, unknown>>
+                const source = asset.request
+                const headers = Object.fromEntries(source.headers.filter(header => !header.redacted).map(header => {
+                  const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(header.value)
+                  return [header.name, secret ? { $secret: secret[1] } : header.value]
+                }))
+                const step = { id: source.id, method: source.method, url: source.url, headers,
+                  ...(source.body?.text ? { body: source.body.text } : {}),
+                  ...(source.expectedResponse?.status ? { expectedStatus: source.expectedResponse.status } : {}) }
+                if (current.some(item => item.id === step.id)) throw new Error('该请求资产已在当前工作流中。')
+                setWorkflowJson(JSON.stringify([...current, step], null, 2))
+                setSettingsMessage('已添加请求资产步骤；调整顺序或断言后请保存新工作流版本。')
+              } catch (error) { setSettingsMessage(error instanceof Error ? error.message : '当前工作流 JSON 无效，请先修复高级编辑内容。') }
+            }}>添加步骤</button>
+          </div>)}
+          {requestAssets.length === 0 && <p>请先保存至少一个 API 请求资产。</p>}
+        </div>
+      </div>
+      {(() => {
+        let steps: Array<Record<string, unknown>> = []
+        let parseError = ''
+        try {
+          const value = JSON.parse(workflowJson) as unknown
+          if (!Array.isArray(value) || value.some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new Error('步骤必须是 JSON 对象数组。')
+          steps = value as Array<Record<string, unknown>>
+        } catch (error) { parseError = error instanceof Error ? error.message : String(error) }
+        const updateStep = (index: number, patch: Record<string, unknown>) => {
+          const next = [...steps]
+          next[index] = { ...next[index], ...patch }
+          setWorkflowJson(JSON.stringify(next, null, 2))
+        }
+        const moveStep = (index: number, offset: number) => {
+          const target = index + offset
+          if (target < 0 || target >= steps.length) return
+          const next = [...steps]
+          ;[next[index], next[target]] = [next[target]!, next[index]!]
+          setWorkflowJson(JSON.stringify(next, null, 2))
+        }
+        return <div className={css.editorField}>
+          <label>可视化步骤编排 · {steps.length} 步</label>
+          {parseError ? <p className={css.apiWarning}>无法显示可视化步骤：{parseError}。请检查高级 JSON。</p> : steps.map((step, index) => {
+            const asset = requestAssets.find(item => item.id === step.id)
+            return <article className={css.panelCard} key={String(step.id) + ':' + index}>
+              <div className={css.panelTitle}><h3>步骤 {index + 1} · {String(step.method ?? '')} {String(step.url ?? '')}</h3><span>{asset ? '请求资产 v' + asset.version : '引用待校验'}</span></div>
+              <div className={css.apiActions}>
+                <button className={css.secondaryButton} type="button" disabled={index === 0} onClick={() => moveStep(index, -1)}>上移</button>
+                <button className={css.secondaryButton} type="button" disabled={index === steps.length - 1} onClick={() => moveStep(index, 1)}>下移</button>
+                <button className={css.secondaryButton} type="button" onClick={() => setWorkflowJson(JSON.stringify(steps.filter((_item, itemIndex) => itemIndex !== index), null, 2))}>移除步骤</button>
+              </div>
+              <p className={css.apiStatus}>请求：{asset?.request.name ?? '未匹配当前项目的请求资产'} · {String(step.method ?? '')} {String(step.url ?? '')}</p>
+              <div className={css.editorField}><label>响应断言 JSON（status / header / json）</label><textarea rows={3} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 响应断言'} value={JSON.stringify(step.assertions ?? [], null, 2)} onChange={event => {
+                try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error('断言必须是数组'); updateStep(index, { assertions: value }) } catch { /* keep last valid structured value until JSON is complete */ }
+              }} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { assertions: value }) } catch { setSettingsMessage('步骤断言 JSON 无效；未保存该编辑。') } }} placeholder='[{"id":"check-status","source":"status","operator":"equals","expected":200}]' /></div>
+              <div className={css.editorField}><label>响应变量提取 JSON（JSONPath）</label><textarea rows={2} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 变量提取'} value={JSON.stringify(step.extract ?? [], null, 2)} onChange={event => {
+                try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error('提取规则必须是数组'); updateStep(index, { extract: value }) } catch { /* keep last valid structured value until JSON is complete */ }
+              }} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { extract: value }) } catch { setSettingsMessage('步骤变量提取 JSON 无效；未保存该编辑。') } }} placeholder='[{"name":"token","path":"$.data.token"}]' /></div>
+              <p className={css.apiStatus}>后续步骤可在 URL、Header 或 Body 中使用 ${'{'}变量名${'}'}（例如 ${'{'}token${'}'}）；只允许已提取的标量变量。</p>
+            </article>
+          })}
+        </div>
+      })()}
+      <details className={css.editorField}>
+        <summary>高级模式：编辑完整工作流 JSON</summary>
+        <textarea rows={12} spellCheck={false} aria-label="高级工作流 JSON" value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} />
+      </details>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length || !workflowIsSaved} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
       <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
     </section>
