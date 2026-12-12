@@ -311,6 +311,7 @@ function ApiWorkspace(props: {
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
   const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
+  const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number}} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
@@ -366,6 +367,10 @@ function ApiWorkspace(props: {
 
   const createCorrectionDraftAndRerun = async (finding: typeof apiFindings[number]) => {
     try {
+      const sourceExecutionResponse = await fetch('/api/test-studio/history?id=' + encodeURIComponent(finding.executionId))
+      const sourceExecutionResult = await sourceExecutionResponse.json()
+      if (!sourceExecutionResponse.ok || !sourceExecutionResult.run) throw new Error(sourceExecutionResult.error ?? '读取原始执行记录失败')
+
       const revisionsResponse = await fetch('/api/test-studio/api-request-assets?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.requestAssetId))
       const revisionsResult = await revisionsResponse.json()
       if (!revisionsResponse.ok) throw new Error(revisionsResult.error ?? '读取原始请求版本失败')
@@ -400,10 +405,11 @@ function ApiWorkspace(props: {
         ...(draftRequest.body?.text ? { body: draftRequest.body.text } : {}) }
       const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
-          apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, steps: [step] }) })
+          apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, comparisonOfExecutionId: finding.executionId, steps: [step] }) })
       const rerunResult = await rerunResponse.json()
       if (!rerunResponse.ok) throw new Error(rerunResult.error ?? '修正草稿重新执行失败')
       setWorkflowOutput(JSON.stringify(rerunResult, null, 2))
+      setApiRunComparison({ before: sourceExecutionResult.run, after: rerunResult.run })
       const refreshed = await fetch('/api/test-studio/state').then(response => response.json()) as { history?: typeof history }
       setHistory(refreshed.history ?? [])
       setSettingsMessage('已创建独立修正草稿并完成重新执行；原始请求资产和问题来源版本保持不变。')
@@ -802,6 +808,14 @@ function ApiWorkspace(props: {
         </div>
       })()}
     </section>
+    {apiRunComparison && <section className={css.panelCard} aria-label="API 修正前后执行对比">
+      <div className={css.panelTitle}><h2>修正前后回归对比</h2><span>EXECUTION DIFF</span></div>
+      <div className={css.capabilityList}>
+        <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>修正前 · {apiRunComparison.before.status}</strong><small>{apiRunComparison.before.id} · {apiRunComparison.before.passed}/{apiRunComparison.before.total} 通过 · 失败 {apiRunComparison.before.failed} · {apiRunComparison.before.durationMs} ms · {apiRunComparison.before.message}</small></span></article>
+        <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>修正后 · {apiRunComparison.after.status}</strong><small>{apiRunComparison.after.id} · {apiRunComparison.after.passed}/{apiRunComparison.after.total} 通过 · 失败 {apiRunComparison.after.failed} · {apiRunComparison.after.durationMs} ms · {apiRunComparison.after.message}</small></span></article>
+      </div>
+      <p className={css.apiStatus}>回归执行已在 Host 历史中持久化，并通过 comparisonOfExecutionId 关联原始执行。</p>
+    </section>}
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>API 问题记录</h2><span>{apiFindings.length} FINDINGS</span></div>
       {apiFindings.length === 0 ? <p>尚无从失败执行中创建的问题记录。</p> : <div className={css.capabilityList}>{apiFindings.map(finding => <article className={css.historyItem} key={finding.id}>
