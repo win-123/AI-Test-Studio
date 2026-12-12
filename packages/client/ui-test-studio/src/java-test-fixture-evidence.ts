@@ -1,4 +1,4 @@
-import type { JavaParsedSource, JavaDeclaration } from '../../../test-studio/java-analysis/src/parser.js';
+import type { JavaParsedSource, JavaDeclaration } from '@ai-test-studio/java-analysis';
 import type { JavaConstructorFixtureEvidence, JavaInjectionFixtureEvidence } from './java-test-codegen.js';
 
 function hasInjectionAnnotation(annotations: string[]): boolean {
