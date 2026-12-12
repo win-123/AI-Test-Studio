@@ -1849,11 +1849,27 @@ export async function apply(ctx: Context): Promise<void> {
       if (!id) return jsonError('Execution id is required.')
       const run = executions.get(id)
       if (!run) return jsonError('Execution history was not found.', 404)
-      const resolvedSnapshots = resolveApiExecutionHistorySnapshots(
-        run,
-        [...api_workflow_asset_history.entries()].map(([, item]) => item),
-        [...api_request_asset_history.entries()].map(([, item]) => item),
-      )
+      const hasEmbeddedWorkflowSnapshots = run.apiWorkflowSnapshot !== undefined
+        || run.apiWorkflowRequestSnapshots !== undefined
+      const embeddedWorkflowRevisions = hasEmbeddedWorkflowSnapshots && isRecord(run.apiWorkflowSnapshot)
+        && typeof run.apiWorkflowAssetId === 'string' && typeof run.apiWorkflowAssetVersion === 'number'
+        && typeof run.projectId === 'string'
+        ? [{ projectId: run.projectId, assetId: run.apiWorkflowAssetId, version: run.apiWorkflowAssetVersion, snapshot: run.apiWorkflowSnapshot }]
+        : []
+      const embeddedRequestRevisions = Array.isArray(run.apiWorkflowRequestSnapshots)
+        ? run.apiWorkflowRequestSnapshots.flatMap(item => isRecord(item)
+          && typeof item.id === 'string' && typeof item.version === 'number'
+          && item.snapshot !== undefined && typeof run.projectId === 'string'
+          ? [{ projectId: run.projectId, assetId: item.id, version: item.version, snapshot: item.snapshot }]
+          : [])
+        : []
+      const resolvedSnapshots = hasEmbeddedWorkflowSnapshots
+        ? resolveApiExecutionHistorySnapshots(run, embeddedWorkflowRevisions, embeddedRequestRevisions)
+        : resolveApiExecutionHistorySnapshots(
+          run,
+          [...api_workflow_asset_history.entries()].map(([, item]) => item),
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+        )
       if (resolvedSnapshots.status !== 'available') {
         return jsonError('The exact workflow or request asset revisions for this execution are unavailable, ambiguous, or invalid.', 409)
       }
