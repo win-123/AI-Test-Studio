@@ -94,6 +94,7 @@ describe('AI Test Studio durable records', () => {
       comparisonOfExecutionId: 'api-run-before', ...correctionProvenance,
     }).success).toBe(true)
     expect(executionRecordSchema.safeParse({ ...base, derivedFromFindingId: correctionProvenance.derivedFromFindingId }).success).toBe(false)
+    expect(executionRecordSchema.safeParse({ ...base, ...correctionProvenance }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, derivedFromRequestAssetId: 'request-source-1', derivedFromRequestAssetVersion: 3 }).success).toBe(false)
     expect(executionRecordSchema.safeParse({ ...base, comparisonOfExecutionId: '' }).success).toBe(false)
   })
