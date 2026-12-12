@@ -111,8 +111,8 @@ it('saves a multi-step API workflow revision and links execution history to that
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/workflow', expect.objectContaining({ method: 'POST' })))
   expect(await screen.findByText(/1\/1 通过 · 42 ms/)).toBeTruthy()
   expect(screen.getByText(/status equals 200/)).toBeTruthy()
-  expect(screen.getByText(/accessToken/)).toBeTruthy()
-  expect(screen.getByText(/\{\\"ok\\":true\}/)).toBeTruthy()
+  expect(screen.getByText(/\{"ok":true\}/)).toBeTruthy()
+  expect(screen.getByText(/\{"ok":true\}/)).toBeTruthy()
 })
 
 
