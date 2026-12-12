@@ -640,6 +640,26 @@ function ApiWorkspace(props: {
           if (!Array.isArray(value) || value.some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new Error('步骤必须是 JSON 对象数组。')
           steps = value as Array<Record<string, unknown>>
         } catch (error) { parseError = error instanceof Error ? error.message : String(error) }
+        const initialVariables = new Set<string>(['baseUrl', ...Object.keys(environments.find(item => item.id === environmentId)?.variables ?? {})])
+        const extractedAt = new Map<string, number>()
+        steps.forEach((item, index) => {
+          const extractions = Array.isArray(item.extract) ? item.extract : []
+          extractions.forEach(extraction => {
+            if (extraction && typeof extraction === 'object' && typeof (extraction as { name?: unknown }).name === 'string' && !extractedAt.has((extraction as { name: string }).name)) extractedAt.set((extraction as { name: string }).name, index)
+          })
+        })
+        const dependencyState = steps.map((item, index) => {
+          const available = new Set(initialVariables)
+          for (let previous = 0; previous < index; previous += 1) {
+            const extractions = Array.isArray(steps[previous]?.extract) ? steps[previous]!.extract as Array<{ name?: unknown }> : []
+            extractions.forEach(extraction => { if (typeof extraction.name === 'string') available.add(extraction.name) })
+          }
+          const sources = [item.url, item.body, ...Object.values(item.headers && typeof item.headers === 'object' ? item.headers as Record<string, unknown> : {})]
+          const references = [...new Set(sources.filter((value): value is string => typeof value === 'string').flatMap(value => [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g)].map(match => match[1]!)))]
+          const unresolved = references.filter(name => !available.has(name))
+          const outputs = (Array.isArray(item.extract) ? item.extract : []).flatMap(extraction => extraction && typeof extraction === 'object' && typeof (extraction as { name?: unknown }).name === 'string' ? [(extraction as { name: string }).name] : [])
+          return { references, unresolved, outputs, future: unresolved.filter(name => extractedAt.has(name) && extractedAt.get(name)! >= index) }
+        })
         const updateStep = (index: number, patch: Record<string, unknown>) => {
           const next = [...steps]
           next[index] = { ...next[index], ...patch }
@@ -664,6 +684,8 @@ function ApiWorkspace(props: {
                 <button className={css.secondaryButton} type="button" onClick={() => setWorkflowJson(JSON.stringify(steps.filter((_item, itemIndex) => itemIndex !== index), null, 2))}>移除步骤</button>
               </div>
               <p className={css.apiStatus}>请求：{asset?.request.name ?? '未匹配当前项目的请求资产'} · {String(step.method ?? '')} {String(step.url ?? '')}</p>
+              <p className={css.apiStatus}>变量依赖：{dependencyState[index]!.references.length ? dependencyState[index]!.references.map(name => '${' + name + '}').join('、') : '无'} · 本步提取：{dependencyState[index]!.outputs.join('、') || '无'}</p>
+              {dependencyState[index]!.unresolved.length > 0 && <p className={css.apiWarning}>执行前校验：{dependencyState[index]!.future.length > 0 ? '引用了尚未提取的变量 ' + dependencyState[index]!.future.join('、') : '存在未定义变量 ' + dependencyState[index]!.unresolved.join('、')}。</p>}
               <div className={css.editorField}><label>响应断言 JSON（status / header / json）</label><textarea rows={3} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 响应断言'} value={stepEditorDrafts[String(step.id) + ':assertions'] ?? JSON.stringify(step.assertions ?? [], null, 2)} onChange={event => setStepEditorDrafts(previous => ({ ...previous, [String(step.id) + ':assertions']: event.target.value }))} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { assertions: value }); setStepEditorDrafts(previous => { const next = { ...previous }; delete next[String(step.id) + ':assertions']; return next }) } catch { setSettingsMessage('步骤断言 JSON 无效；未保存该编辑。') } }} placeholder='[{"id":"check-status","source":"status","operator":"equals","expected":200}]' /></div>
               <div className={css.editorField}><label>响应变量提取 JSON（JSONPath）</label><textarea rows={2} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 变量提取'} value={stepEditorDrafts[String(step.id) + ':extract'] ?? JSON.stringify(step.extract ?? [], null, 2)} onChange={event => setStepEditorDrafts(previous => ({ ...previous, [String(step.id) + ':extract']: event.target.value }))} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { extract: value }); setStepEditorDrafts(previous => { const next = { ...previous }; delete next[String(step.id) + ':extract']; return next }) } catch { setSettingsMessage('步骤变量提取 JSON 无效；未保存该编辑。') } }} placeholder='[{"name":"token","path":"$.data.token"}]' /></div>
               <p className={css.apiStatus}>后续步骤可在 URL、Header 或 Body 中使用 ${'{'}变量名${'}'}（例如 ${'{'}token${'}'}）；只允许已提取的标量变量。</p>
