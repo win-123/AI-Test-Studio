@@ -81,8 +81,9 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     ? root.run as Record<string, unknown> : root
   const eventsValue = Array.isArray(root.events) ? root.events : runValue.events
   if (!Array.isArray(eventsValue)) return undefined
-  const workflowSnapshot = options.workflowSnapshot && typeof options.workflowSnapshot === 'object' && !Array.isArray(options.workflowSnapshot)
-    ? options.workflowSnapshot as Record<string, unknown> : undefined
+  const workflowSnapshotValue = options.workflowSnapshot ?? root.workflowSnapshot
+  const workflowSnapshot = workflowSnapshotValue && typeof workflowSnapshotValue === 'object' && !Array.isArray(workflowSnapshotValue)
+    ? workflowSnapshotValue as Record<string, unknown> : undefined
   const workflowSteps = Array.isArray(workflowSnapshot?.steps) ? workflowSnapshot.steps : []
   const assetRefs = Array.isArray(workflowSnapshot?.requestAssetRefs) ? workflowSnapshot.requestAssetRefs : []
   const workflowRevisionStatus = typeof runValue.apiWorkflowAssetId !== 'string'
@@ -122,7 +123,9 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
       ? { id: runValue.apiAssetId, version: runValue.apiAssetVersion }
       : undefined
     const assetRef = workflowAssetRef ?? directAssetRef
-    const snapshots = options.requestAssetSnapshots
+    const snapshotMap = options.requestAssetSnapshots ?? (root.requestAssetSnapshots && typeof root.requestAssetSnapshots === 'object'
+      && !Array.isArray(root.requestAssetSnapshots) ? root.requestAssetSnapshots as ApiExecutionHistoryOptions['requestAssetSnapshots'] : undefined)
+    const snapshots = snapshotMap
     const storedAsset = snapshots && Object.prototype.hasOwnProperty.call(snapshots, data.requestId)
       ? snapshots[data.requestId] : undefined
     const assetVersion = typeof assetRef?.version === 'number' ? assetRef.version : undefined
