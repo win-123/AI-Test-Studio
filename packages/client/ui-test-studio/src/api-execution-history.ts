@@ -63,7 +63,7 @@ function findUniqueWorkflowStep(values: unknown[], stepId: string | undefined, r
       const candidate = value as Record<string, unknown>
       if (typeof candidate.stepId !== 'string') continue
       hasStableIdentities = true
-      if (candidate.stepId !== stepId) continue
+      if (candidate.stepId !== stepId || candidate.id !== requestId) continue
       if (match) return undefined
       match = candidate
     }
