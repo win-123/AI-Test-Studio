@@ -1651,6 +1651,8 @@ function JavaAnalysisWorkspace(): ReactNode {
   const [savingRecommendationId, setSavingRecommendationId] = useState('')
   const [savedRecommendationIds, setSavedRecommendationIds] = useState<string[]>([])
   const [recommendationSaveStatus, setRecommendationSaveStatus] = useState('')
+  const [exportingRecommendationId, setExportingRecommendationId] = useState('')
+  const [draftExportStatus, setDraftExportStatus] = useState('')
 
   const selectedProject = projects.find(item => item.id === projectId)
 
@@ -1772,6 +1774,33 @@ function JavaAnalysisWorkspace(): ReactNode {
     } finally { setSavingRecommendationId('') }
   }
 
+  const generateAndExportJavaDraft = async (item: ReturnType<typeof buildJavaTestGapRecommendations>[number]) => {
+    if (!selectedProject?.workspacePath || !result || exportingRecommendationId) return
+    const paths = pathsText.split(/\\r?\\n/).map(path => path.trim()).filter(Boolean)
+    setExportingRecommendationId(item.id)
+    setDraftExportStatus(`正在为 ${item.target} 生成 JUnit 5 草稿…`)
+    try {
+      const generatedResponse = await fetch('/api/test-studio/java/test-drafts/generate', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId: selectedProject.id, paths, recommendation: item }),
+      })
+      const generated = await generatedResponse.json()
+      if (!generatedResponse.ok) throw new Error(generated.error ?? 'JUnit 草稿生成失败')
+      if (!Array.isArray(generated.drafts) || generated.drafts.length === 0) throw new Error('没有生成可导出的 JUnit 草稿')
+      const exportResponse = await fetch('/api/test-studio/java/test-drafts/export', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId: selectedProject.id, drafts: generated.drafts.map((draft: { fileName: string; source: string }) => ({ fileName: draft.fileName, source: draft.source })) }),
+      })
+      const exported = await exportResponse.json()
+      if (!exportResponse.ok) throw new Error(exported.error ?? 'JUnit 草稿导出失败')
+      const files = (exported.files ?? []).map((file: { path: string }) => file.path).join('；')
+      const warnings = generated.drafts.flatMap((draft: { warnings?: string[] }) => draft.warnings ?? [])
+      setDraftExportStatus(`已导出 ${exported.files?.length ?? 0} 个待审核 JUnit 草稿：${files}${warnings.length ? '。注意：' + [...new Set(warnings)].join('；') : ''}`)
+    } catch (error) {
+      setDraftExportStatus(`生成 / 导出失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally { setExportingRecommendationId('') }
+  }
+
   const analyze = async () => {
     const paths = pathsText.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
     if (!projectId) { setMessage('请选择测试项目。'); return }
@@ -1889,6 +1918,7 @@ function JavaAnalysisWorkspace(): ReactNode {
               : <>
                 <p className={css.apiStatus}>生成 {recommendations.length} 条待评审建议。它们是测试设计草稿，不是已生成或已执行的测试用例；业务预期需结合需求确认。</p>
                 {recommendationSaveStatus && <p className={css.apiStatus} role="status">{recommendationSaveStatus}</p>}
+                {draftExportStatus && <p className={css.apiStatus} role="status">{draftExportStatus}</p>}
                 {recommendations.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
                   <span className={css.capabilityDot} />
                   <span>
@@ -1898,6 +1928,7 @@ function JavaAnalysisWorkspace(): ReactNode {
                     <small>证据：{item.evidence.join('；')}</small>
                     <small>{item.rationale}</small>
                     <button className={css.secondaryButton} type="button" disabled={savingRecommendationId !== '' || savedRecommendationIds.includes(item.id)} onClick={() => void saveRecommendationAsScenario(item)}>{savedRecommendationIds.includes(item.id) ? '已保存为测试用例草稿' : savingRecommendationId === item.id ? '保存中…' : '保存为测试用例草稿'}</button>
+                    <button className={css.secondaryButton} type="button" disabled={busy || exportingRecommendationId !== '' || !selectedProject?.workspacePath} onClick={() => void generateAndExportJavaDraft(item)}>{exportingRecommendationId === item.id ? '生成 / 导出中…' : '生成 JUnit 5 并导出到项目'}</button>
                   </span>
                 </article>)}
               </>
