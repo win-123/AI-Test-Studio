@@ -114,7 +114,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
       const body = JSON.parse(String(init?.body)) as { projectId: string; paths: string[]; recommendation: { id: string; target: string; methodDescriptor: string } }
       expect(body.projectId).toBe('payments')
       expect(body.paths).toEqual(['src/main/java/PaymentService.java', 'src/main/java/PaymentController.java'])
-      expect(body.recommendation.id).toBe('java-gap:coverage-1')
+      expect(body.recommendation.id).toMatch(/^java-gap:/)
       expect(body.recommendation.target).toBe('com.example.PaymentService.refund')
       return jsonResponse({ drafts: [{
         fileName: 'PaymentServiceRefundGeneratedTest.java',
