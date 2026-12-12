@@ -21,7 +21,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
-import { resolveApiWorkflowStepIndex } from './api-finding-provenance.js'
+import { resolveApiFindingSource } from './api-finding-source.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -563,33 +563,26 @@ export async function apply(ctx: Context): Promise<void> {
       const failed = data.passed === false || assertions.some(item => item.passed === false)
       if (!failed || (value.assertionId !== undefined && !assertion)) return jsonError('Only a failed step or failed assertion can become a finding.', 409)
       const requestAssetId = String(data.requestId)
-      let requestAssetVersion = run.apiAssetId === requestAssetId ? run.apiAssetVersion : undefined
-      let sourceStepIndex = 0
+      let sourceWorkflow: ReturnType<typeof api_workflow_assets.get> | undefined
       if (run.apiWorkflowAssetId && run.apiWorkflowAssetVersion) {
         const workflowSnapshot = [...api_workflow_asset_history.entries()].map(([, item]) => item)
           .find(item => item.projectId === run.projectId && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
-        const workflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
-        if (!workflow || workflow.projectId !== run.projectId || workflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
-        // Resolve the durable workflow position from the stable step ID carried by the
-        // execution event (or the unique request ID for legacy events). Never persist a renderer-supplied event-array offset as
-        // the workflow step index: event streams may contain non-step events.
-        sourceStepIndex = resolveApiWorkflowStepIndex(workflow.steps as Array<{ id: string; stepId?: string }>, requestAssetId, typeof data.stepId === 'string' ? data.stepId : undefined)
-        if (sourceStepIndex < 0) return jsonError('The failed request is not part of the saved workflow revision.', 409)
-        const ref = workflow.requestAssetRefs.find(item => item.id === requestAssetId)
-        requestAssetVersion = ref?.version
-      } else if (run.apiAssetId !== requestAssetId) {
-        return jsonError('The failed request does not match the saved request asset.', 409)
+        sourceWorkflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
+        if (!sourceWorkflow || sourceWorkflow.projectId !== run.projectId || sourceWorkflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
       }
-      if (!requestAssetVersion) return jsonError('The failed step has no verified saved request asset revision.', 409)
+      const source = resolveApiFindingSource(run, value.projectId, requestAssetId,
+        typeof data.stepId === 'string' ? data.stepId : undefined, sourceWorkflow)
+      if (!source) return jsonError('The failed step does not match its immutable workflow and request asset provenance.', 409)
+      const requestAssetVersion = source.requestAssetVersion
       const requestSnapshot = [...api_request_asset_history.entries()].map(([, item]) => item)
         .find(item => item.projectId === run.projectId && item.assetId === requestAssetId && item.version === requestAssetVersion)
       if (!requestSnapshot) return jsonError('The source request asset revision is unavailable.', 409)
       const now = new Date().toISOString()
       const record = {
         id: 'api-finding-' + randomUUID(), projectId: run.projectId!, executionId: run.id,
-        ...(run.apiWorkflowAssetId ? { apiWorkflowAssetId: run.apiWorkflowAssetId, apiWorkflowAssetVersion: run.apiWorkflowAssetVersion } : {}),
-        requestAssetId, requestAssetVersion, stepIndex: sourceStepIndex,
-        ...(typeof data.stepId === 'string' ? { stepId: data.stepId } : {}),
+        ...(source.apiWorkflowAssetId ? { apiWorkflowAssetId: source.apiWorkflowAssetId, apiWorkflowAssetVersion: source.apiWorkflowAssetVersion } : {}),
+        requestAssetId, requestAssetVersion, stepIndex: source.stepIndex,
+        ...(source.stepId ? { stepId: source.stepId } : {}),
         ...(assertion ? { assertionId: String(assertion.id) } : {}),
         title: typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 240) : `API 步骤失败：${requestSnapshot.snapshot.name}`,
         description: typeof value.description === 'string' ? value.description.slice(0, 4000) : (assertion?.message as string | undefined) ?? run.message,
