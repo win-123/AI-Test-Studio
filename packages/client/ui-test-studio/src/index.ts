@@ -333,10 +333,11 @@ export async function apply(ctx: Context): Promise<void> {
         if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
         if (assetId) {
           const asset = api_request_assets.get(assetId)
-          if (!asset || asset.projectId !== projectId) return jsonError('API request asset was not found.', 404)
+          if (asset && asset.projectId !== projectId) return jsonError('API request asset was not found.', 404)
           const revisions = [...api_request_asset_history.entries()].map(([, item]) => item)
             .filter(item => item.projectId === projectId && item.assetId === assetId)
             .sort((a, b) => b.version - a.version)
+          if (!asset && revisions.length === 0) return jsonError('API request asset history was not found.', 404)
           return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
         }
         const assets = [...api_request_assets.entries()].map(([, item]) => item)
