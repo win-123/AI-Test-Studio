@@ -31,6 +31,31 @@ describe('buildApiExecutionHistoryView', () => {
     })
   })
 
+  it('resolves repeated request asset snapshots by stable workflow step identity', () => {
+    const result = buildApiExecutionHistoryView({
+      run: { id: 'repeated-assets', status: 'passed', apiWorkflowAssetId: 'workflow-1' },
+      events: [
+        { type: 'assertion', data: { requestId: 'shared-request', stepId: 'first-use', passed: true } },
+        { type: 'assertion', data: { requestId: 'shared-request', stepId: 'retry-use', passed: false } },
+      ],
+    }, {
+      workflowSnapshot: {
+        steps: [
+          { id: 'shared-request', stepId: 'first-use', method: 'GET', url: 'https://example.test/first' },
+          { id: 'shared-request', stepId: 'retry-use', method: 'POST', url: 'https://example.test/retry' },
+        ],
+        requestAssetRefs: [{ id: 'shared-request', version: 3 }],
+      },
+      requestAssetSnapshots: {
+        'shared-request': { version: 3, snapshot: { name: 'Shared request', request: { method: 'GET', url: 'https://example.test/shared' } } },
+      },
+    });
+    expect(result?.steps).toMatchObject([
+      { stepId: 'first-use', method: 'GET', url: 'https://example.test/shared', assetVersion: 3 },
+      { stepId: 'retry-use', method: 'GET', url: 'https://example.test/shared', assetVersion: 3 },
+    ]);
+  });
+
   it('compares two complete executions by request step and assertion identity', () => {
     const before = buildApiExecutionHistoryView({ run: { id: 'before', status: 'failed' }, events: [
       { type: 'assertion', data: { requestId: 'login', passed: true, actualStatus: 200, assertions: [{ id: 'token', passed: true, actual: 'present' }] } },
