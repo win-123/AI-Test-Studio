@@ -79,30 +79,21 @@ export function buildApiFindingCorrectionDraftStep(
     || !Array.isArray(request.headers)) return undefined
 
   const original = source.workflowStep ?? {}
-  const originalHeaders = original.headers && typeof original.headers === 'object' && !Array.isArray(original.headers)
-    ? original.headers as Record<string, unknown> : {}
-  const headers: Record<string, unknown> = { ...originalHeaders }
+  const headers: Record<string, unknown> = {}
   for (const item of request.headers) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined
     const header = item as Record<string, unknown>
     if (typeof header.name !== 'string' || typeof header.value !== 'string') return undefined
-    const headerName = header.name
-    const existingName = Object.keys(headers).find(name => name.toLowerCase() === headerName.toLowerCase())
-    if (existingName && existingName !== headerName) {
-      headers[headerName] = headers[existingName]
-      delete headers[existingName]
-    }
     if (header.redacted === true) {
-      const existing = existingName ? headers[existingName] : undefined
-      const reference = secretReference(existing)
-      if (reference) headers[headerName] = { $secret: reference }
-      else if (existing && typeof existing === 'object' && !Array.isArray(existing)
-        && typeof (existing as { $secret?: unknown }).$secret === 'string') headers[headerName] = existing
+      // The request revision is authoritative for request headers. A redacted
+      // value is not safe to replay unless its opaque reference is present.
+      const reference = secretReference(header.value)
+      if (!reference) return undefined
+      headers[header.name] = { $secret: reference }
       continue
     }
-    headers[headerName] = secretReference(header.value)
-      ? { $secret: secretReference(header.value)! }
-      : header.value
+    const reference = secretReference(header.value)
+    headers[header.name] = reference ? { $secret: reference } : header.value
   }
 
   const step: Record<string, unknown> = {
@@ -114,8 +105,19 @@ export function buildApiFindingCorrectionDraftStep(
   }
   const body = request.body
   if (body && typeof body === 'object' && !Array.isArray(body)
-    && typeof (body as { text?: unknown }).text === 'string') {
+    && typeof (body as { text?: unknown }).text === 'string'
+    && (body as { text: string }).text.length > 0) {
     step.body = (body as { text: string }).text
+  } else {
+    delete step.body
+  }
+  const expectedResponse = request.expectedResponse
+  if (expectedResponse && typeof expectedResponse === 'object' && !Array.isArray(expectedResponse)
+    && typeof (expectedResponse as { status?: unknown }).status === 'number'
+    && (expectedResponse as { status: number }).status > 0) {
+    step.expectedStatus = (expectedResponse as { status: number }).status
+  } else {
+    delete step.expectedStatus
   }
   return step as ApiFindingCorrectionDraftStep
 }
