@@ -41,7 +41,7 @@ export async function persistApiAssetRevisionOperations(
       try { await restore() } catch (rollbackError) { rollbackErrors.push(rollbackError) }
     }
     if (rollbackErrors.length) {
-      const failure = new Error('API asset revision batch failed and rollback was incomplete; reconcile the asset and history records before retrying.')
+      const failure = new Error('API persistence operation failed and rollback was incomplete; reconcile the affected domain records before retrying.')
       Object.defineProperty(failure, 'cause', { value: { operationError: error, rollbackErrors } })
       throw failure
     }
