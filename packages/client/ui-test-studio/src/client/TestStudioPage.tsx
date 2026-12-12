@@ -698,7 +698,31 @@ function ApiWorkspace(props: {
         <textarea rows={12} spellCheck={false} aria-label="高级工作流 JSON" value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} />
       </details>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length || !workflowIsSaved} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
-      <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
+      {(() => {
+        if (!workflowOutput) return <p>执行后将在此展示逐步骤报告。</p>
+        let report: { run?: { status?: string; message?: string; total?: number; passed?: number; failed?: number; durationMs?: number }; events?: Array<{ type?: string; status?: string; message?: string; data?: Record<string, unknown> }> } | undefined
+        try { report = JSON.parse(workflowOutput) as typeof report } catch { return <pre>{workflowOutput}</pre> }
+        if (!report?.run || !Array.isArray(report.events)) return <pre>{workflowOutput}</pre>
+        const stepEvents = report.events.filter(event => event.type === 'assertion' && event.data && typeof event.data.requestId === 'string')
+        return <div className={css.capabilityList} aria-label="API 工作流执行报告">
+          <div className={css.panelTitle}><h3>{report.run.status ?? 'unknown'} · {report.run.message ?? '工作流执行结束'}</h3><span>{report.run.passed ?? 0}/{report.run.total ?? stepEvents.length} 通过 · {report.run.durationMs ?? 0} ms</span></div>
+          {stepEvents.map((event, index) => {
+            const data = event.data ?? {}
+            const assertions = Array.isArray(data.assertions) ? data.assertions as Array<{ id?: string; passed?: boolean; message?: string; actual?: unknown; expected?: unknown }> : []
+            const responseHeaders = data.responseHeaders && typeof data.responseHeaders === 'object' ? data.responseHeaders as Record<string, unknown> : {}
+            const responseBody = typeof data.responseBody === 'string' ? data.responseBody : ''
+            const extracted = Array.isArray(data.extractedVariableNames) ? data.extractedVariableNames.filter((name): name is string => typeof name === 'string') : []
+            return <article className={css.panelCard} key={String(data.requestId) + ':' + index}>
+              <div className={css.panelTitle}><h3>步骤 {index + 1} · {String(data.requestId)}</h3><span>{data.passed === true ? '通过' : '失败'} · HTTP {String(data.actualStatus ?? '-')} · {String(data.durationMs ?? 0)} ms</span></div>
+              <p className={css.apiStatus}>断言：{assertions.length} 项 · {assertions.filter(item => item.passed).length} 项通过</p>
+              {assertions.map(item => <p className={item.passed ? css.apiStatus : css.apiWarning} key={item.id ?? item.message}>{item.passed ? '✓' : '✕'} {item.message ?? item.id ?? '断言'} · 实际值：{JSON.stringify(item.actual) ?? 'undefined'}{item.expected !== undefined ? ' · 预期：' + JSON.stringify(item.expected) : ''}</p>)}
+              <p className={css.apiStatus}>提取变量：{extracted.length ? extracted.join('、') : '无（仅显示变量名，不显示值）'}</p>
+              <details><summary>响应详情（已脱敏）</summary><p>响应头</p><pre>{JSON.stringify(responseHeaders, null, 2)}</pre><p>响应体</p><pre>{responseBody || '（空响应）'}</pre></details>
+            </article>
+          })}
+          {report.events.filter(event => event.type === 'error').map((event, index) => <p className={css.apiWarning} key={'error:' + index}>执行错误：{event.message}</p>)}
+        </div>
+      })()}
     </section>
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
