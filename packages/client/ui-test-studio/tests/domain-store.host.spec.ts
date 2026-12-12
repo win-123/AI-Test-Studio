@@ -27,6 +27,7 @@ describe('API finding workflow provenance', () => {
     expect(resolveApiWorkflowStepIndex(workflowSteps, 'request-create-payment')).toBe(1)
     expect(resolveApiWorkflowStepIndex(workflowSteps, 'request-confirm-payment')).toBe(2)
     expect(resolveApiWorkflowStepIndex(workflowSteps, 'request-not-in-workflow')).toBe(-1)
+    expect(resolveApiWorkflowStepIndex([{ id: 'request-duplicate' }, { id: 'request-duplicate' }], 'request-duplicate')).toBe(-1)
   })
 })
 
