@@ -1449,7 +1449,7 @@ export async function apply(ctx: Context): Promise<void> {
         if (Array.isArray(assetRequest.headers)) {
           for (const header of assetRequest.headers) {
             if (!isRecord(header) || header.redacted === true || typeof header.name !== 'string' || typeof header.value !== 'string') continue
-            const secret = /^\\{\\{secret:([a-z0-9-]+)\\}\\}$/.exec(header.value)
+            const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
             expectedHeaders[header.name] = secret ? { $secret: secret[1] } : header.value
           }
         }
