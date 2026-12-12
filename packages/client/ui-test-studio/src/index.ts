@@ -628,7 +628,8 @@ export async function apply(ctx: Context): Promise<void> {
           || !Number.isInteger(reference.version) || Number(reference.version) < 1) {
           return jsonError('A historical workflow step has no valid request asset version reference.', 422)
         }
-        let restoredRef = restoredBySource.get(reference.id)
+        const sourceReferenceKey = reference.id + '@' + reference.version
+        let restoredRef = restoredBySource.get(sourceReferenceKey)
         if (!restoredRef) {
           const requestRevision = [...api_request_asset_history.entries()].map(([, item]) => item)
             .find(item => item.projectId === value.projectId && item.assetId === reference.id && item.version === reference.version)
@@ -649,7 +650,7 @@ export async function apply(ctx: Context): Promise<void> {
           if (!parsed.success) return jsonError('A referenced historical request failed durable validation.', 422)
           restoredRequests.push({ id, record: parsed.data })
           restoredRef = { id, version: 1 }
-          restoredBySource.set(reference.id, restoredRef)
+          restoredBySource.set(sourceReferenceKey, restoredRef)
         }
         const originalRequest = restoredRequests.find(item => item.id === restoredRef!.id)?.record
         if (!isRecord(originalRequest) || !isRecord(originalRequest.request)) return jsonError('Unable to resolve restored request draft.', 422)
