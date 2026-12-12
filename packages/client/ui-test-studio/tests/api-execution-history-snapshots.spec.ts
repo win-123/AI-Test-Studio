@@ -11,6 +11,28 @@ describe('resolveApiExecutionHistorySnapshots', () => {
     expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }, workflows, requests))
       .toMatchObject({ status: 'available', workflowSnapshot: workflow, requestAssetSnapshots: { 'req-1': { version: 2, snapshot: request } } })
   })
+  it('resolves embedded execution snapshots after source asset history is unavailable', () => {
+    const run = { projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 }
+    const result = resolveApiExecutionHistorySnapshots(run, [
+      { projectId: 'p-1', assetId: 'wf-1', version: 4, snapshot: workflow },
+    ], [
+      { projectId: 'p-1', assetId: 'req-1', version: 2, snapshot: request },
+    ])
+    expect(result).toMatchObject({
+      status: 'available',
+      workflowSnapshot: workflow,
+      requestAssetSnapshots: { 'req-1': { version: 2, snapshot: request } },
+    })
+  })
+  it('rejects embedded request snapshots that do not match the workflow pin', () => {
+    const mismatched = { ...request, version: 3 }
+    expect(resolveApiExecutionHistorySnapshots(
+      { projectId: 'p-1', apiWorkflowAssetId: 'wf-1', apiWorkflowAssetVersion: 4 },
+      [{ projectId: 'p-1', assetId: 'wf-1', version: 4, snapshot: workflow }],
+      [{ projectId: 'p-1', assetId: 'req-1', version: 2, snapshot: mismatched }],
+    ).status).toBe('invalid')
+  })
+
   it('keeps scenario-only execution history available without API asset references', () => {
     expect(resolveApiExecutionHistorySnapshots({ projectId: 'p-1' }, [], []))
       .toEqual({ status: 'available', requestAssetSnapshots: {} })
