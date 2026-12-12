@@ -349,10 +349,13 @@ function ApiWorkspace(props: {
     if (!projectId || !props.requests.length) { setSettingsMessage('请选择项目并至少准备一个 API 请求。'); return }
     setAssetBusy(true)
     try {
-      const sourceType = props.requests.some(item => item.source?.format === 'openapi') ? 'openapi'
-        : props.requests.some(item => item.source?.format === 'har') ? 'har' : 'manual'
+      const sourceType = props.requests.every(item => item.source.format === 'har' && item.source.entryIndex < 0) ? 'manual'
+        : props.requests.some(item => item.source.format === 'openapi') ? 'openapi' : 'har'
       const response = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId, collectionId, sourceType, sourceMetadata: { importedCount: props.requests.length }, requests: props.requests }) })
+        body: JSON.stringify({ projectId, collectionId, sourceType, sourceMetadata: {
+          importedCount: props.requests.length,
+          sourceReferences: props.requests.map(item => ({ requestId: item.id, ...item.source })),
+        }, requests: props.requests }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存 API 请求集合失败')
       setRequestAssets(result.assets ?? [])
