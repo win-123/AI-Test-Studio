@@ -54,6 +54,32 @@ describe('buildApiExecutionHistoryView', () => {
     expect(buildApiExecutionRunDiff(undefined, after)).toBeUndefined()
   })
 
+  it('keeps repeated executions of the same request as separate diff occurrences', () => {
+    const before = buildApiExecutionHistoryView({ run: { id: 'repeat-before', status: 'failed' }, events: [
+      { type: 'assertion', data: { requestId: 'refresh-token', passed: true, actualStatus: 200,
+        assertions: [{ id: 'rotated', passed: true, actual: 'token-1' }] } },
+      { type: 'assertion', data: { requestId: 'refresh-token', passed: false, actualStatus: 500,
+        assertions: [{ id: 'rotated', passed: false, actual: 'expired' }] } },
+    ] })
+    const after = buildApiExecutionHistoryView({ run: { id: 'repeat-after', status: 'passed' }, events: [
+      { type: 'assertion', data: { requestId: 'refresh-token', passed: true, actualStatus: 200,
+        assertions: [{ id: 'rotated', passed: true, actual: 'token-2' }] } },
+      { type: 'assertion', data: { requestId: 'refresh-token', passed: true, actualStatus: 200,
+        assertions: [{ id: 'rotated', passed: true, actual: 'token-3' }] } },
+    ] })
+
+    expect(before?.steps.map(step => step.occurrence)).toEqual([1, 2])
+    expect(after?.steps.map(step => step.occurrence)).toEqual([1, 2])
+    const diff = buildApiExecutionRunDiff(before, after)
+    expect(diff?.steps).toHaveLength(2)
+    expect(diff?.steps).toMatchObject([
+      { requestId: 'refresh-token', occurrence: 1, statusChanged: false,
+        assertions: [{ id: 'rotated', changed: true }] },
+      { requestId: 'refresh-token', occurrence: 2, statusChanged: true,
+        assertions: [{ id: 'rotated', changed: true }] },
+    ])
+  })
+
   it('fails closed when workflow or request asset identities are duplicated', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'run-ambiguous', status: 'failed', apiWorkflowAssetId: 'workflow-1' },
