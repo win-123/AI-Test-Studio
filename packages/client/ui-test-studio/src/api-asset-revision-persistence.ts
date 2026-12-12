@@ -27,16 +27,16 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
     for (const item of writes) {
       const previousAsset = assets.get(item.assetId)
       const previousHistory = history.get(item.historyId)
-      await history.put(item.historyId, item.history)
       rollback.push(async () => {
         if (previousHistory === undefined) await history.delete(item.historyId)
         else await history.put(item.historyId, previousHistory)
       })
-      await assets.put(item.assetId, item.asset)
+      await history.put(item.historyId, item.history)
       rollback.push(async () => {
         if (previousAsset === undefined) await assets.delete(item.assetId)
         else await assets.put(item.assetId, previousAsset)
       })
+      await assets.put(item.assetId, item.asset)
     }
   } catch (error) {
     const rollbackErrors: unknown[] = []
