@@ -19,3 +19,5 @@ export * from './cross-method-return-flow.js';
 export * from './field-access-flow.js';
 
 export * from './field-state-flow.js';
+
+export * from './object-instance-flow.js';
