@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from '../src/api-execution-recovery.js'
+import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions, shouldMarkApiExecutionInterrupted } from '../src/api-execution-recovery.js'
 
 describe('recoverAbandonedApiExecutions', () => {
   it('marks only running records interrupted and preserves execution evidence', () => {
@@ -113,5 +113,16 @@ describe('createApiExecutionRecoveryOnce', () => {
     await expect(once()).rejects.toThrow('storage unavailable')
     await expect(once()).resolves.toBeUndefined()
     expect(calls).toBe(2)
+  })
+})
+
+
+describe('shouldMarkApiExecutionInterrupted', () => {
+  it('allows interruption only while the durable record is still running', () => {
+    expect(shouldMarkApiExecutionInterrupted({ status: 'running' })).toBe(true)
+    expect(shouldMarkApiExecutionInterrupted({ status: 'passed' })).toBe(false)
+    expect(shouldMarkApiExecutionInterrupted({ status: 'failed' })).toBe(false)
+    expect(shouldMarkApiExecutionInterrupted({ status: 'interrupted' })).toBe(false)
+    expect(shouldMarkApiExecutionInterrupted(undefined)).toBe(false)
   })
 })
