@@ -208,6 +208,8 @@ export function parseJavaSource(
     }
     const validStringArray = (value: unknown): boolean =>
       value === undefined || (Array.isArray(value) && value.every(item => typeof item === 'string'));
+    const validOptionalStringArray = (value: unknown): boolean =>
+      value === undefined || (Array.isArray(value) && value.every(item => typeof item === 'string'));
     const validOptionalString = (value: unknown): boolean =>
       value === undefined || value === null || typeof value === 'string';
     const validOptionalBoolean = (value: unknown): boolean =>
