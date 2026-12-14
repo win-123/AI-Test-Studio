@@ -29,7 +29,7 @@ import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-rev
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
-import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from './api-execution-recovery.js'
+import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions, shouldMarkApiExecutionInterrupted } from './api-execution-recovery.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -2148,7 +2148,12 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.'
-      if (interruptedExecution && executionStartedPersisted) {
+      // A later failure (for example, optional history pruning) must never
+      // roll a successfully persisted terminal result back to interrupted.
+      const persistedExecution = interruptedExecution && executionStartedPersisted
+        ? executions.get(interruptedExecution.id)
+        : undefined
+      if (interruptedExecution && executionStartedPersisted && shouldMarkApiExecutionInterrupted(persistedExecution)) {
         const finishedAt = new Date().toISOString()
         const passedSteps = Math.min(expectedExecutionSteps, executionEvents.filter(event =>
           event.type === 'assertion' && isRecord(event.data) && event.data.passed === true,
