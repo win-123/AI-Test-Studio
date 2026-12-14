@@ -206,6 +206,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               targetQualifiedName: 'com.example.AuditService.record',
               bindings: [{ index: 0, parameterName: 'event', parameterType: 'String', argumentExpression: 'request.event()', argumentType: null, evidence: 'source-expression' }],
             }],
+            dataFlowRelations: [{
+              id: 'fact-normalized', kind: 'variable-initializer', targetIdentifier: 'normalized',
+              sourceIdentifiers: ['orderId'], expression: 'orderId.trim()', sourcePath: 'src/main/java/PaymentService.java',
+              startLine: 18, endLine: 18, evidence: 'tree-sitter-syntax',
+            }],
           },
         }],
       })
@@ -239,6 +244,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText('可达调用链：com.example.PaymentService.refund → com.example.PaymentService.save')).toBeTruthy()
   expect(screen.getByText(/参数传递：com\.example\.PaymentService\.refund → com\.example\.PaymentService\.save · request\.id\(\) → orderId/)).toBeTruthy()
   expect(screen.getByText(/候选参数映射（实参类型证据不足）：com\.example\.PaymentService\.refund → com\.example\.AuditService\.record · request\.event\(\) → event/)).toBeTruthy()
+  expect(screen.getByText(/数据依赖（变量初始化）：normalized ← orderId · src\/main\/java\/PaymentService\.java:18-18/)).toBeTruthy()
   expect(screen.getByText(/src\/main\/java\/PaymentService\.java:13/)).toBeTruthy()
   expect(screen.getByText(/external-or-dynamic-receiver/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-analysis', expect.any(Object))
