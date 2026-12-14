@@ -2222,6 +2222,13 @@ type JavaAnalysisResult = {
         bindingKind: 'allocation' | 'alias' | 'parameter'
         confidence: 'resolved-local-constructor-binding' | 'resolved-local-alias-binding' | 'resolved-cross-method-parameter-binding'
       }>
+      springDependencyFacts?: Array<{
+        id: string; ownerQualifiedName: string; dependencyName: string; dependencyType: string
+        injectionKind: 'field' | 'constructor' | 'resource'; injectionAnnotation: string
+        sourcePath: string; startLine: number; endLine: number
+        resolution: 'resolved' | 'ambiguous' | 'unresolved'
+        targetTypeQualifiedName?: string; implementationDeclarationIds: string[]; evidence: string
+      }>
     }
   }>
 }
@@ -2554,6 +2561,7 @@ function JavaAnalysisWorkspace(): ReactNode {
               {!!endpoint.callChain?.dataFlowRelations?.length && endpoint.callChain.dataFlowRelations.map(relation => <small key={relation.id}>数据依赖（{relation.kind === 'variable-initializer' ? '变量初始化' : relation.kind === 'variable-assignment' ? '变量赋值' : '返回值'}）：{relation.targetIdentifier ? `${relation.targetIdentifier} ← ` : 'return ← '}{relation.sourceIdentifiers.join('、') || '无可识别变量引用'} · {relation.sourcePath}:{relation.startLine}-{relation.endLine}</small>)}
               {!!endpoint.callChain?.fieldStateFlows?.length && endpoint.callChain.fieldStateFlows.map(flow => <small key={flow.id}>候选字段状态关联：{flow.ownerQualifiedName}.{flow.fieldName}{flow.objectInstanceId ? '（同一局部构造分配点）' : ''} · {flow.writerMethod}（{flow.writerPath}:{flow.writerLine}）→ {flow.readerMethod}（{flow.readerPath}:{flow.readerLine}）· {flow.limitation === 'aliasing-and-control-flow-unresolved' ? '变量别名、重赋值及执行顺序尚未确认' : '同一对象实例及执行顺序尚未确认'}</small>)}
               {!!endpoint.callChain?.objectInstanceFacts?.length && endpoint.callChain.objectInstanceFacts.map(fact => <small key={fact.id}>对象变量绑定：{fact.methodName} · {fact.variableName} : {fact.declaredType} = {fact.bindingKind === 'allocation' ? `new ${fact.allocatedType}` : fact.bindingKind === 'alias' ? `别名引用 ${fact.allocatedType}` : `方法参数接收 ${fact.allocatedType}`} · {fact.sourcePath}:{fact.startLine}-{fact.endLine} · {fact.bindingKind === 'alias' ? '局部简单赋值别名已关联；后续重赋值按位置失效' : fact.bindingKind === 'parameter' ? '已解析调用实参与目标方法形参；复用调用方对象身份' : '构造分配点已定位'}</small>)}
+              {!!endpoint.callChain?.springDependencyFacts?.length && endpoint.callChain.springDependencyFacts.map(fact => <small key={fact.id}>Spring 依赖注入：{fact.ownerQualifiedName}.{fact.dependencyName} : {fact.dependencyType} · {fact.injectionKind === 'constructor' ? '构造器注入' : fact.injectionKind === 'resource' ? '@Resource 字段注入' : '字段注入'}（{fact.injectionAnnotation}）· {fact.resolution === 'resolved' ? `目标类型已定位：${fact.targetTypeQualifiedName}` : fact.resolution === 'ambiguous' ? '目标类型存在歧义' : '目标类型未在当前分析文件中找到'} · ${fact.implementationDeclarationIds.length} 个实现类候选 · ${fact.sourcePath}:${fact.startLine}-${fact.endLine}</small>)}
               {!!endpoint.callChain?.fieldAccessFacts?.length && endpoint.callChain.fieldAccessFacts.map(fact => <small key={fact.id}>字段{fact.access === 'read' ? '读取' : fact.access === 'write' ? '写入' : '读写'}：{fact.ownerQualifiedName ?? '未知所属类'}.{fact.receiverExpression}.{fact.fieldName} · {fact.confidence === 'declared-on-current-class' ? '当前类声明已匹配' : fact.confidence === 'resolved-local-object-instance' ? `接收对象已定位：${fact.receiverType ?? '未知类型'}` : '仅语法证据'} · {fact.sourcePath}:{fact.startLine}-{fact.endLine}</small>)}
               {!!endpoint.callChain?.crossMethodReturnFlows?.length && endpoint.callChain.crossMethodReturnFlows.map(flow => <small key={flow.id}>{flow.confidence === 'resolved' ? '跨方法返回值：' : '候选返回值关联：'}{flow.callee} return {flow.returnedExpression} → {flow.caller}.{flow.receiverVariable} · {flow.calleePath}:{flow.calleeLine} → {flow.callerPath}:{flow.callerLine}</small>)}
               {!!endpoint.callChain?.crossMethodDataFlows?.length && endpoint.callChain.crossMethodDataFlows.map(flow => <small key={flow.id}>{flow.confidence === 'resolved' ? '跨方法数据依赖：' : '候选跨方法数据依赖：'}{flow.caller} 实参 {flow.argumentExpression ?? '未知'} → {flow.callee}.{flow.parameterName} → {flow.targetIdentifier ?? 'return'} ← {flow.sourceIdentifiers.join('、') || '无可识别变量引用'} · {flow.sourcePath}:{flow.startLine}-{flow.endLine}</small>)}
