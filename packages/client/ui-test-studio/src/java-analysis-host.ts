@@ -121,7 +121,7 @@ export async function handleJavaAnalysisRequest(
       callGraph,
       endpoints: endpoints.map((endpoint, index) => {
         const callChain = endpointCallChains[index]!
-        const edgeIds = new Set(callChain?.edges.map(edge => edge.id) ?? [])
+        const edgeIds = new Set([...callChain.edges, ...callChain.unresolvedEdges].map(edge => edge.id))
         return { ...endpoint, callChain: { ...callChain, parameterFlows: parameterFlows.filter(flow => edgeIds.has(flow.edgeId)) } }
       }),
     }
