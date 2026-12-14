@@ -91,7 +91,6 @@ describe('Java source-local call graph', () => {
   it('resolves method calls through explicitly injected Spring fields', () => {
     const controller = source()
     const owner = controller.declarations[0]!
-    const caller = controller.declarations[1]!
     const call = controller.callSites[0]!
     call.receiver = 'this.orderService'
     call.name = 'work'
