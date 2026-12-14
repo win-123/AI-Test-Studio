@@ -2175,6 +2175,12 @@ type JavaAnalysisResult = {
     id: string; httpMethod: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'ANY'
     path: string; qualifiedName: string; declarationId: string; sourcePath: string
     startLine: number; endLine: number; evidence: string[]
+    callChain?: {
+      root: { id: string; qualifiedName: string } | null
+      nodes: Array<{ id: string; path: string; name: string; qualifiedName: string }>
+      edges: Array<{ id: string; sourceId: string; targetId: string | null; resolution: string }>
+      unresolvedEdges: Array<{ id: string; sourceId: string; resolution: string; reason: string }>
+    }
   }>
 }
 
@@ -2500,7 +2506,10 @@ function JavaAnalysisWorkspace(): ReactNode {
         {!result.endpoints?.length ? <p className={css.apiStatus}>当前所选源码未识别到明确的 Spring MVC 路由注解；自定义组合注解和其他 Web 框架暂不推断。</p> : <div className={css.capabilityList}>
           {result.endpoints.map(endpoint => <article className={css.historyItem} key={endpoint.id}>
             <span className={css.capabilityDot} />
-            <span><strong>{endpoint.httpMethod} {endpoint.path}</strong><small>{endpoint.qualifiedName} · {endpoint.sourcePath}:{endpoint.startLine}-{endpoint.endLine}</small><small>{endpoint.evidence.join(' · ')}</small></span>
+            <span><strong>{endpoint.httpMethod} {endpoint.path}</strong><small>{endpoint.qualifiedName} · {endpoint.sourcePath}:{endpoint.startLine}-{endpoint.endLine}</small><small>{endpoint.evidence.join(' · ')}</small>
+              {endpoint.callChain?.nodes.length ? <small>可达调用链：{endpoint.callChain.nodes.map(item => item.qualifiedName).join(' → ')}</small> : <small>尚无已解析的下游本地调用</small>}
+              {!!endpoint.callChain?.unresolvedEdges.length && <small>未解析调用：{endpoint.callChain.unresolvedEdges.length}（不计入可达链路）</small>}
+            </span>
           </article>)}
         </div>}
       </section>
