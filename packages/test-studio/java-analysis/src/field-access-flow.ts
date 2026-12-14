@@ -104,7 +104,9 @@ export function extractJavaFieldAccessFacts(
         const matchingInstances = instances.filter(item =>
           item.sourcePath === source.path
           && item.declarationId === fact.declarationId
-          && item.variableName === receiverExpression)
+          && item.variableName === receiverExpression
+          && item.startOffset <= fact.range.startOffset
+          && fact.range.startOffset < item.endOffset)
         if (matchingInstances.length === 1) {
           const instance = matchingInstances[0]!
           const simpleType = instance.allocatedType.split('<', 1)[0]!.split('.').pop()!
