@@ -58,3 +58,18 @@ export function createInterruptedApiExecutionEvents(
     .slice(0, 149)
   return [...partial, { type: 'error', message: message.slice(0, 2000), at }]
 }
+
+
+/** Share one startup recovery pass across concurrent plugin initializations in this Host process. */
+export function createApiExecutionRecoveryOnce(recover: () => Promise<void>): () => Promise<void> {
+  let pending: Promise<void> | undefined
+  return () => {
+    if (!pending) {
+      pending = recover().catch(error => {
+        pending = undefined
+        throw error
+      })
+    }
+    return pending
+  }
+}
