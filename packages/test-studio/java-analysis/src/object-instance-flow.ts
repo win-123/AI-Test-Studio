@@ -12,13 +12,14 @@ export interface JavaObjectInstanceFact {
   startLine: number
   endLine: number
   confidence: 'resolved-local-constructor-binding'
-  evidence: 'variable-declarator-contains-object-creation'
+  evidence: 'typed-variable-declarator-contains-object-creation'
 }
 
 /**
  * Bind a local variable declarator to one constructor call contained in its CST
- * range. Declared and allocated types must match exactly, except for local var.
- * This is an allocation-site identity, not proof of runtime identity after aliasing.
+ * range. The declared type comes from the enclosing local_variable_declaration
+ * AST node, not from the variable_declarator text (which omits the type).
+ * This identifies an allocation site, not runtime identity after aliasing.
  */
 export function traceJavaObjectInstanceFacts(
   sources: readonly JavaParsedSource[],
@@ -27,15 +28,14 @@ export function traceJavaObjectInstanceFacts(
   for (const source of sources) {
     const declarations = new Map(source.declarations.map(item => [item.id, item]))
     for (const fact of source.dataFlowFacts ?? []) {
-      if (fact.kind !== 'variable-declaration' || !fact.declarationId) continue
+      if (fact.kind !== 'variable-declaration' || !fact.declarationId || !fact.declaredType) continue
       const method = declarations.get(fact.declarationId)
       if (!method) continue
       const text = fact.expression.trim().replace(/;$/, '').trim()
       const left = text.split('=', 1)[0]?.trim() ?? ''
-      const leftMatch = left.match(/^(?:(?:final)\s+)*(?<type>[\w.$<>?,\s\[\]]+?)\s+(?<name>[A-Za-z_$][\w$]*)$/)
-      const variableName = leftMatch?.groups?.name
-      const declaredType = leftMatch?.groups?.type?.trim().replace(/\s+/g, ' ')
-      if (!variableName || !declaredType || !text.includes('=')) continue
+      const variableName = left.match(/^[A-Za-z_$][\w$]*$/)?.[0]
+      const declaredType = fact.declaredType.trim().replace(/\s+/g, ' ')
+      if (!variableName || !text.includes('=')) continue
 
       const creations = source.callSites.filter(call =>
         call.kind === 'objectCreationExpression'
@@ -60,7 +60,7 @@ export function traceJavaObjectInstanceFacts(
         startLine: fact.range.startLine,
         endLine: fact.range.endLine,
         confidence: 'resolved-local-constructor-binding',
-        evidence: 'variable-declarator-contains-object-creation',
+        evidence: 'typed-variable-declarator-contains-object-creation',
       })
     }
   }
