@@ -115,6 +115,7 @@ export async function handleJavaAnalysisRequest(
     const endpointCallChains = traceJavaEndpointCallChains(endpoints, callGraph)
     const parameterFlows = mapJavaCallArgumentsToParameters(parsedSources, callGraph)
     const dataFlowRelations = extractJavaDataFlowRelations(parsedSources)
+    const crossMethodDataFlows = traceJavaCrossMethodDataFlows(parameterFlows, dataFlowRelations)
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
