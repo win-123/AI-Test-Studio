@@ -2050,7 +2050,7 @@ export async function apply(ctx: Context): Promise<void> {
         const historyRecords = [...executions.entries()].map(([id, item]) => ({ id, startedAt: item.startedAt }))
         const protectedExecutionIds = new Set<string>()
         for (const [, finding] of api_test_findings.entries()) protectedExecutionIds.add(finding.executionId)
-        for (const [, item] of historyRecords.length ? executions.entries() : []) {
+        for (const [, item] of executions.entries()) {
           if (item.comparisonOfExecutionId) protectedExecutionIds.add(item.comparisonOfExecutionId)
         }
         const pruneIds = selectApiExecutionHistoryPruneCandidates(historyRecords, {
