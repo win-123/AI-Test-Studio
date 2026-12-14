@@ -1921,6 +1921,7 @@ export async function apply(ctx: Context): Promise<void> {
       apiWorkflowRequestSnapshots?: StoredRun['apiWorkflowRequestSnapshots']
     } | undefined
     let executionEvents: JsonRecord[] = []
+    let expectedExecutionSteps = 0
     try {
       const value = await readJson(request)
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
@@ -2008,6 +2009,7 @@ export async function apply(ctx: Context): Promise<void> {
       const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
       if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
       const executionId = `api-${randomUUID()}`
+      expectedExecutionSteps = value.steps.length
       interruptedExecution = {
         id: executionId,
         ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
@@ -2111,6 +2113,9 @@ export async function apply(ctx: Context): Promise<void> {
       const message = error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.'
       if (interruptedExecution && !executions.get(interruptedExecution.id)) {
         const safeEvents = executionEvents.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 149)
+        const passedSteps = executionEvents.filter(event =>
+          event.type === 'assertion' && isRecord(event.data) && event.data.passed === true,
+        ).length
         const interruptedRun: StoredRun = {
           ...interruptedExecution,
           id: interruptedExecution.id,
@@ -2118,9 +2123,9 @@ export async function apply(ctx: Context): Promise<void> {
           startedAt,
           finishedAt: new Date().toISOString(),
           durationMs: Math.max(0, Date.now() - started),
-          total: Array.isArray(executionEvents) ? executionEvents.filter(event => event.type === 'assertion').length : 0,
-          passed: 0,
-          failed: 1,
+          total: expectedExecutionSteps,
+          passed: passedSteps,
+          failed: Math.max(1, expectedExecutionSteps - passedSteps),
           message: message.slice(0, 2000),
           events: [...safeEvents, { type: 'error', message: message.slice(0, 2000), at: new Date().toISOString() }],
         }
