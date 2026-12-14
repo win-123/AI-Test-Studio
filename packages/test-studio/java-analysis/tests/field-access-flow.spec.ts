@@ -146,7 +146,8 @@ describe('extractJavaFieldAccessFacts', () => {
     const instances = [{
       id: 'allocation-service', variableName: 'service', declaredType: 'AuditService', allocatedType: 'AuditService',
       creationCallSiteId: 'new-audit', declarationId: 'method-update', methodName: 'update',
-      sourcePath: source.path, startLine: 4, endLine: 4,
+      sourcePath: source.path, startOffset: 30, endOffset: 200, startLine: 4, endLine: 4,
+      bindingKind: 'allocation' as const,
       confidence: 'resolved-local-constructor-binding' as const,
       evidence: 'typed-variable-declarator-contains-object-creation' as const,
     }]
@@ -155,6 +156,44 @@ describe('extractJavaFieldAccessFacts', () => {
       objectInstanceId: 'allocation-service', ownerQualifiedName: 'com.acme.AuditService',
       fieldName: 'status', confidence: 'resolved-local-object-instance',
       evidence: 'local-allocation-site-and-field-declaration',
+    })
+  })
+
+  it('resolves a live alias and stops resolving it after reassignment', () => {
+    const withTargetType = {
+      ...source,
+      declarations: [...source.declarations,
+        { id: 'class-audit', kind: 'classDeclaration' as const, name: 'AuditService', ownerId: null,
+          qualifiedName: 'com.acme.AuditService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 } },
+        { id: 'field-audit-status', kind: 'fieldDeclaration' as const, name: 'status', ownerId: 'class-audit',
+          qualifiedName: 'com.acme.AuditService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 220, endOffset: 230, startLine: 15, endLine: 15 } },
+      ],
+      dataFlowFacts: [
+        { id: 'alias-status', declarationId: 'method-update', kind: 'field-access' as const,
+          syntaxType: 'field_access', expression: 'copy.status',
+          range: { startOffset: 90, endOffset: 102, startLine: 8, endLine: 8 } },
+        { id: 'reassigned-status', declarationId: 'method-update', kind: 'field-access' as const,
+          syntaxType: 'field_access', expression: 'copy.status',
+          range: { startOffset: 170, endOffset: 182, startLine: 10, endLine: 10 } },
+      ],
+    }
+    const instances = [{
+      id: 'alias-copy', variableName: 'copy', declaredType: 'AuditService', allocatedType: 'AuditService',
+      creationCallSiteId: 'new-audit', declarationId: 'method-update', methodName: 'update',
+      sourcePath: source.path, startOffset: 80, endOffset: 150, startLine: 7, endLine: 9,
+      bindingKind: 'alias' as const,
+      confidence: 'resolved-local-alias-binding' as const,
+      evidence: 'same-method-simple-identifier-assignment' as const,
+    }]
+    const facts = extractJavaFieldAccessFacts([withTargetType], instances)
+    expect(facts).toHaveLength(1)
+    expect(facts[0]).toMatchObject({
+      id: 'alias-status', objectInstanceId: 'alias-copy',
+      confidence: 'resolved-local-object-instance',
     })
   })
 
