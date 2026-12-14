@@ -113,6 +113,8 @@ export interface JavaCallSite {
   argumentTypes?: (string | null)[];
   /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
   argumentExpressions?: string[];
+  /** Exact identifier range for the invoked/constructed name when exposed by the CST. */
+  nameRange?: JavaSourceRange;
   range: JavaSourceRange;
 }
 
@@ -336,6 +338,7 @@ export function parseJavaSource(
         argumentCount: node.argumentCount ?? null,
         ...(node.argumentTypes === undefined ? {} : { argumentTypes: [...node.argumentTypes] }),
         ...(node.argumentExpressions === undefined ? {} : { argumentExpressions: [...node.argumentExpressions] }),
+        ...(node.nameRange === undefined ? {} : { nameRange: node.nameRange }),
         range: node.range,
       });
     }
