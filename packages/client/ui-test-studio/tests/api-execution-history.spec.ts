@@ -2,6 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { buildApiExecutionHistoryView, buildApiExecutionRunDiff } from '../src/api-execution-history.js'
 
 describe('buildApiExecutionHistoryView', () => {
+  it('preserves interrupted execution status and failure evidence', () => {
+    const result = buildApiExecutionHistoryView({
+      run: {
+        id: 'api-interrupted', status: 'interrupted',
+        startedAt: '2026-12-14T00:00:00.000Z',
+        finishedAt: '2026-12-14T00:00:05.000Z',
+        durationMs: 5000, total: 1, passed: 0, failed: 1,
+        message: 'Execution aborted by caller',
+      },
+      events: [
+        { type: 'assertion', data: { requestId: 'payment', passed: false, actualStatus: 0 } },
+        { type: 'error', message: 'Execution aborted by caller' },
+      ],
+    })
+    expect(result).toMatchObject({
+      id: 'api-interrupted',
+      status: 'interrupted',
+      failed: 1,
+      steps: [{ requestId: 'payment', passed: false }],
+    })
+  })
+
   it('restores exact request asset snapshots for each workflow step', () => {
     const result = buildApiExecutionHistoryView({
       run: { id: 'run-1', status: 'failed', startedAt: '2026-12-12T00:00:00.000Z', durationMs: 42,
