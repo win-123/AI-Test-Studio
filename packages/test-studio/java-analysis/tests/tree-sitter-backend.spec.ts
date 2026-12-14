@@ -69,7 +69,10 @@ describe('Tree-sitter Java backend mapping', () => {
     const creation = node('object_creation_expression', 'new Request(id)', creationStart,
       creationStart + 'new Request(id)'.length, [createdType, createdArgs],
       { type: createdType, arguments: createdArgs });
-    const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation]);
+    const variableDeclarator = node('variable_declarator', 'normalized = id.trim()', methodStart + 5, methodStart + 27);
+    const assignment = node('assignment_expression', 'normalized = request.id()', methodStart + 28, methodStart + 54);
+    const returnStatement = node('return_statement', 'return normalized;', methodStart + 55, methodStart + 73);
+    const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation, variableDeclarator, assignment, returnStatement]);
     const method = node('method_declaration', sourceText.slice(methodStart, classEnd - 1), methodStart, classEnd - 1,
       [returnType, methodName, parameterList, body], { name: methodName, type: returnType, parameters: parameterList });
     const baseTypeStart = at('BasePay', classStart);
@@ -107,6 +110,11 @@ describe('Tree-sitter Java backend mapping', () => {
       kind: 'objectCreationExpression', name: 'Request', argumentCount: 1,
       callerDeclarationId: result.declarations[1]?.id,
     });
+    expect(result.dataFlowFacts).toMatchObject([
+      { kind: 'variable-declaration', syntaxType: 'variable_declarator', expression: 'normalized = id.trim()', declarationId: result.declarations[1]?.id },
+      { kind: 'assignment', syntaxType: 'assignment_expression', expression: 'normalized = request.id()', declarationId: result.declarations[1]?.id },
+      { kind: 'return', syntaxType: 'return_statement', expression: 'return normalized;', declarationId: result.declarations[1]?.id },
+    ]);
     expect(result.diagnostics).toEqual([]);
   });
 
