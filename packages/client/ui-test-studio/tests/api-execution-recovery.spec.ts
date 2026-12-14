@@ -38,6 +38,29 @@ describe('recoverAbandonedApiExecutions', () => {
   })
 })
 
+
+
+  it('clamps persisted pass counters to the planned total during recovery', () => {
+    const running = {
+      id: 'api-counter-drift', status: 'running', startedAt: '2026-12-14T00:00:00.000Z',
+      finishedAt: '', durationMs: 0, total: 2, passed: 9, failed: 0, message: '',
+      events: [],
+    }
+    const recovered = recoverAbandonedApiExecutions([running], '2026-12-14T00:00:03.000Z').records[0]!
+    expect(recovered).toMatchObject({ total: 2, passed: 2, failed: 1, status: 'interrupted' })
+    expect(recovered.passed).toBeLessThanOrEqual(recovered.total)
+  })
+
+  it('does not allow a negative pass counter to inflate failed counts', () => {
+    const running = {
+      id: 'api-negative-counter', status: 'running', startedAt: '2026-12-14T00:00:00.000Z',
+      finishedAt: '', durationMs: 0, total: 3, passed: -4, failed: 0, message: '',
+      events: [],
+    }
+    const recovered = recoverAbandonedApiExecutions([running], '2026-12-14T00:00:03.000Z').records[0]!
+    expect(recovered).toMatchObject({ total: 3, passed: 0, failed: 3, status: 'interrupted' })
+  })
+
 describe('createInterruptedApiExecutionEvents', () => {
   it('does not preserve a terminal success event when final persistence fails', () => {
     const events = createInterruptedApiExecutionEvents([
