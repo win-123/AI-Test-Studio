@@ -100,7 +100,7 @@ describe('Tree-sitter Java backend mapping', () => {
     });
     expect(result.callSites).toHaveLength(2);
     expect(result.callSites[0]).toMatchObject({
-      kind: 'methodInvocation', name: 'charge', receiver: 'svc', argumentCount: 1, argumentTypes: [null],
+      kind: 'methodInvocation', name: 'charge', receiver: 'svc', argumentCount: 1, argumentTypes: [null], argumentExpressions: ['id'],
       callerDeclarationId: result.declarations[1]?.id,
     });
     expect(result.callSites[1]).toMatchObject({
