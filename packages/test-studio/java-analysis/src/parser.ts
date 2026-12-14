@@ -126,6 +126,7 @@ export interface JavaDataFlowFact {
   kind: 'variable-declaration' | 'assignment' | 'return' | 'field-access' | 'identifier-candidate';
   syntaxType: string;
   expression: string;
+  declaredType?: string;
   range: JavaSourceRange;
 }
 
@@ -321,7 +322,9 @@ export function parseJavaSource(
       if (factKind) result.dataFlowFacts.push({
         id: `${source.path}#data-flow:${node.syntaxType}:${node.range.startOffset}`,
         declarationId: callerId, kind: factKind, syntaxType: node.syntaxType,
-        expression: node.syntaxText, range: node.range,
+        expression: node.syntaxText,
+        ...(node.type === undefined ? {} : { declaredType: node.type }),
+        range: node.range,
       });
     }
 
