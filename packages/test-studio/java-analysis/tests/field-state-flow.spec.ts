@@ -53,6 +53,20 @@ describe('traceJavaFieldStateFlows', () => {
     ])).toEqual([])
   })
 
+  it('supports constructor initialization as a write candidate for later method reads', () => {
+    const links = traceJavaFieldStateFlows([
+      access({ id: 'constructor-write', declarationId: 'constructor', methodQualifiedName: 'OrderService.OrderService', access: 'write', startLine: 4 }),
+      access({ id: 'later-read', declarationId: 'find', methodQualifiedName: 'OrderService.find', access: 'read', startLine: 40 }),
+    ])
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({
+      writerMethod: 'OrderService.OrderService',
+      readerMethod: 'OrderService.find',
+      confidence: 'candidate',
+      limitation: 'instance-identity-and-control-flow-unresolved',
+    })
+  })
+
   it('does not treat a read as a writer', () => {
     expect(traceJavaFieldStateFlows([
       access({ id: 'read-a', declarationId: 'a', methodQualifiedName: 'A.get', access: 'read' }),
