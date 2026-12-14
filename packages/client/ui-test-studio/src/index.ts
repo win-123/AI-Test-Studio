@@ -213,16 +213,16 @@ export async function apply(ctx: Context): Promise<void> {
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   const api_test_findings = domain.table('api_test_findings')
-  ctx.effect(async () => {
-    const recovery = recoverAbandonedApiExecutions(
-      [...executions.entries()].map(([, record]) => record),
-      new Date().toISOString(),
-    )
-    for (const record of recovery.records) {
-      if (recovery.recoveredIds.includes(record.id)) await executions.put(record.id, record)
-    }
-    return () => undefined
-  }, 'ai-test-studio: recover abandoned API executions')
+  // Complete recovery before registering routes: a new execution must never
+  // overlap with stale running markers from the previous Host process.
+  const executionRecovery = recoverAbandonedApiExecutions(
+    [...executions.entries()].map(([, record]) => record),
+    new Date().toISOString(),
+  )
+  const recoveredExecutionIds = new Set(executionRecovery.recoveredIds)
+  for (const record of executionRecovery.records) {
+    if (recoveredExecutionIds.has(record.id)) await executions.put(record.id, record)
+  }
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
