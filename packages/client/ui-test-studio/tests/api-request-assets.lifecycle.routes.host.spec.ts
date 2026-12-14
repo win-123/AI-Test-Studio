@@ -453,8 +453,9 @@ describe('API request asset lifecycle HTTP routes', () => {
 
     const findingsResponse = await call(`/api/test-studio/api-findings?projectId=${projectId}`, undefined, 'GET')
     expect(findingsResponse.status).toBe(200)
-    expect((await findingsResponse.json() as { findings: Array<{ id: string }> }).findings).toBeUndefined()
-    expect((await findingsResponse.json().catch(() => ({ findings: [] })) as { findings: unknown[] }).findings).toHaveLength(0)
+    const findings = (await findingsResponse.json() as { findings: Array<{ id: string; executionId: string }> }).findings
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ id: finding.id, executionId: runBody.run.id })
   })
 
 })
