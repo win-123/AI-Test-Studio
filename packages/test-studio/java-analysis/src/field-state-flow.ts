@@ -4,6 +4,7 @@ export interface JavaFieldStateFlow {
   id: string
   ownerQualifiedName: string
   fieldName: string
+  objectInstanceId?: string
   writerDeclarationId: string
   writerMethod: string
   writerPath: string
@@ -14,22 +15,28 @@ export interface JavaFieldStateFlow {
   readerLine: number
   relation: 'write-to-read-candidate'
   confidence: 'candidate'
-  evidence: 'same-owner-and-field-name'
-  limitation: 'instance-identity-and-control-flow-unresolved'
+  evidence: 'same-owner-and-field-name' | 'same-local-allocation-site-and-field'
+  limitation: 'instance-identity-and-control-flow-unresolved' | 'aliasing-and-control-flow-unresolved'
 }
 
 /**
- * Links explicit writes to reads only when both resolve to a field declared
- * on the same owner type. This is a static candidate, not proof that both
- * methods operate on the same object instance or execute in this order.
+ * Correlate field reads/writes by owner+field. When a receiver was resolved to
+ * one local allocation site, include that allocation-site ID in the grouping
+ * key so separate local instances of the same class are not cross-linked.
  */
 export function traceJavaFieldStateFlows(
   accesses: readonly JavaFieldAccessFact[],
 ): JavaFieldStateFlow[] {
   const groups = new Map<string, JavaFieldAccessFact[]>()
   for (const item of accesses) {
-    if (item.confidence !== 'declared-on-current-class' || !item.ownerQualifiedName) continue
-    const key = JSON.stringify([item.ownerQualifiedName, item.fieldName])
+    if (!item.ownerQualifiedName) continue
+    if (item.confidence !== 'declared-on-current-class'
+      && item.confidence !== 'resolved-local-object-instance') continue
+    const key = JSON.stringify([
+      item.ownerQualifiedName,
+      item.fieldName,
+      item.objectInstanceId ?? null,
+    ])
     const group = groups.get(key) ?? []
     group.push(item)
     groups.set(key, group)
@@ -42,10 +49,12 @@ export function traceJavaFieldStateFlows(
     for (const writer of writers) {
       for (const reader of readers) {
         if (reader.id === writer.id || reader.declarationId === writer.declarationId) continue
+        const instanceScoped = Boolean(writer.objectInstanceId && writer.objectInstanceId === reader.objectInstanceId)
         result.push({
           id: writer.id + '->' + reader.id,
           ownerQualifiedName: writer.ownerQualifiedName!,
           fieldName: writer.fieldName,
+          ...(instanceScoped ? { objectInstanceId: writer.objectInstanceId } : {}),
           writerDeclarationId: writer.declarationId,
           writerMethod: writer.methodQualifiedName,
           writerPath: writer.sourcePath,
@@ -56,8 +65,8 @@ export function traceJavaFieldStateFlows(
           readerLine: reader.startLine,
           relation: 'write-to-read-candidate',
           confidence: 'candidate',
-          evidence: 'same-owner-and-field-name',
-          limitation: 'instance-identity-and-control-flow-unresolved',
+          evidence: instanceScoped ? 'same-local-allocation-site-and-field' : 'same-owner-and-field-name',
+          limitation: instanceScoped ? 'aliasing-and-control-flow-unresolved' : 'instance-identity-and-control-flow-unresolved',
         })
         if (result.length >= maxRelations) return result
       }
