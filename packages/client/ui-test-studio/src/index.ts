@@ -557,7 +557,7 @@ export async function apply(ctx: Context): Promise<void> {
       // Resolve the immutable source and publish its independent draft under the
       // same queue used by request-asset reads, imports, deletes and history writes.
       return await withApiRequestAssetMutationLock(async () => {
-  
+        const sourceResolution = resolveApiRequestAssetRevision(
           [...api_request_asset_history.entries()].map(([, item]) => item),
           value.projectId, value.assetId, Number(value.version),
         )
@@ -582,7 +582,7 @@ export async function apply(ctx: Context): Promise<void> {
         const parsed = apiRequestAssetRecordSchema.safeParse(record)
         if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
         const historyId = 'api-history-' + randomUUID()
-        await withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations([
+        await persistApiAssetRevisionOperations([
           {
             table: api_request_asset_history,
             id: historyId,
@@ -592,7 +592,7 @@ export async function apply(ctx: Context): Promise<void> {
             },
           },
           { table: api_request_assets, id, value: parsed.data },
-        ]))
+        ])
         return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
       })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
