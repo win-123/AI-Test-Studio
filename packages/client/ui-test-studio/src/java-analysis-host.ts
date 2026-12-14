@@ -13,6 +13,7 @@ import {
   extractJavaFieldAccessFacts,
   traceJavaFieldStateFlows,
   traceJavaObjectInstanceFacts,
+  traceJavaCrossMethodObjectFlows,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -121,7 +122,9 @@ export async function handleJavaAnalysisRequest(
     const dataFlowRelations = extractJavaDataFlowRelations(parsedSources)
     const crossMethodDataFlows = traceJavaCrossMethodDataFlows(parameterFlows, dataFlowRelations)
     const crossMethodReturnFlows = traceJavaCrossMethodReturnFlows(parameterFlows, parsedSources.flatMap(source => source.callSites), dataFlowRelations)
-    const objectInstanceFacts = traceJavaObjectInstanceFacts(parsedSources)
+    const localObjectInstanceFacts = traceJavaObjectInstanceFacts(parsedSources)
+    const crossMethodObjectFlows = traceJavaCrossMethodObjectFlows(parsedSources, parameterFlows, localObjectInstanceFacts)
+    const objectInstanceFacts = [...localObjectInstanceFacts, ...crossMethodObjectFlows]
     const fieldAccessFacts = extractJavaFieldAccessFacts(parsedSources, objectInstanceFacts)
     const fieldStateFlows = traceJavaFieldStateFlows(fieldAccessFacts)
     const result = {
@@ -141,6 +144,7 @@ export async function handleJavaAnalysisRequest(
           dataFlowRelations: dataFlowRelations.filter(relation => reachableDeclarationIds.has(relation.declarationId)),
           crossMethodDataFlows: crossMethodDataFlows.filter(flow => edgeIds.has(flow.edgeId)),
           crossMethodReturnFlows: crossMethodReturnFlows.filter(flow => edgeIds.has(flow.edgeId)),
+          crossMethodObjectFlows: crossMethodObjectFlows.filter(flow => reachableDeclarationIds.has(flow.declarationId)),
           fieldAccessFacts: fieldAccessFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
           objectInstanceFacts: objectInstanceFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
           fieldStateFlows: fieldStateFlows.filter(flow => reachableDeclarationIds.has(flow.writerDeclarationId) && reachableDeclarationIds.has(flow.readerDeclarationId)),
