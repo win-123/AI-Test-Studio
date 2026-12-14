@@ -240,6 +240,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               id: 'object-instance-service', variableName: 'service', declaredType: 'OrderService',
               allocatedType: 'OrderService', methodName: 'com.example.PaymentService.refund',
               sourcePath: 'src/main/java/PaymentService.java', startLine: 22, endLine: 22,
+              bindingKind: 'allocation',
               confidence: 'resolved-local-constructor-binding',
             }],
           },
