@@ -15,7 +15,7 @@ export interface ApiRequestAssetCurrentRevision {
 
 export type ApiRequestAssetNextRevision =
   | { status: 'available'; version: number; createdAt?: string }
-  | { status: 'missing' | 'ambiguous' | 'invalid' }
+  | { status: 'missing' | 'ambiguous' | 'invalid' | 'conflict' }
 
 /** Continue request-asset versioning from immutable history after current-record deletion. */
 export function resolveNextApiRequestAssetRevision(
@@ -24,8 +24,13 @@ export function resolveNextApiRequestAssetRevision(
   projectId: string,
   assetId: string,
   collectionId: string,
+  expectedVersion?: number,
 ): ApiRequestAssetNextRevision {
   if (!projectId || !assetId || !collectionId) return { status: 'invalid' }
+  // Asset IDs are global keys in the current-asset table; historical reuse in
+  // another project must not silently create a second ownership lineage.
+  if (revisions.some(item => item.assetId === assetId && item.projectId !== projectId)) return { status: 'invalid' }
+  if (expectedVersion !== undefined && (!Number.isInteger(expectedVersion) || expectedVersion < 0)) return { status: 'invalid' }
   const matching = revisions.filter(item => item.projectId === projectId && item.assetId === assetId)
   const versions = new Set<number>()
   for (const item of matching) {
@@ -42,6 +47,7 @@ export function resolveNextApiRequestAssetRevision(
     (selected, item) => !selected || item.version > selected.version ? item : selected,
     undefined,
   )
+  if (expectedVersion !== undefined && expectedVersion !== (current?.version ?? 0)) return { status: 'conflict' }
   if (current) {
     if (current.id !== assetId || current.projectId !== projectId || current.collectionId !== collectionId
       || !Number.isInteger(current.version) || current.version < 1 || typeof current.createdAt !== 'string') {
