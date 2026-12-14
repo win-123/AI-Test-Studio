@@ -111,8 +111,10 @@ export class ApiReplayExecutor implements TestExecutor {
         };
         let response: Awaited<ReturnType<typeof replayHttpRequest>>;
         let evaluation: ReturnType<typeof evaluateApiResponse>;
+        let failureKind: 'transport' | 'extraction' = 'transport';
         try {
           response = await replayHttpRequest(replayRequest, policy, controller.signal);
+          failureKind = 'extraction';
           evaluation = evaluateApiResponse(response, request.assertions, request.extract);
         } catch (error) {
           if (controller.signal.aborted) throw error;
@@ -122,7 +124,7 @@ export class ApiReplayExecutor implements TestExecutor {
           yield event('error', {
             level: 'error',
             message: `Step ${index + 1} (${request.id}) failed: ${detail}`,
-            data: { requestId: request.id, stepId: request.stepId ?? request.id, stepIndex: index, passed: false, failureKind: 'transport-or-evaluation', startedAt: stepStartedAt, completedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - stepStarted) },
+            data: { requestId: request.id, stepId: request.stepId ?? request.id, stepIndex: index, passed: false, failureKind, startedAt: stepStartedAt, completedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - stepStarted) },
           });
           yield event('progress', { progress: { current: executed, total: requests.length, label: 'API requests' } });
           break;
