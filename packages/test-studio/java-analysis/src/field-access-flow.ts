@@ -65,7 +65,6 @@ export function extractJavaFieldAccessFacts(
         const isCallName = source.callSites.some(call =>
           call.nameRange !== undefined
           && call.name === fieldName
-          && call.nameRange !== undefined
           && fact.range.startOffset === call.nameRange.startOffset
           && fact.range.endOffset === call.nameRange.endOffset)
         if (isCallName) continue
