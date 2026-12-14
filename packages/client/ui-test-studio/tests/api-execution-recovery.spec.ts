@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from '../src/api-execution-recovery.js'
+import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from '../src/api-execution-recovery.js'
 
 describe('recoverAbandonedApiExecutions', () => {
   it('marks only running records interrupted and preserves execution evidence', () => {
@@ -59,5 +59,36 @@ describe('createInterruptedApiExecutionEvents', () => {
     )
     expect(events).toHaveLength(150)
     expect(events.at(-1)).toMatchObject({ type: 'error', message: 'interrupted' })
+  })
+})
+
+
+describe('createApiExecutionRecoveryOnce', () => {
+  it('shares one recovery pass across concurrent and later initializations', async () => {
+    let calls = 0
+    let release: (() => void) | undefined
+    const once = createApiExecutionRecoveryOnce(() => {
+      calls += 1
+      return new Promise<void>(resolve => { release = resolve })
+    })
+    const first = once()
+    const second = once()
+    expect(calls).toBe(1)
+    expect(second).toBe(first)
+    release?.()
+    await Promise.all([first, second])
+    await once()
+    expect(calls).toBe(1)
+  })
+
+  it('allows retry when the recovery pass fails', async () => {
+    let calls = 0
+    const once = createApiExecutionRecoveryOnce(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('storage unavailable')
+    })
+    await expect(once()).rejects.toThrow('storage unavailable')
+    await expect(once()).resolves.toBeUndefined()
+    expect(calls).toBe(2)
   })
 })
