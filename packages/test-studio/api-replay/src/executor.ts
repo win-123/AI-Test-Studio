@@ -90,6 +90,8 @@ export class ApiReplayExecutor implements TestExecutor {
       for (let index = 0; index < requests.length; index += 1) {
         if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Execution cancelled');
         const request = requests[index];
+        const stepStartedAt = new Date().toISOString();
+        const stepStarted = Date.now();
         // noUncheckedIndexedAccess: keep the loop safe even if the input array is sparse.
         if (!request) throw new Error(`API request at index ${index} is missing`);
         const headers: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -120,7 +122,7 @@ export class ApiReplayExecutor implements TestExecutor {
           yield event('error', {
             level: 'error',
             message: `Step ${index + 1} (${request.id}) failed: ${detail}`,
-            data: { requestId: request.id, stepId: request.stepId ?? request.id, stepIndex: index, passed: false },
+            data: { requestId: request.id, stepId: request.stepId ?? request.id, stepIndex: index, passed: false, failureKind: 'transport-or-evaluation', startedAt: stepStartedAt, completedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - stepStarted) },
           });
           yield event('progress', { progress: { current: executed, total: requests.length, label: 'API requests' } });
           break;
@@ -133,7 +135,7 @@ export class ApiReplayExecutor implements TestExecutor {
         } else {
           failed += 1;
         }
-        yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, stepId: request.stepId ?? request.id, passed: stepPassed, expectedStatus: request.expectedStatus, actualStatus: response.status, durationMs: response.durationMs, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
+        yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, stepId: request.stepId ?? request.id, stepIndex: index, passed: stepPassed, failureKind: stepPassed ? undefined : response.passed ? 'assertion' : 'http-status', startedAt: stepStartedAt, completedAt: new Date().toISOString(), durationMs: Math.max(0, Date.now() - stepStarted), transportDurationMs: response.durationMs, expectedStatus: request.expectedStatus, actualStatus: response.status, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
         yield event('progress', { progress: { current: executed, total: requests.length, label: 'API requests' } });
         // A failed HTTP status or response assertion stops dependent and later steps.
         // Unexecuted steps are reported as skipped, not counted as failed.
@@ -141,7 +143,7 @@ export class ApiReplayExecutor implements TestExecutor {
       }
       const skipped = requests.length - executed;
       const allPassed = failed === 0 && executed === requests.length;
-      yield event('finished', { status: allPassed ? 'passed' : 'failed', message: `${passed}/${requests.length} API requests passed (${skipped} skipped)`, data: { total: requests.length, passed, failed, skipped, executed } });
+      yield event('finished', { status: allPassed ? 'passed' : 'failed', message: `${passed}/${requests.length} API requests passed (${skipped} skipped)`, data: { total: requests.length, passed, failed, skipped, executed, skippedStepIds: requests.slice(executed).map((step, offset) => ({ stepId: step?.stepId ?? step?.id ?? `step-${executed + offset + 1}`, requestId: step?.id, stepIndex: executed + offset })) } });
     } catch (error) {
       const cancelled = controller.signal.aborted;
       yield event(cancelled ? 'finished' : 'error', { status: cancelled ? 'cancelled' : 'error', level: 'error', message: error instanceof Error ? error.message : String(error) });
