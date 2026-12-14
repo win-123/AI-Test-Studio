@@ -46,6 +46,7 @@ const graph: JavaCallGraph = {
 describe('mapJavaCallArgumentsToParameters', () => {
   it('maps source argument expressions to target parameter names and types', () => {
     expect(mapJavaCallArgumentsToParameters([source], graph)).toEqual([{
+      confidence: 'resolved',
       edgeId: 'call-find', callSiteId: 'call-find',
       sourceDeclarationId: 'caller', targetDeclarationId: 'target',
       sourceQualifiedName: 'com.acme.load', targetQualifiedName: 'com.acme.findById',
@@ -63,6 +64,23 @@ describe('mapJavaCallArgumentsToParameters', () => {
     }
     expect(mapJavaCallArgumentsToParameters([withoutExpression], graph)[0]?.bindings[0]).toMatchObject({
       parameterName: 'id', argumentExpression: null, evidence: 'argument-position-only',
+    })
+  })
+
+
+  it('keeps a unique target as a candidate when argument type evidence is insufficient', () => {
+    const candidateGraph: JavaCallGraph = {
+      ...graph,
+      edges: [{
+        ...graph.edges[0]!, targetId: null, candidateTargetId: 'target',
+        resolution: 'unresolved', reason: 'insufficient-argument-type-information',
+      }],
+      resolvedCount: 0, unresolvedCount: 1,
+    }
+    expect(mapJavaCallArgumentsToParameters([source], candidateGraph)[0]).toMatchObject({
+      confidence: 'candidate',
+      targetDeclarationId: 'target',
+      bindings: [{ argumentExpression: 'orderId.trim()', parameterName: 'id', evidence: 'source-expression' }],
     })
   })
 
