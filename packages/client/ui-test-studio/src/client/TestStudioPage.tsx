@@ -321,6 +321,8 @@ function ApiWorkspace(props: {
   const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;stepId?:string;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
   const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
+  const [historyDetailError, setHistoryDetailError] = useState('')
+  const [selectedHistoryId, setSelectedHistoryId] = useState('')
   const [historyDetailView, setHistoryDetailView] = useState<ReturnType<typeof buildApiExecutionHistoryView> | null>(null)
   const [historyRunDiff, setHistoryRunDiff] = useState<ReturnType<typeof buildApiExecutionRunDiff> | null>(null)
   const [findingProvenanceDetail, setFindingProvenanceDetail] = useState('')
@@ -656,6 +658,8 @@ function ApiWorkspace(props: {
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
   const loadHistoryDetail = async (id: string) => {
+    setSelectedHistoryId(id)
+    setHistoryDetailError('')
     setHistoryDetailView(null)
     setHistoryRunDiff(null)
     try {
@@ -664,7 +668,11 @@ function ApiWorkspace(props: {
       if (!response.ok) throw new Error(result.error ?? '读取执行详情失败')
       setHistoryDetail(JSON.stringify(result, null, 2))
       const currentView = buildApiExecutionHistoryView(result)
-      if (!currentView) { setHistoryDetailView(null); return }
+      if (!currentView) {
+        setHistoryDetailView(null)
+        setHistoryDetailError('执行详情已返回，但事件结构无法解析；原始脱敏数据仍可查看。')
+        return
+      }
       setHistoryDetailView(currentView ?? null)
       if (currentView?.comparisonOfExecutionId) {
         try {
@@ -677,7 +685,9 @@ function ApiWorkspace(props: {
         } catch { setHistoryRunDiff(null) }
       }
     } catch (error) {
-      setHistoryDetail(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      setHistoryDetail(message)
+      setHistoryDetailError(message)
       setHistoryDetailView(null)
     }
   }
@@ -984,6 +994,10 @@ function ApiWorkspace(props: {
             {step.assertions.length === 0 ? <small>该步骤没有持久化断言结果。</small> : step.assertions.map(assertion => <small key={assertion.id}>{assertion.passed ? '✓' : '✕'} 断言 {assertion.id} · 实际 {JSON.stringify(assertion.actual) ?? 'undefined'}{assertion.expected !== undefined ? ' · 预期 ' + JSON.stringify(assertion.expected) : ''}{assertion.message ? ' · ' + assertion.message : ''}</small>)}
           </span>
         </article>)}
+      </div>}
+      {historyDetailError && <div className={css.apiWarning} role="alert">
+        <p>{historyDetailError}</p>
+        {selectedHistoryId && <button className={css.secondaryButton} type="button" onClick={() => void loadHistoryDetail(selectedHistoryId)}>重新读取执行详情</button>}
       </div>}
       {historyDetail && <details className={css.editorField}><summary>查看原始执行事件（脱敏）</summary><pre>{historyDetail}</pre></details>}
       {findingProvenanceDetail && <div className={css.editorField}><label>问题来源追溯（固定请求/工作流版本，不回退到当前版本猜测）</label><pre>{findingProvenanceDetail}</pre></div>}
