@@ -105,6 +105,21 @@ describe('traceJavaCrossMethodObjectFlows', () => {
     expect(traceJavaCrossMethodObjectFlows([source], [candidate, complex, mismatch], [instance])).toEqual([])
   })
 
+  it('does not use a future allocation or guess between qualified type names', () => {
+    const future = { ...instance, startOffset: 60, endOffset: 90 }
+    const qualifiedMismatch = {
+      ...flow('edge-service', 'call-service', 'controller', 'service', 'a', 'b'),
+      bindings: [{
+        ...flow('edge-service', 'call-service', 'controller', 'service', 'a', 'b').bindings[0]!,
+        parameterType: 'com.other.OrderService',
+      }],
+    }
+    expect(traceJavaCrossMethodObjectFlows([source], [
+      flow('edge-service', 'call-service', 'controller', 'service', 'a', 'b'),
+    ], [future])).toEqual([])
+    expect(traceJavaCrossMethodObjectFlows([source], [qualifiedMismatch], [instance])).toEqual([])
+  })
+
   it('does not assign an identity when multiple caller allocations can reach the same parameter', () => {
     const second = { ...instance, id: 'allocation-service-2', creationCallSiteId: 'new-order-service-2' }
     expect(traceJavaCrossMethodObjectFlows([source], [
