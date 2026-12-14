@@ -25,24 +25,36 @@ export interface ApiAssetRevisionOperation<T = unknown> {
 export async function persistApiAssetRevisionOperations(
   operations: readonly ApiAssetRevisionOperation[],
 ): Promise<void> {
-  const rollback: Array<() => Promise<unknown>> = []
+  const rollback: Array<{ id: string; restore: () => Promise<unknown> }> = []
   try {
     for (const operation of operations) {
       const previous = operation.table.get(operation.id)
-      rollback.push(async () => {
-        if (previous === undefined) await operation.table.delete(operation.id)
-        else await operation.table.put(operation.id, previous)
+      rollback.push({
+        id: operation.id,
+        restore: async () => {
+          if (previous === undefined) await operation.table.delete(operation.id)
+          else await operation.table.put(operation.id, previous)
+        },
       })
       await operation.table.put(operation.id, operation.value)
     }
   } catch (error) {
     const rollbackErrors: unknown[] = []
-    for (const restore of rollback.reverse()) {
-      try { await restore() } catch (rollbackError) { rollbackErrors.push(rollbackError) }
+    const rollbackOperationIds: string[] = []
+    for (const item of rollback.reverse()) {
+      try { await item.restore() } catch (rollbackError) {
+        rollbackErrors.push(rollbackError)
+        rollbackOperationIds.push(item.id)
+      }
     }
     if (rollbackErrors.length) {
-      const failure = new Error('API persistence operation failed and rollback was incomplete; reconcile the affected domain records before retrying.')
-      Object.defineProperty(failure, 'cause', { value: { operationError: error, rollbackErrors } })
+      const failure = new Error(
+        `API persistence failed and rollback was incomplete (${rollbackErrors.length} restore operation(s)); affected records require reconciliation before retrying.`,
+      )
+      failure.name = 'ApiAssetRevisionRollbackError'
+      Object.defineProperty(failure, 'cause', {
+        value: { operationError: error, rollbackErrors, rollbackOperationIds },
+      })
       throw failure
     }
     throw error
