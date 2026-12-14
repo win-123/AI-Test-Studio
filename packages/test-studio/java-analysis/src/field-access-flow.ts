@@ -65,9 +65,9 @@ export function extractJavaFieldAccessFacts(
         const isInvocationName = source.callSites.some(call =>
           call.kind === 'methodInvocation'
           && call.name === fieldName
-          && fact.range.startOffset >= call.range.startOffset
-          && fact.range.endOffset <= call.range.endOffset
-          && fact.range.startOffset >= call.range.endOffset - call.name.length - 2)
+          && call.nameRange !== undefined
+          && fact.range.startOffset === call.nameRange.startOffset
+          && fact.range.endOffset === call.nameRange.endOffset)
         if (isInvocationName) continue
       } else {
         const split = expression.lastIndexOf('.')
