@@ -11,6 +11,7 @@ export interface JavaParameterBinding {
 }
 
 export interface JavaParameterFlow {
+  confidence: 'resolved' | 'candidate'
   edgeId: string
   callSiteId: string
   sourceDeclarationId: string
@@ -39,10 +40,12 @@ export function mapJavaCallArgumentsToParameters(
 
   const flows: JavaParameterFlow[] = []
   for (const edge of graph.edges) {
-    if (edge.resolution !== 'resolved' || !edge.targetId) continue
+    const targetId = edge.resolution === 'resolved' ? edge.targetId
+      : edge.reason === 'insufficient-argument-type-information' ? edge.candidateTargetId ?? null : null
+    if (!targetId) continue
     const callEntry = callSites.get(edge.callSiteId)
     const callerEntry = declarations.get(edge.sourceId)
-    const targetEntry = declarations.get(edge.targetId)
+    const targetEntry = declarations.get(targetId)
     if (!callEntry || !callerEntry || !targetEntry) continue
 
     const call = callEntry.call
@@ -63,6 +66,7 @@ export function mapJavaCallArgumentsToParameters(
       evidence: hasExpressions ? 'source-expression' : 'argument-position-only',
     }))
     flows.push({
+      confidence: edge.resolution === 'resolved' ? 'resolved' : 'candidate',
       edgeId: edge.id,
       callSiteId: call.id,
       sourceDeclarationId: callerEntry.declaration.id,
