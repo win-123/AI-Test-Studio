@@ -357,7 +357,7 @@ function ApiWorkspace(props: {
   }, [])
 
 
-  const loadExecutionHistoryPage = async (cursor?: string, append = false) => {
+  const loadExecutionHistoryPage = useCallback(async (cursor?: string, append = false) => {
     const requestSequence = ++historyRequestSequence.current
     setHistoryLoading(true)
     try {
@@ -379,14 +379,14 @@ function ApiWorkspace(props: {
     } finally {
       if (requestSequence === historyRequestSequence.current) setHistoryLoading(false)
     }
-  }
+  }, [projectId])
 
   useEffect(() => {
     setHistory([])
     setHistoryCursor('')
     setHistoryHasMore(false)
     void loadExecutionHistoryPage()
-  }, [projectId])
+  }, [loadExecutionHistoryPage])
 
   useEffect(() => {
     if (!projectId) { setApiFindings([]); return }
