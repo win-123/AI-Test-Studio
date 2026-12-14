@@ -41,7 +41,12 @@ export function extractJavaSpringDependencyFacts(
       if (candidate.name !== simple) return false
       if (candidate.qualifiedName === (source.packageName ? source.packageName + '.' : '') + simple) return true
       if (explicit.some(item => item.name === candidate.qualifiedName)) return true
-      return wildcard.some(item => candidate.qualifiedName.startsWith(item.name.slice(0, -2) + '.'))
+      return wildcard.some(item => {
+        const importedPackage = item.name.slice(0, -2)
+        const candidatePrefix = importedPackage + '.'
+        return candidate.qualifiedName.startsWith(candidatePrefix)
+          && !candidate.qualifiedName.slice(candidatePrefix.length).includes('.')
+      })
     })
   }
   const emit = (
@@ -52,7 +57,12 @@ export function extractJavaSpringDependencyFacts(
     const unique = new Map(candidates.map(item => [item.id, item]))
     const target = unique.size === 1 ? [...unique.values()][0] : undefined
     const implementations = target && target.kind === 'interfaceDeclaration'
-      ? types.filter(item => item.interfaces?.some(value => normalize(value).split('.').at(-1) === target.name))
+      ? types.filter(item => item.interfaces?.some(value => {
+        const implemented = normalize(value)
+        return implemented === target.qualifiedName
+          || (!implemented.includes('.') && item.qualifiedName.startsWith(target.qualifiedName.slice(0, target.qualifiedName.lastIndexOf('.') + 1))
+            && implemented === target.name)
+      }))
       : []
     output.push({
       id: source.path + '#spring-dependency:' + owner.id + ':' + kind + ':' + name,
