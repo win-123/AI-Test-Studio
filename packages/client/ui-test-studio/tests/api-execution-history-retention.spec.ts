@@ -34,7 +34,7 @@ describe('selectApiExecutionHistoryPruneCandidates', () => {
 })
 
 describe('paginateApiExecutionHistory', () => {
-  it('returns stable newest-first pages with an id cursor', () => {
+  it('returns stable newest-first pages with a keyset cursor', () => {
     const first = paginateApiExecutionHistory(records, { limit: 2 })
     expect(first?.items).toEqual([records[2], records[1]])
     expect(first?.hasMore).toBe(true)
@@ -51,6 +51,8 @@ describe('paginateApiExecutionHistory', () => {
     expect(paginateApiExecutionHistory(records, { limit: 2, cursor: 'missing' })).toBeUndefined()
     expect(paginateApiExecutionHistory(records, { limit: 2, cursor: '%7Bbad-json' })).toBeUndefined()
     expect(paginateApiExecutionHistory(records, { limit: 2, cursor: encodeURIComponent(JSON.stringify({ id: 'run-a' })) })).toBeUndefined()
+    expect(paginateApiExecutionHistory(records, { limit: 2, cursor: encodeURIComponent(JSON.stringify({ id: '', startedAt: records[0].startedAt })) })).toBeUndefined()
+    expect(paginateApiExecutionHistory(records, { limit: 2, cursor: encodeURIComponent(JSON.stringify({ id: 'run-a', startedAt: 'not-a-date' })) })).toBeUndefined()
   })
 
   it('continues after the cursor when newer history is inserted or the cursor row is deleted', () => {
