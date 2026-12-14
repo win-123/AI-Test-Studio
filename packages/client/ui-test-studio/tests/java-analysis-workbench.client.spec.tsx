@@ -180,6 +180,13 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
           }],
           resolvedCount: 0, unresolvedCount: 1, ambiguousCount: 0,
         },
+        endpoints: [{
+          id: 'spring-endpoint:decl-refund:POST:/api/refund',
+          httpMethod: 'POST', path: '/api/refund',
+          qualifiedName: 'com.example.PaymentService.refund', declarationId: 'decl-refund',
+          sourcePath: 'src/main/java/PaymentService.java', startLine: 28, endLine: 32,
+          evidence: ['@RequestMapping("/api")', '@PostMapping("/refund")'],
+        }],
       })
     }
     throw new Error(`Unexpected request: ${url}`)
@@ -206,6 +213,8 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   fireEvent.click(screen.getByRole('button', { name: '分析源码并生成调用图' }))
 
   expect(await screen.findByText('com.example.PaymentService.run')).toBeTruthy()
+  expect(await screen.findByText('POST /api/refund')).toBeTruthy()
+  expect(screen.getByText(/com\.example\.PaymentService\.refund · src\/main\/java\/PaymentService\.java:28-32/)).toBeTruthy()
   expect(screen.getByText(/src\/main\/java\/PaymentService\.java:13/)).toBeTruthy()
   expect(screen.getByText(/external-or-dynamic-receiver/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-analysis', expect.any(Object))
