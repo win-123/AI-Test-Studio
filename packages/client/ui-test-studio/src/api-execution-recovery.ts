@@ -74,3 +74,9 @@ export function createApiExecutionRecoveryOnce(recover: () => Promise<void>): ()
     return pending
   }
 }
+
+
+/** Only an unfinished durable record may transition to interrupted in an error path. */
+export function shouldMarkApiExecutionInterrupted(record: { status: string } | undefined): boolean {
+  return record?.status === 'running'
+}
