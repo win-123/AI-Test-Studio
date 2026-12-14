@@ -9,17 +9,20 @@ export interface JavaObjectInstanceFact {
   declarationId: string
   methodName: string
   sourcePath: string
+  startOffset: number
+  endOffset: number
   startLine: number
   endLine: number
-  confidence: 'resolved-local-constructor-binding'
-  evidence: 'typed-variable-declarator-contains-object-creation'
+  bindingKind: 'allocation' | 'alias'
+  confidence: 'resolved-local-constructor-binding' | 'resolved-local-alias-binding'
+  evidence: 'typed-variable-declarator-contains-object-creation' | 'same-method-simple-identifier-assignment'
 }
 
 /**
- * Bind a local variable declarator to one constructor call contained in its CST
- * range. The declared type comes from the enclosing local_variable_declaration
- * AST node, not from the variable_declarator text (which omits the type).
- * This identifies an allocation site, not runtime identity after aliasing.
+ * Extract allocation sites and time-bounded local variable bindings.
+ * Alias bindings are accepted only for simple identifier-to-identifier assignments
+ * whose source variable has a live, previously established binding in the same method.
+ * Any other assignment invalidates the target variable's previous binding.
  */
 export function traceJavaObjectInstanceFacts(
   sources: readonly JavaParsedSource[],
@@ -57,12 +60,83 @@ export function traceJavaObjectInstanceFacts(
         declarationId: fact.declarationId,
         methodName: method.name,
         sourcePath: source.path,
+        startOffset: fact.range.startOffset,
+        endOffset: fact.range.endOffset,
         startLine: fact.range.startLine,
         endLine: fact.range.endLine,
+        bindingKind: 'allocation',
         confidence: 'resolved-local-constructor-binding',
         evidence: 'typed-variable-declarator-contains-object-creation',
       })
     }
   }
-  return result
+
+  const bindings: JavaObjectInstanceFact[] = []
+  for (const source of sources) {
+    const methodIds = new Map(source.declarations.map(item => [item.id, item]))
+    const methodFacts = new Map<string, typeof source.dataFlowFacts>()
+    for (const fact of source.dataFlowFacts ?? []) {
+      if (!fact.declarationId) continue
+      const list = methodFacts.get(fact.declarationId) ?? []
+      list.push(fact)
+      methodFacts.set(fact.declarationId, list)
+    }
+    for (const [methodId, facts] of methodFacts) {
+      const method = methodIds.get(methodId)
+      if (!method) continue
+      const allocations = result.filter(item => item.sourcePath === source.path && item.declarationId === methodId)
+      const events = facts.filter(fact => fact.kind === 'variable-declaration' || fact.kind === 'assignment')
+        .map(fact => {
+          const text = fact.expression.trim().replace(/;$/, '').trim()
+          const match = text.match(/^([A-Za-z_$][\w$]*)\s*=\s*([\s\S]+)$/)
+          return match ? { fact, target: match[1]!, rhs: match[2]!.trim() } : null
+        }).filter((item): item is NonNullable<typeof item> => item !== null)
+        .sort((a, b) => a.fact.range.startOffset - b.fact.range.startOffset)
+
+      const live = new Map<string, JavaObjectInstanceFact>()
+      const history: JavaObjectInstanceFact[] = []
+      for (const event of events) {
+        const allocation = allocations.find(item => item.startOffset === event.fact.range.startOffset
+          && item.variableName === event.target)
+        let next: JavaObjectInstanceFact | undefined
+        if (allocation) {
+          next = allocation
+        } else if (/^[A-Za-z_$][\w$]*$/.test(event.rhs)) {
+          const sourceBinding = live.get(event.rhs)
+          const declaredType = event.fact.declaredType?.trim().replace(/\s+/g, '')
+          if (sourceBinding && (!declaredType || declaredType === 'var' || declaredType === sourceBinding.allocatedType)) {
+            next = {
+              ...sourceBinding,
+              id: source.path + '#object-alias:' + event.fact.range.startOffset + ':' + event.target,
+              variableName: event.target,
+              declaredType: event.fact.declaredType?.trim() || sourceBinding.declaredType,
+              startOffset: event.fact.range.startOffset,
+              endOffset: event.fact.range.endOffset,
+              startLine: event.fact.range.startLine,
+              endLine: event.fact.range.endLine,
+              bindingKind: 'alias',
+              confidence: 'resolved-local-alias-binding',
+              evidence: 'same-method-simple-identifier-assignment',
+            }
+          }
+        }
+        live.delete(event.target)
+        if (next) {
+          live.set(event.target, next)
+          history.push(next)
+        }
+      }
+
+      for (let i = 0; i < history.length; i++) {
+        const current = history[i]!
+        const nextWrite = events.find(event =>
+          event.target === current.variableName && event.fact.range.startOffset > current.startOffset)
+        bindings.push({
+          ...current,
+          endOffset: nextWrite?.fact.range.startOffset ?? Number.MAX_SAFE_INTEGER,
+        })
+      }
+    }
+  }
+  return [...result, ...bindings.filter(item => item.bindingKind === 'alias')]
 }
