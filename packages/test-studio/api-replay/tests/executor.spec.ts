@@ -68,7 +68,7 @@ describe('ApiReplayExecutor', () => {
     expect(events.some(event => event.type === 'error' && event.message?.includes('Step 1 (auth-step)'))).toBe(true)
     expect(events.find(event => event.type === 'error')?.data).toMatchObject({
       requestId: 'auth-step', stepId: 'auth-step', stepIndex: 0, passed: false,
-      failureKind: 'transport-or-evaluation', durationMs: expect.any(Number),
+      failureKind: 'extraction', durationMs: expect.any(Number),
     })
     expect(events.find(event => event.type === 'error')?.data?.startedAt).toEqual(expect.any(String))
     expect(events.find(event => event.type === 'error')?.data?.completedAt).toEqual(expect.any(String))
