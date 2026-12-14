@@ -28,7 +28,7 @@ import { buildApiRequestAssetRestoreDraft } from './api-request-asset-restore-dr
 import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference, resolveApiWorkflowRequestReferencesForSteps } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveApiRequestAssetDeletion } from './api-request-asset-delete.js'
-import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
+import { resolveApiWorkflowAssetRevision, resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
 import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, persistAbandonedApiExecutionRecovery, shouldMarkApiExecutionInterrupted } from './api-execution-recovery.js'
@@ -1979,10 +1979,21 @@ export async function apply(ctx: Context): Promise<void> {
       const requestedApiWorkflowId = typeof value.apiWorkflowAssetId === 'string' ? value.apiWorkflowAssetId : undefined
       const requestedApiWorkflowVersion = typeof value.apiWorkflowAssetVersion === 'number' ? value.apiWorkflowAssetVersion : undefined
       const requestedComparisonExecutionId = typeof value.comparisonOfExecutionId === 'string' ? value.comparisonOfExecutionId : undefined
-      const selectedApiWorkflow = requestedApiWorkflowId ? api_workflow_assets.get(requestedApiWorkflowId) : undefined
+      const selectedApiWorkflowRevision = requestedApiWorkflowId && requestedProjectId && requestedApiWorkflowVersion !== undefined
+        ? resolveApiWorkflowAssetRevision(
+          [...api_workflow_asset_history.entries()].map(([, item]) => item),
+          requestedProjectId,
+          requestedApiWorkflowId,
+          requestedApiWorkflowVersion,
+        )
+        : undefined
+      if (requestedApiWorkflowId && (!selectedApiWorkflowRevision || selectedApiWorkflowRevision.status !== 'available')) {
+        return jsonError('The selected API workflow revision is unavailable, ambiguous, invalid, or does not belong to this project.', 409)
+      }
+      const selectedApiWorkflow = selectedApiWorkflowRevision?.status === 'available'
+        ? selectedApiWorkflowRevision.snapshot as unknown as StoredApiWorkflowAsset
+        : undefined
       let selectedWorkflowRequestSnapshots: Array<{ id: string; version: number; snapshot: unknown }> = []
-      if (requestedApiWorkflowId && (!selectedApiWorkflow || selectedApiWorkflow.projectId !== requestedProjectId
-        || requestedApiWorkflowVersion !== selectedApiWorkflow.version)) return jsonError('The selected API workflow revision is unavailable or does not belong to this project.', 409)
       if (selectedApiWorkflow) {
         if (JSON.stringify(value.steps) !== JSON.stringify(selectedApiWorkflow.steps)) return jsonError('Executed steps do not match the saved API workflow revision.', 409)
         const referenceSet = resolveApiWorkflowRequestReferencesForSteps(selectedApiWorkflow.requestAssetRefs, value.steps as ApiReplayStep[])
