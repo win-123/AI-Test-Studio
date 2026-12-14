@@ -145,7 +145,7 @@ export function extractJavaSpringDependencyFacts(
         const injection = annotations.find(name => ['Autowired', 'Resource', 'Inject'].includes(name))
         if (!injection || !declaration.type) continue
         const qualifierName = annotationValue(declaration.annotationSources ?? [], 'Qualifier')
-          ?? (injection === 'Resource' ? annotationValue(declaration.annotationSources ?? [], 'Resource') : undefined)
+          ?? (injection === 'Resource' ? annotationValue(declaration.annotationSources ?? [], 'Resource') ?? declaration.name : undefined)
         emit(source, owner, declaration.name, declaration.type,
           injection === 'Resource' ? 'resource' : 'field', injection,
           declaration.range.startLine, declaration.range.endLine, qualifierName)
