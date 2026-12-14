@@ -12,15 +12,13 @@ export interface JavaObjectInstanceFact {
   startLine: number
   endLine: number
   confidence: 'resolved-local-constructor-binding'
-  evidence: 'variable-declarator-range-contains-object-creation'
+  evidence: 'variable-declarator-contains-object-creation'
 }
 
 /**
- * Bind a local variable declarator to a constructor call only when the
- * constructor CST range is contained by that declarator and declared/allocated
- * types match exactly (or the declaration uses Java's local `var`).
- * This identifies a local allocation site, not runtime object identity across
- * assignments, aliases, branches, fields, or method boundaries.
+ * Bind a local variable declarator to one constructor call contained in its CST
+ * range. Declared and allocated types must match exactly, except for local var.
+ * This is an allocation-site identity, not proof of runtime identity after aliasing.
  */
 export function traceJavaObjectInstanceFacts(
   sources: readonly JavaParsedSource[],
@@ -33,14 +31,12 @@ export function traceJavaObjectInstanceFacts(
       const method = declarations.get(fact.declarationId)
       if (!method) continue
       const text = fact.expression.trim().replace(/;$/, '').trim()
-      const match = text.match(/^(?:(?:final|volatile|transient)\\s+)*(?<type>[\\w.$<>?,\\s\\[\\]]+?)\\s+(?<name>[A-Za-z_$][\\w$]*)\\s*=\\s*$/)
-      // The initializer is retained in the complete declarator text; parse the
-      // left side separately so nested generic/array type spelling is preserved.
       const left = text.split('=', 1)[0]?.trim() ?? ''
-      const leftMatch = left.match(/^(?:(?:final)\\s+)*(?<type>[\\w.$<>?,\\s\\[\\]]+?)\\s+(?<name>[A-Za-z_$][\\w$]*)$/)
+      const leftMatch = left.match(/^(?:(?:final)\s+)*(?<type>[\w.$<>?,\s\[\]]+?)\s+(?<name>[A-Za-z_$][\w$]*)$/)
       const variableName = leftMatch?.groups?.name
-      const declaredType = leftMatch?.groups?.type?.trim().replace(/\\s+/g, ' ')
-      if (!variableName || !declaredType) continue
+      const declaredType = leftMatch?.groups?.type?.trim().replace(/\s+/g, ' ')
+      if (!variableName || !declaredType || !text.includes('=')) continue
+
       const creations = source.callSites.filter(call =>
         call.kind === 'objectCreationExpression'
         && call.callerDeclarationId === fact.declarationId
@@ -48,16 +44,23 @@ export function traceJavaObjectInstanceFacts(
         && call.range.endOffset <= fact.range.endOffset)
       if (creations.length !== 1) continue
       const creation = creations[0]!
-      const allocatedType = creation.name.replace(/\\s+/g, '')
-      const normalizedDeclared = declaredType.replace(/\\s+/g, '')
+      const allocatedType = creation.name.replace(/\s+/g, '')
+      const normalizedDeclared = declaredType.replace(/\s+/g, '')
       if (normalizedDeclared !== 'var' && normalizedDeclared !== allocatedType) continue
+
       result.push({
-        id: `${source.path}#object-instance:${creation.range.startOffset}:${variableName}`,
-        variableName, declaredType, allocatedType, creationCallSiteId: creation.id,
-        declarationId: fact.declarationId, methodName: method.name, sourcePath: source.path,
-        startLine: fact.range.startLine, endLine: fact.range.endLine,
+        id: source.path + '#object-instance:' + creation.range.startOffset + ':' + variableName,
+        variableName,
+        declaredType,
+        allocatedType,
+        creationCallSiteId: creation.id,
+        declarationId: fact.declarationId,
+        methodName: method.name,
+        sourcePath: source.path,
+        startLine: fact.range.startLine,
+        endLine: fact.range.endLine,
         confidence: 'resolved-local-constructor-binding',
-        evidence: 'variable-declarator-range-contains-object-creation',
+        evidence: 'variable-declarator-contains-object-creation',
       })
     }
   }
