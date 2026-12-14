@@ -146,6 +146,29 @@ describe('API asset revision batch persistence', () => {
     expect(history.values()).toEqual({})
   })
 
+  it('exposes safe rollback diagnostics when a compensation write also fails', async () => {
+    const assets = table({ existing: { version: 1 } })
+    const history = table<{ assetId: string; version: number }>({})
+    assets.failWhen(id => id === 'existing')
+
+    let failure: unknown
+    try {
+      await persistApiAssetRevisionOperations([
+        { table: history, id: 'staged-history', value: { assetId: 'existing', version: 2 } },
+        { table: assets, id: 'existing', value: { version: 2 } },
+      ])
+    } catch (error) {
+      failure = error
+    }
+
+    expect(failure).toMatchObject({
+      name: 'ApiAssetRevisionRollbackError',
+      message: expect.stringContaining('rollback was incomplete'),
+    })
+    expect((failure as Error & { cause?: { rollbackOperationIds?: string[] } }).cause?.rollbackOperationIds).toEqual(['existing'])
+    expect(history.values()).toEqual({})
+  })
+
   it('commits every current record only after its immutable revision is stored', async () => {
     const writes: string[] = []
     const assets = {
