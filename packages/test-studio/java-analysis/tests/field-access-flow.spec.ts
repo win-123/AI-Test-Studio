@@ -15,7 +15,7 @@ const source: JavaParsedSource = {
       qualifiedName: 'com.acme.OrderService.status', signature: null, type: 'String', modifiers: [],
       annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
       range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
-    { id: 'method-update', kind: 'methodDeclaration', name: 'update', ownerId: 'class-order',
+    { id: 'method-update', kind: 'methodDeclaration', name: 'update', ownerId: 'class-order', parameterNames: [],
       qualifiedName: 'com.acme.OrderService.update', signature: '()', type: 'void', modifiers: [],
       annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
       range: { startOffset: 30, endOffset: 100, startLine: 4, endLine: 8 } },
@@ -39,20 +39,71 @@ describe('extractJavaFieldAccessFacts', () => {
   it('distinguishes explicit field writes and reads and resolves this.field against the current class', () => {
     expect(extractJavaFieldAccessFacts([source])).toEqual([
       {
-        id: 'write-status', declarationId: 'method-update',
+        id: 'write-status', declarationId: 'method-update', methodName: 'update', methodQualifiedName: 'com.acme.OrderService.update',
         ownerQualifiedName: 'com.acme.OrderService', receiverExpression: 'this',
         fieldName: 'status', access: 'write', sourcePath: source.path,
         startLine: 5, endLine: 5, confidence: 'declared-on-current-class',
         evidence: 'tree-sitter-field-access',
       },
       {
-        id: 'read-status', declarationId: 'method-update',
+        id: 'read-status', declarationId: 'method-update', methodName: 'update', methodQualifiedName: 'com.acme.OrderService.update',
         ownerQualifiedName: 'com.acme.OrderService', receiverExpression: 'this',
         fieldName: 'status', access: 'read', sourcePath: source.path,
         startLine: 7, endLine: 7, confidence: 'declared-on-current-class',
         evidence: 'tree-sitter-field-access',
       },
     ])
+  })
+
+  it('recognizes implicit field writes and reads when no local or parameter shadows the field', () => {
+    const implicit = {
+      ...source,
+      dataFlowFacts: [
+        { id: 'implicit-write', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+          syntaxType: 'identifier', expression: 'status',
+          range: { startOffset: 40, endOffset: 46, startLine: 5, endLine: 5 } },
+        { id: 'implicit-assignment', declarationId: 'method-update', kind: 'assignment' as const,
+          syntaxType: 'assignment_expression', expression: 'status = next',
+          range: { startOffset: 40, endOffset: 58, startLine: 5, endLine: 5 } },
+        { id: 'implicit-read', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+          syntaxType: 'identifier', expression: 'status',
+          range: { startOffset: 70, endOffset: 76, startLine: 7, endLine: 7 } },
+      ],
+    }
+    expect(extractJavaFieldAccessFacts([implicit])).toMatchObject([
+      { id: 'implicit-write', fieldName: 'status', receiverExpression: 'this (implicit)',
+        access: 'write', evidence: 'tree-sitter-implicit-field-identifier',
+        confidence: 'declared-on-current-class' },
+      { id: 'implicit-read', fieldName: 'status', receiverExpression: 'this (implicit)',
+        access: 'read', evidence: 'tree-sitter-implicit-field-identifier',
+        confidence: 'declared-on-current-class' },
+    ])
+  })
+
+  it('does not treat a parameter or local variable with a field name as an implicit field', () => {
+    const parameterShadow = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'method-update'
+        ? { ...item, parameterNames: ['status'] } : item),
+      dataFlowFacts: [{
+        id: 'parameter-status', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+        syntaxType: 'identifier', expression: 'status',
+        range: { startOffset: 40, endOffset: 46, startLine: 5, endLine: 5 },
+      }],
+    }
+    const localShadow = {
+      ...source,
+      dataFlowFacts: [
+        { id: 'local-status', declarationId: 'method-update', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'String status = input',
+          range: { startOffset: 35, endOffset: 58, startLine: 4, endLine: 4 } },
+        { id: 'local-use', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+          syntaxType: 'identifier', expression: 'status',
+          range: { startOffset: 70, endOffset: 76, startLine: 7, endLine: 7 } },
+      ],
+    }
+    expect(extractJavaFieldAccessFacts([parameterShadow])).toEqual([])
+    expect(extractJavaFieldAccessFacts([localShadow])).toEqual([])
   })
 
   it('does not claim a receiver type for an arbitrary object expression', () => {
