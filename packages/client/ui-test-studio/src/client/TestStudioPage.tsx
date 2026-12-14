@@ -728,8 +728,7 @@ function ApiWorkspace(props: {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
       setWorkflowOutput(JSON.stringify(result, null, 2))
-      const refreshed = await fetch('/api/test-studio/state').then(value => value.json()) as { history?: typeof history }
-      setHistory(refreshed.history ?? [])
+      await loadExecutionHistoryPage()
     } catch (error) { setWorkflowOutput(error instanceof DOMException && error.name === 'AbortError' ? '已发送取消请求；Host 正在结束当前请求并保存执行状态。' : `执行失败：${error instanceof Error ? error.message : String(error)}`) }
     finally { workflowAbortRef.current = null; setWorkflowBusy(false) }
   }
