@@ -119,7 +119,7 @@ export interface JavaCallSite {
 export interface JavaDataFlowFact {
   id: string;
   declarationId: string | null;
-  kind: 'variable-declaration' | 'assignment' | 'return';
+  kind: 'variable-declaration' | 'assignment' | 'return' | 'field-access';
   syntaxType: string;
   expression: string;
   range: JavaSourceRange;
