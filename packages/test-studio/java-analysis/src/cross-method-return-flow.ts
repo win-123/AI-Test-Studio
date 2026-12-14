@@ -1,0 +1,79 @@
+import type { JavaCallSite } from './parser.js'
+import type { JavaDataFlowRelation } from './data-flow.js'
+import type { JavaParameterFlow } from './parameter-flow.js'
+
+export interface JavaCrossMethodReturnFlow {
+  id: string
+  edgeId: string
+  callSiteId: string
+  caller: string
+  callee: string
+  receiverVariable: string
+  callExpression: string
+  returnedExpression: string
+  returnedIdentifiers: string[]
+  callerPath: string
+  callerLine: number
+  calleePath: string
+  calleeLine: number
+  confidence: 'resolved' | 'candidate'
+  evidence: 'enclosing-assignment-and-callee-return-syntax'
+}
+
+/**
+ * Correlates a call nested in a caller-side variable initializer/assignment
+ * with explicit return statements in the resolved target declaration.
+ * This is syntax-level evidence; it does not prove runtime path reachability.
+ */
+export function traceJavaCrossMethodReturnFlows(
+  parameterFlows: readonly JavaParameterFlow[],
+  callSites: readonly JavaCallSite[],
+  relations: readonly JavaDataFlowRelation[],
+): JavaCrossMethodReturnFlow[] {
+  const calls = new Map(callSites.map(call => [call.id, call]))
+  const byDeclaration = new Map<string, JavaDataFlowRelation[]>()
+  for (const relation of relations) {
+    const values = byDeclaration.get(relation.declarationId) ?? []
+    values.push(relation)
+    byDeclaration.set(relation.declarationId, values)
+  }
+
+  const result: JavaCrossMethodReturnFlow[] = []
+  for (const flow of parameterFlows) {
+    const call = calls.get(flow.callSiteId)
+    if (!call) continue
+    const callerFacts = byDeclaration.get(flow.sourceDeclarationId) ?? []
+    const calleeReturns = (byDeclaration.get(flow.targetDeclarationId) ?? [])
+      .filter(relation => relation.kind === 'return-value')
+    if (calleeReturns.length === 0) continue
+
+    for (const callerFact of callerFacts) {
+      if (callerFact.kind === 'return-value'
+        || callerFact.startLine > call.range.startLine
+        || callerFact.endLine < call.range.endLine
+        || !callerFact.targetIdentifier) continue
+      if (!callerFact.expression.includes(call.name)) continue
+
+      for (const returned of calleeReturns) {
+        result.push({
+          id: `${flow.edgeId}:${callerFact.id}:${returned.id}`,
+          edgeId: flow.edgeId,
+          callSiteId: call.id,
+          caller: flow.sourceQualifiedName,
+          callee: flow.targetQualifiedName,
+          receiverVariable: callerFact.targetIdentifier,
+          callExpression: callerFact.expression,
+          returnedExpression: returned.expression,
+          returnedIdentifiers: [...returned.sourceIdentifiers],
+          callerPath: callerFact.sourcePath,
+          callerLine: callerFact.startLine,
+          calleePath: returned.sourcePath,
+          calleeLine: returned.startLine,
+          confidence: flow.confidence,
+          evidence: 'enclosing-assignment-and-callee-return-syntax',
+        })
+      }
+    }
+  }
+  return result
+}
