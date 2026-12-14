@@ -120,4 +120,69 @@ describe('ApiReplayExecutor', () => {
     vi.unstubAllGlobals()
   })
 
+
+  it('passes extracted response variables into the next request without exposing them in events', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/login')) {
+        return new Response(JSON.stringify({ data: { token: 'runtime-token-123' } }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        })
+      }
+      expect(url).toBe('https://example.com/profile')
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer runtime-token-123')
+      return new Response(JSON.stringify({ data: { id: 42 } }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      { id: 'login-request', stepId: 'login', method: 'POST', url: 'https://example.com/login', extract: [{ name: 'accessToken', path: '$.data.token' }] },
+      { id: 'profile-request', stepId: 'profile', method: 'GET', url: 'https://example.com/profile', headers: { authorization: 'Bearer ${accessToken}' } },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(events.filter(event => event.type === 'assertion').map(event => event.data?.stepId)).toEqual(['login', 'profile'])
+    expect(events.some(event => JSON.stringify(event).includes('runtime-token-123'))).toBe(false)
+    expect(events.find(event => event.type === 'finished')?.data).toMatchObject({
+      total: 2, executed: 2, passed: 2, failed: 0, skipped: 0,
+    })
+    vi.unstubAllGlobals()
+  })
+
+  it('stops after a failed response assertion and reports later steps as skipped', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { ready: false } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const executor = new ApiReplayExecutor({
+      getPolicy: async () => ({ allowedOrigins: ['https://example.com'] }),
+      resolveSecret: async () => 'unused',
+    })
+    const value = input({ apiRequests: [
+      {
+        id: 'health-request', stepId: 'health-check', method: 'GET', url: 'https://example.com/health',
+        assertions: [{ id: 'ready', source: 'json', path: '$.data.ready', operator: 'equals', expected: true }],
+      },
+      { id: 'payment-request', stepId: 'create-payment', method: 'POST', url: 'https://example.com/payments' },
+      { id: 'receipt-request', stepId: 'read-receipt', method: 'GET', url: 'https://example.com/receipt' },
+    ] })
+    const prepared = await executor.prepare(value, new AbortController().signal)
+    const events = []
+    for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(events.filter(event => event.type === 'assertion').map(event => event.data?.stepId)).toEqual(['health-check'])
+    expect(events.find(event => event.type === 'finished')?.data).toMatchObject({
+      total: 3, executed: 1, passed: 0, failed: 1, skipped: 2,
+    })
+    expect(events.find(event => event.type === 'finished')?.status).toBe('failed')
+    vi.unstubAllGlobals()
+  })
+
 })
