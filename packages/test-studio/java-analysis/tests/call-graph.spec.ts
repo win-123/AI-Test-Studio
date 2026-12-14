@@ -88,6 +88,40 @@ describe('Java source-local call graph', () => {
     expect(graph.resolvedCount).toBe(0);
   });
 
+  it('resolves method calls through explicitly injected Spring fields', () => {
+    const controller = source()
+    const owner = controller.declarations[0]!
+    const caller = controller.declarations[1]!
+    const call = controller.callSites[0]!
+    call.receiver = 'this.orderService'
+    call.name = 'work'
+    const field = {
+      id: 'A#field:orderService', kind: 'fieldDeclaration' as const, name: 'orderService',
+      ownerId: owner.id, qualifiedName: 'demo.A.orderService', signature: null, type: 'OrderService',
+      modifiers: ['private'], annotations: ['Autowired'], annotationSources: ['@Autowired'],
+      isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+      range: { startOffset: 5, endOffset: 9, startLine: 1, endLine: 1 },
+    }
+    const serviceType = {
+      ...owner, id: 'Service#class:0', name: 'OrderService', qualifiedName: 'demo.OrderService',
+      range: { startOffset: 100, endOffset: 180, startLine: 12, endLine: 20 },
+    }
+    const serviceMethod = {
+      ...caller, id: 'Service#method:work', name: 'work', ownerId: serviceType.id,
+      qualifiedName: 'demo.OrderService.work', signature: 'work(String)',
+      range: { startOffset: 120, endOffset: 160, startLine: 14, endLine: 17 },
+    }
+    controller.declarations.push(field)
+    const serviceSource: JavaParsedSource = {
+      ...source(), path: 'src/OrderService.java', declarations: [serviceType, serviceMethod],
+      callSites: [], imports: [], packageName: 'demo',
+    }
+    const graph = buildJavaCallGraph([controller, serviceSource])
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: serviceMethod.id, reason: 'cross-file-type-match',
+    })
+  })
+
   it('leaves external or dynamic receivers unresolved', () => {
     const parsed = source();
     const call = parsed.callSites[0];
