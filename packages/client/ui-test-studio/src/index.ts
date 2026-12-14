@@ -28,7 +28,7 @@ import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestRefere
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
-import { selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
+import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -1846,8 +1846,25 @@ export async function apply(ctx: Context): Promise<void> {
 
   ctx.effect(() => register('/api/test-studio/history', ['GET'], async request => {
     try {
-      const id = new URL(request.url).searchParams.get('id')
-      if (!id) return jsonError('Execution id is required.')
+      const url = new URL(request.url)
+      const id = url.searchParams.get('id')
+      if (!id) {
+        const projectId = url.searchParams.get('projectId') ?? undefined
+        if (projectId && !projects.get(projectId)) return jsonError('Project was not found.', 404)
+        const rawLimit = url.searchParams.get('limit')
+        const limit = rawLimit === null ? 20 : Number(rawLimit)
+        const cursor = url.searchParams.get('cursor') ?? undefined
+        const records = [...executions.entries()].map(([, item]) => item)
+          .filter(item => !projectId || item.projectId === projectId)
+        const page = paginateApiExecutionHistory(records, { limit, ...(cursor ? { cursor } : {}) })
+        if (!page) return jsonError('Execution history page size or cursor is invalid.')
+        const summaries = page.items.map(({ events: _events, apiWorkflowSnapshot: _workflowSnapshot,
+          apiWorkflowRequestSnapshots: _requestSnapshots, ...summary }) => summary)
+        return Response.json({
+          runs: await redactStoredValue(summaries),
+          page: { limit, total: records.length, hasMore: page.hasMore, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) },
+        }, { headers: { 'cache-control': 'no-store' } })
+      }
       const run = executions.get(id)
       if (!run) return jsonError('Execution history was not found.', 404)
       const hasEmbeddedWorkflowSnapshots = run.apiWorkflowSnapshot !== undefined
