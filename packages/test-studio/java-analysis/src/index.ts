@@ -11,3 +11,5 @@ export * from './endpoint-call-chain.js';
 export * from './parameter-flow.js';
 
 export * from './data-flow.js';
+
+export * from './cross-method-data-flow.js';
