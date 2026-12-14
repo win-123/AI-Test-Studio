@@ -311,7 +311,8 @@ export function parseJavaSource(
     if (node.kind === 'other' && node.syntaxType && node.syntaxText !== undefined && callerId) {
       const factKind = node.syntaxType === 'variable_declarator' ? 'variable-declaration'
         : node.syntaxType === 'assignment_expression' ? 'assignment'
-        : node.syntaxType === 'return_statement' ? 'return' : null;
+        : node.syntaxType === 'return_statement' ? 'return'
+        : node.syntaxType === 'field_access' ? 'field-access' : null;
       if (factKind) result.dataFlowFacts.push({
         id: `${source.path}#data-flow:${node.syntaxType}:${node.range.startOffset}`,
         declarationId: callerId, kind: factKind, syntaxType: node.syntaxType,
