@@ -2202,6 +2202,11 @@ type JavaAnalysisResult = {
         returnedExpression: string; returnedIdentifiers: string[]
         callerPath: string; callerLine: number; calleePath: string; calleeLine: number
       }>
+      fieldAccessFacts?: Array<{
+        id: string; ownerQualifiedName: string | null; receiverExpression: string; fieldName: string
+        access: 'read' | 'write' | 'read-write'; sourcePath: string; startLine: number; endLine: number
+        confidence: 'syntax-only' | 'declared-on-current-class'
+      }>
     }
   }>
 }
@@ -2405,7 +2410,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <div className={css.editorGrid}>
         <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
         <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
-        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder={'src/main/java/com/example/OrderService.java\nsrc/main/java/com/example/OrderController.java'} /></div>
+        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder={'src/main/java/com/example/OrderService.java\              {!!endpoint.callChain?.fieldAccessFacts?.length && endpoint.callChain.fieldAccessFacts.map(fact => <small key={fact.id}>字段{fact.access === 'read' ? '读取' : fact.access === 'write' ? '写入' : '读写'}：{fact.ownerQualifiedName ?? '未知所属类'}.{fact.receiverExpression}.{fact.fieldName} · {fact.confidence === 'declared-on-current-class' ? '当前类声明已匹配' : '仅语法证据'} · {fact.sourcePath}:{fact.startLine}-{fact.endLine}</small>)}\nnsrc/main/java/com/example/OrderController.java'} /></div>
       </div>
       <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
     </section>
