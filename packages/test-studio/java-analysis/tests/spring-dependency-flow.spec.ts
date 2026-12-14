@@ -106,6 +106,80 @@ describe('extractJavaSpringDependencyFacts', () => {
     })
   })
 
+  it('selects a uniquely qualified implementation among multiple Spring beans', () => {
+    const qualified = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'service-field'
+        ? { ...item, annotationSources: ['@Autowired', '@Qualifier("fastOrderService")'] } : item),
+    }
+    qualified.declarations.push({
+      ...source.declarations.find(item => item.id === 'service-impl')!,
+      id: 'fast-service', name: 'FastOrderService', qualifiedName: 'com.acme.FastOrderService',
+      annotations: ['Service'], annotationSources: ['@Service'],
+    })
+    const fact = extractJavaSpringDependencyFacts([qualified]).find(item => item.dependencyName === 'orderService')
+    expect(fact).toMatchObject({
+      qualifierName: 'fastOrderService',
+      beanResolution: 'resolved',
+      selectedBeanDeclarationId: 'fast-service',
+      beanCandidateDeclarationIds: ['fast-service'],
+    })
+  })
+
+  it('uses one @Primary bean when an interface has multiple implementations', () => {
+    const primary = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'service-impl'
+        ? { ...item, annotations: ['Service', 'Primary'], annotationSources: ['@Service', '@Primary'] } : item),
+    }
+    primary.declarations.push({
+      ...source.declarations.find(item => item.id === 'service-impl')!,
+      id: 'fast-service', name: 'FastOrderService', qualifiedName: 'com.acme.FastOrderService',
+      annotations: ['Service'], annotationSources: ['@Service'],
+    })
+    const fact = extractJavaSpringDependencyFacts([primary]).find(item => item.dependencyName === 'orderService')
+    expect(fact).toMatchObject({
+      beanResolution: 'resolved',
+      selectedBeanDeclarationId: 'service-impl',
+      beanCandidateDeclarationIds: ['service-impl'],
+    })
+  })
+
+  it('discovers @Bean factory methods declared by @Configuration classes', () => {
+    const configured = {
+      ...source,
+      declarations: [...source.declarations, {
+        id: 'config', kind: 'classDeclaration' as const, name: 'OrderConfiguration', ownerId: null,
+        qualifiedName: 'com.acme.OrderConfiguration', signature: null, type: null, modifiers: [],
+        annotations: ['Configuration'], annotationSources: ['@Configuration'],
+        isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 410, endOffset: 500, startLine: 31, endLine: 38 },
+      }, {
+        id: 'bean-method', kind: 'methodDeclaration' as const, name: 'customOrderService', ownerId: 'config',
+        qualifiedName: 'com.acme.OrderConfiguration.customOrderService', signature: 'customOrderService()',
+        type: 'OrderService', modifiers: [], annotations: ['Bean'],
+        annotationSources: ['@Bean(name = "customOrderService")'],
+        isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 430, endOffset: 480, startLine: 33, endLine: 36 },
+      }],
+    }
+    const fact = extractJavaSpringDependencyFacts([configured]).find(item => item.dependencyName === 'orderService')
+    expect(fact?.beanCandidateDeclarationIds).toContain('bean-method')
+  })
+
+  it('keeps multiple candidates ambiguous when no qualifier or unique primary exists', () => {
+    const ambiguous = {
+      ...source,
+      declarations: [...source.declarations, {
+        ...source.declarations.find(item => item.id === 'service-impl')!,
+        id: 'fast-service', name: 'FastOrderService', qualifiedName: 'com.acme.FastOrderService',
+      }],
+    }
+    const fact = extractJavaSpringDependencyFacts([ambiguous]).find(item => item.dependencyName === 'orderService')
+    expect(fact).toMatchObject({ beanResolution: 'ambiguous' })
+    expect(fact?.beanCandidateDeclarationIds).toHaveLength(2)
+  })
+
   it('does not treat an unannotated field as an injected dependency', () => {
     const unannotated = {
       ...source,
