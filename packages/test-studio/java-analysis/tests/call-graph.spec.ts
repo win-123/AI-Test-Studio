@@ -139,14 +139,14 @@ describe('Java source-local call graph', () => {
     parsed.declarations.push({
       id: 'constructor-a', kind: 'constructorDeclaration', name: 'A', ownerId: owner.id,
       qualifiedName: 'demo.A.A', signature: '(OrderService)', type: null,
-      parameterNames: ['orderService'], parameterTypes: ['OrderService'],
+      parameterNames: ['dependency'], parameterTypes: ['OrderService'],
       modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
       isDefault: false, isVarargs: false,
       range: { startOffset: 8, endOffset: 18, startLine: 1, endLine: 2 },
     })
     parsed.dataFlowFacts = [{
       id: 'constructor-field-assignment', declarationId: 'constructor-a', kind: 'assignment',
-      syntaxType: 'assignment_expression', expression: 'this.orderService = orderService',
+      syntaxType: 'assignment_expression', expression: 'this.orderService = dependency',
       range: { startOffset: 12, endOffset: 17, startLine: 2, endLine: 2 },
     }]
     const serviceType = {
