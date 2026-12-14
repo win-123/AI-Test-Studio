@@ -302,11 +302,13 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
   }
 
   if (node.type === 'method_invocation') {
-    const name = textOf(field(node, 'name'));
+    const nameNode = field(node, 'name');
+    const name = textOf(nameNode);
     const count = argumentCount(node);
     const typeHints = argumentTypes(node);
     return name ? [{
       ...base, kind: 'methodInvocation', name,
+      ...(nameNode ? { nameRange: rangeOf(nameNode, utf8Offsets) } : {}),
       receiver: textOf(field(node, 'object')) ?? null,
       ...(count === undefined ? {} : { argumentCount: count }),
       ...(typeHints === undefined ? {} : { argumentTypes: typeHints }),
@@ -321,6 +323,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     const typeHints = argumentTypes(node);
     return name ? [{
       ...base, kind: 'objectCreationExpression', name,
+      ...(field(node, 'type') ? { nameRange: rangeOf(field(node, 'type')!, utf8Offsets) } : {}),
       ...(count === undefined ? {} : { argumentCount: count }),
       ...(typeHints === undefined ? {} : { argumentTypes: typeHints }),
       ...(argumentExpressionsOf(node) === undefined ? {} : { argumentExpressions: argumentExpressionsOf(node)?.map(item => item.text.trim()) }),
