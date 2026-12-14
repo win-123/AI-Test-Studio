@@ -28,6 +28,7 @@ import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestRefere
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
+import { selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -2040,9 +2041,23 @@ export async function apply(ctx: Context): Promise<void> {
       // Domain records are schema-validated and durable before this route succeeds.
       const durableRun = JSON.parse(JSON.stringify(run)) as StoredRun
       await executions.put(durableRun.id, durableRun)
-      const oldRuns = [...executions.entries()].map(([id, item]) => ({ id, startedAt: item.startedAt }))
-        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(50)
-      for (const old of oldRuns) await executions.delete(old.id)
+      // Historical executions are evidence. Never prune them implicitly: opt-in
+      // retention is available for constrained workspaces, while findings and
+      // comparison chains remain protected even when pruning is enabled.
+      if (process.env.AI_TEST_STUDIO_PRUNE_EXECUTION_HISTORY === 'true') {
+        const configuredLimit = Number(process.env.AI_TEST_STUDIO_MAX_EXECUTION_HISTORY ?? 50)
+        const maxRecords = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 50
+        const historyRecords = [...executions.entries()].map(([id, item]) => ({ id, startedAt: item.startedAt }))
+        const protectedExecutionIds = new Set<string>()
+        for (const [, finding] of api_test_findings.entries()) protectedExecutionIds.add(finding.executionId)
+        for (const [, item] of historyRecords.length ? executions.entries() : []) {
+          if (item.comparisonOfExecutionId) protectedExecutionIds.add(item.comparisonOfExecutionId)
+        }
+        const pruneIds = selectApiExecutionHistoryPruneCandidates(historyRecords, {
+          enabled: true, maxRecords, protectedIds: protectedExecutionIds,
+        })
+        for (const id of pruneIds) await executions.delete(id)
+      }
       const { events: storedEvents = [], ...runSummary } = run
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) { return jsonError(error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.', 422) }
