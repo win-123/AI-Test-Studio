@@ -184,6 +184,26 @@ function resolveReceiverType(source: JavaParsedSource, receiver: string, sources
   return { type: null, ambiguous: unique.size > 1 };
 }
 
+function resolveInjectedFieldType(
+  source: JavaParsedSource,
+  caller: JavaDeclaration,
+  receiver: string,
+  sources: readonly JavaParsedSource[],
+  byId: Map<string, JavaDeclaration>,
+): { type: JavaDeclaration | null; ambiguous: boolean } {
+  const owner = enclosingType(caller, byId)
+  if (!owner) return { type: null, ambiguous: false }
+  const fieldName = receiver.startsWith('this.') ? receiver.slice(5) : receiver
+  if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName)) return { type: null, ambiguous: false }
+  const fields = source.declarations.filter(item =>
+    item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName
+    && !!item.type
+    && (item.annotationSources ?? []).some(value =>
+      ['Autowired', 'Resource', 'Inject'].includes(value.trim().replace(/^@/, '').split(/[ (]/, 1)[0]!.split('.').at(-1)!)))
+  if (fields.length !== 1) return { type: null, ambiguous: fields.length > 1 }
+  return resolveReceiverType(source, fields[0]!.type!, sources)
+}
+
 function candidateMethods(sources: readonly JavaParsedSource[], source: JavaParsedSource, caller: JavaDeclaration, call: JavaCallSite, byId: Map<string, JavaDeclaration>): { candidates: JavaDeclaration[]; reason: JavaCallGraphEdge['reason'] } {
   const receiver = call.receiver?.trim();
   let targetType: JavaDeclaration | null = null;
@@ -208,8 +228,11 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
   if (!receiver || receiver === 'this') targetType = enclosingType(caller, byId);
   else {
     const resolved = resolveReceiverType(source, receiver, sources);
-    if (resolved.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
-    targetType = resolved.type;
+    const injected = resolved.type || resolved.ambiguous
+      ? { type: null, ambiguous: false }
+      : resolveInjectedFieldType(source, caller, receiver, sources, byId);
+    if (resolved.ambiguous || injected.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
+    targetType = resolved.type ?? injected.type;
     crossFile = !!targetType && !source.declarations.some(declaration => declaration.id === targetType?.id);
     if (!targetType) return { candidates: [], reason: 'external-or-dynamic-receiver' };
   }
