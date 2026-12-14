@@ -292,6 +292,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       receiver: textOf(field(node, 'object')) ?? null,
       ...(count === undefined ? {} : { argumentCount: count }),
       ...(typeHints === undefined ? {} : { argumentTypes: typeHints }),
+      ...(argumentExpressionsOf(node) === undefined ? {} : { argumentExpressions: argumentExpressionsOf(node)?.map(item => item.text.trim()) }),
       children: mapChildren(node, utf8Offsets),
     }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }
@@ -304,6 +305,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       ...base, kind: 'objectCreationExpression', name,
       ...(count === undefined ? {} : { argumentCount: count }),
       ...(typeHints === undefined ? {} : { argumentTypes: typeHints }),
+      ...(argumentExpressionsOf(node) === undefined ? {} : { argumentExpressions: argumentExpressionsOf(node)?.map(item => item.text.trim()) }),
       children: mapChildren(node, utf8Offsets),
     }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }
