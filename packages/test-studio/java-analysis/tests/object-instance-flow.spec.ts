@@ -65,7 +65,7 @@ describe('traceJavaObjectInstanceFacts', () => {
   it('rejects mismatched types, multiple allocations, and calls outside the declarator range', () => {
     const mismatch = {
       ...source,
-      dataFlowFacts: [{ ...source.dataFlowFacts![0]!, expression: 'OtherService service = new OrderService()' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!, declaredType: 'OtherService' }],
     }
     const multiple = {
       ...source,
