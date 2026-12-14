@@ -38,28 +38,6 @@ export function extractJavaSpringDependencyFacts(
     const match = annotation.match(/(?:name|value)?\s*=\s*["']([^"']+)["']|^@?[\w.]+\s*\(\s*["']([^"']+)["']\s*\)/)
     return match?.[1] ?? match?.[2]
   }
-  const beanDefinitions = sources.flatMap(source => source.declarations.flatMap(declaration => {
-    const annotations = declaration.annotationSources ?? []
-    if (declaration.kind === 'classDeclaration'
-      && annotations.some(value => ['Component', 'Service', 'Controller', 'RestController', 'Repository', 'Configuration'].includes(annotationName(value)))) {
-      const explicitName = annotations.map(value => annotationValue([value], annotationName(value))).find(Boolean)
-      return [{ id: declaration.id, name: explicitName ?? decapitalize(declaration.name), type: declaration.qualifiedName,
-        primary: annotations.some(value => annotationName(value) === 'Primary') }]
-    }
-    if (declaration.kind === 'methodDeclaration' && declaration.type
-      && annotations.some(value => annotationName(value) === 'Bean')) {
-      const owner = source.declarations.find(item => item.id === declaration.ownerId)
-      if (!owner || !(owner.annotationSources ?? []).some(value => annotationName(value) === 'Configuration')) return []
-      const beanAnnotation = annotations.find(value => annotationName(value) === 'Bean')
-      const explicitNames = beanAnnotation?.match(/(?:name|value)\s*=\s*\{?([^}]+)\}?/)
-      const firstName = explicitNames?.[1]?.match(/["']([^"']+)["']/)?.[1]
-      const returnTypes = resolveType(source, declaration.type)
-      const returnType = returnTypes.length === 1 ? returnTypes[0]!.qualifiedName : declaration.type
-      return [{ id: declaration.id, name: firstName ?? declaration.name, type: returnType,
-        primary: annotations.some(value => annotationName(value) === 'Primary') }]
-    }
-    return []
-  }))
   const annotationName = (value: string): string =>
     value.trim().replace(/^@/, '').split(/[ (]/, 1)[0]!.split('.').at(-1)!
   const normalize = (value: string): string =>
@@ -82,6 +60,29 @@ export function extractJavaSpringDependencyFacts(
       })
     })
   }
+  const beanDefinitions = sources.flatMap(source => source.declarations.flatMap(declaration => {
+    const annotations = declaration.annotationSources ?? []
+    if (declaration.kind === 'classDeclaration'
+      && annotations.some(value => ['Component', 'Service', 'Controller', 'RestController', 'Repository', 'Configuration'].includes(annotationName(value)))) {
+      const explicitName = annotations.map(value => annotationValue([value], annotationName(value))).find(Boolean)
+      return [{ id: declaration.id, name: explicitName ?? decapitalize(declaration.name), type: declaration.qualifiedName,
+        primary: annotations.some(value => annotationName(value) === 'Primary') }]
+    }
+    if (declaration.kind === 'methodDeclaration' && declaration.type
+      && annotations.some(value => annotationName(value) === 'Bean')) {
+      const owner = source.declarations.find(item => item.id === declaration.ownerId)
+      if (!owner || !(owner.annotationSources ?? []).some(value => annotationName(value) === 'Configuration')) return []
+      const beanAnnotation = annotations.find(value => annotationName(value) === 'Bean')
+      const explicitNames = beanAnnotation?.match(/(?:name|value)\s*=\s*\{?([^}]+)\}?/)
+      const firstName = explicitNames?.[1]?.match(/["']([^"']+)["']/)?.[1]
+      const returnTypes = resolveType(source, declaration.type)
+      const returnType = returnTypes.length === 1 ? returnTypes[0]!.qualifiedName : declaration.type
+      return [{ id: declaration.id, name: firstName ?? declaration.name, type: returnType,
+        primary: annotations.some(value => annotationName(value) === 'Primary') }]
+    }
+    return []
+  }))
+
   const emit = (
     source: JavaParsedSource, owner: JavaDeclaration, name: string, type: string,
     kind: JavaSpringInjectionKind, annotation: string, startLine: number, endLine: number, qualifierName?: string,
