@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recoverAbandonedApiExecutions } from '../src/api-execution-recovery.js'
+import { createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from '../src/api-execution-recovery.js'
 
 describe('recoverAbandonedApiExecutions', () => {
   it('marks only running records interrupted and preserves execution evidence', () => {
@@ -35,5 +35,29 @@ describe('recoverAbandonedApiExecutions', () => {
     expect(once.durationMs).toBe(0)
     expect(once.events).toHaveLength(150)
     expect(twice).toBe(once)
+  })
+})
+
+describe('createInterruptedApiExecutionEvents', () => {
+  it('does not preserve a terminal success event when final persistence fails', () => {
+    const events = createInterruptedApiExecutionEvents([
+      { type: 'status', status: 'running' },
+      { type: 'assertion', data: { passed: true } },
+      { type: 'finished', status: 'passed', data: { passed: 1, failed: 0 } },
+    ], 'Unable to persist terminal execution record.', '2026-12-14T00:00:05.000Z')
+    expect(events).toEqual([
+      { type: 'status', status: 'running' },
+      { type: 'assertion', data: { passed: true } },
+      { type: 'error', message: 'Unable to persist terminal execution record.', at: '2026-12-14T00:00:05.000Z' },
+    ])
+  })
+
+  it('caps partial evidence to fit the durable event schema', () => {
+    const events = createInterruptedApiExecutionEvents(
+      Array.from({ length: 200 }, (_, index) => ({ type: 'status', index })),
+      'interrupted', '2026-12-14T00:00:05.000Z',
+    )
+    expect(events).toHaveLength(150)
+    expect(events.at(-1)).toMatchObject({ type: 'error', message: 'interrupted' })
   })
 })
