@@ -91,6 +91,12 @@ function javaFixtureBackend(): JavaParserBackend {
         method('charge', targetStart, targetEnd, [{
           kind: 'methodInvocation', name: 'persist', argumentCount: 0, argumentTypes: [],
           range: { startOffset: persistCallStart, endOffset: persistCallStart + 'persist()'.length, startLine: 1, endLine: 1 },
+        }, {
+          kind: 'other', syntaxType: 'variable_declarator', syntaxText: 'normalized = orderId.trim()',
+          range: { startOffset: persistCallStart + 1, endOffset: persistCallStart + 24, startLine: 1, endLine: 1 },
+        }, {
+          kind: 'other', syntaxType: 'return_statement', syntaxText: 'return normalized;',
+          range: { startOffset: persistCallStart + 25, endOffset: persistCallStart + 43, startLine: 1, endLine: 1 },
         }], ['@GetMapping("/charge")']),
         method('persist', persistStart, persistEnd),
       ],
@@ -177,6 +183,7 @@ describe('Java analysis HTTP route', () => {
     })
     expect(result.callGraph.edges[0]).toMatchObject({ resolution: 'resolved', reason: 'same-type-match' })
     expect(result.endpoints).toMatchObject([{ httpMethod: 'GET', path: '/charge', qualifiedName: 'PaymentService.charge', sourcePath: 'PaymentService.java', callChain: { nodes: [{ name: 'charge' }, { name: 'persist' }], edges: [{ resolution: 'resolved' }] } }])
+    expect(result.endpoints[0]?.callChain.dataFlowRelations).toMatchObject([{ kind: 'variable-initializer', targetIdentifier: 'normalized', sourceIdentifiers: ['orderId'] }, { kind: 'return-value', sourceIdentifiers: ['normalized'] }])
   })
 
   it('never reads a path that escapes the selected workspace', async () => {
