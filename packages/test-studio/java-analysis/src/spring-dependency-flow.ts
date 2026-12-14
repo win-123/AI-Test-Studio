@@ -75,7 +75,7 @@ export function extractJavaSpringDependencyFacts(
       const beanAnnotation = annotations.find(value => annotationName(value) === 'Bean')
       const explicitNames = beanAnnotation?.match(/(?:name|value)\s*=\s*\{?([^}]+)\}?/)
       const firstName = explicitNames?.[1]?.match(/["']([^"']+)["']/)?.[1]
-        ?? beanAnnotation?.match(/^@?[\\w.]+\\s*\\(\\s*["']([^"']+)["']/)?.[1]
+        ?? beanAnnotation?.match(/^@?[\w.]+\s*\(\s*["']([^"']+)["']/)?.[1]
       const returnTypes = resolveType(source, declaration.type)
       const returnType = returnTypes.length === 1 ? returnTypes[0]!.qualifiedName : declaration.type
       return [{ id: declaration.id, name: firstName ?? declaration.name, type: returnType,
