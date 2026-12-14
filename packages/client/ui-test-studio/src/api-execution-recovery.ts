@@ -76,6 +76,33 @@ export function createApiExecutionRecoveryOnce(recover: () => Promise<void>): ()
 }
 
 
+/**
+ * Re-read each candidate immediately before recovery so a terminal update that
+ * landed after the initial scan is not overwritten by a stale snapshot.
+ *
+ * This narrows the read/write race but is not a cross-process compare-and-set:
+ * the storage API currently exposes get/put, not an atomic conditional update.
+ */
+export async function persistAbandonedApiExecutionRecovery<T extends RecoverableApiExecutionRun>(
+  candidateIds: readonly string[],
+  get: (id: string) => T | undefined,
+  put: (id: string, record: T) => Promise<unknown>,
+  now: string,
+): Promise<string[]> {
+  const recoveredIds: string[] = []
+  for (const id of candidateIds) {
+    const current = get(id)
+    if (current?.status !== 'running') continue
+    const recovered = recoverAbandonedApiExecutions([current], now)
+    const next = recovered.records[0]
+    if (!next || !recovered.recoveredIds.includes(id)) continue
+    await put(id, next)
+    recoveredIds.push(id)
+  }
+  return recoveredIds
+}
+
+
 /** Only an unfinished durable record may transition to interrupted in an error path. */
 export function shouldMarkApiExecutionInterrupted(record: { status: string } | undefined): boolean {
   return record?.status === 'running'
