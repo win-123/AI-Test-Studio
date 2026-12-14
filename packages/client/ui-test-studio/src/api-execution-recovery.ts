@@ -9,7 +9,6 @@ export interface RecoverableApiExecutionRun {
   failed: number
   message: string
   events: unknown[]
-  [key: string]: unknown
 }
 
 export interface ApiExecutionRecoveryResult<T extends RecoverableApiExecutionRun> {
