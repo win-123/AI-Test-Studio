@@ -24,8 +24,9 @@ export interface JavaParameterFlow {
 }
 
 /**
- * Describes syntactic argument-to-parameter correspondence for resolved local calls.
- * It does not evaluate expressions, follow assignments, or claim runtime value flow.
+ * Describes syntactic argument-to-parameter correspondence for resolved calls and
+ * unique candidates whose argument types are unknown. Candidate mappings are not
+ * confirmed dispatch. This does not evaluate expressions or claim runtime value flow.
  */
 export function mapJavaCallArgumentsToParameters(
   sources: readonly JavaParsedSource[],
