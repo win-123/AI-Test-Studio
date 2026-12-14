@@ -74,7 +74,7 @@ export function traceJavaObjectInstanceFacts(
   const bindings: JavaObjectInstanceFact[] = []
   for (const source of sources) {
     const methodIds = new Map(source.declarations.map(item => [item.id, item]))
-    const methodFacts = new Map<string, typeof source.dataFlowFacts>()
+    const methodFacts = new Map<string, NonNullable<JavaParsedSource['dataFlowFacts']>>()
     for (const fact of source.dataFlowFacts ?? []) {
       if (!fact.declarationId) continue
       const list = methodFacts.get(fact.declarationId) ?? []
@@ -85,13 +85,12 @@ export function traceJavaObjectInstanceFacts(
       const method = methodIds.get(methodId)
       if (!method) continue
       const allocations = result.filter(item => item.sourcePath === source.path && item.declarationId === methodId)
-      const events = facts.filter(fact => fact.kind === 'variable-declaration' || fact.kind === 'assignment')
-        .map(fact => {
-          const text = fact.expression.trim().replace(/;$/, '').trim()
-          const match = text.match(/^([A-Za-z_$][\w$]*)\s*=\s*([\s\S]+)$/)
-          return match ? { fact, target: match[1]!, rhs: match[2]!.trim() } : null
-        }).filter((item): item is NonNullable<typeof item> => item !== null)
-        .sort((a, b) => a.fact.range.startOffset - b.fact.range.startOffset)
+      const events = facts.flatMap(fact => {
+        if (fact.kind !== 'variable-declaration' && fact.kind !== 'assignment') return []
+        const text = fact.expression.trim().replace(/;$/, '').trim()
+        const match = text.match(/^([A-Za-z_$][\w$]*)\s*=\s*([\s\S]+)$/)
+        return match ? [{ fact, target: match[1]!, rhs: match[2]!.trim() }] : []
+      }).sort((a, b) => a.fact.range.startOffset - b.fact.range.startOffset)
 
       const live = new Map<string, JavaObjectInstanceFact>()
       const history: JavaObjectInstanceFact[] = []
