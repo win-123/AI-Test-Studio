@@ -24,6 +24,8 @@ export interface JavaSyntaxNode {
   parameterAnnotations?: string[][];
   modifiers?: string[];
   annotations?: string[];
+  /** Original annotation expressions, including arguments, when exposed by the parser backend. */
+  annotationSources?: string[];
   isStatic?: boolean;
   isAbstract?: boolean;
   isDefault?: boolean;
@@ -71,6 +73,8 @@ export interface JavaDeclaration {
   parameterAnnotations?: string[][];
   modifiers: string[];
   annotations: string[];
+  /** Original annotation expressions, including arguments, when exposed by the parser backend. */
+  annotationSources?: string[];
   isStatic: boolean;
   isAbstract: boolean;
   isDefault: boolean;
@@ -225,6 +229,7 @@ export function parseJavaSource(
       || (node.parameterAnnotations !== undefined && node.parameterTypes !== undefined && node.parameterAnnotations.length !== node.parameterTypes.length)
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
+      || !validStringArray(node.annotationSources)
       || !validStringArray(node.superTypes)
       || !validOptionalString(node.superClass)
       || !validStringArray(node.interfaces)
@@ -267,6 +272,7 @@ export function parseJavaSource(
         parameterNames: [...(node.parameterNames ?? [])],
         ...(node.parameterAnnotations === undefined ? {} : { parameterAnnotations: node.parameterAnnotations.map(items => [...items]) }),
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
+        ...(node.annotationSources === undefined ? {} : { annotationSources: [...node.annotationSources] }),
         isStatic: node.isStatic === true, isAbstract: node.isAbstract === true,
         isDefault: node.isDefault === true, isVarargs: node.isVarargs === true,
         ...(node.superClass === undefined ? {} : { superClass: node.superClass }),
