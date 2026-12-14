@@ -106,6 +106,24 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([localShadow])).toEqual([])
   })
 
+  it('does not mistake a method invocation name for an implicit field access', () => {
+    const invokedName = {
+      ...source,
+      callSites: [{
+        id: 'call-status', kind: 'methodInvocation' as const,
+        callerDeclarationId: 'method-update', name: 'status', receiver: null, argumentCount: 0,
+        nameRange: { startOffset: 50, endOffset: 56, startLine: 6, endLine: 6 },
+        range: { startOffset: 50, endOffset: 58, startLine: 6, endLine: 6 },
+      }],
+      dataFlowFacts: [{
+        id: 'method-name-status', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+        syntaxType: 'identifier', expression: 'status',
+        range: { startOffset: 50, endOffset: 56, startLine: 6, endLine: 6 },
+      }],
+    }
+    expect(extractJavaFieldAccessFacts([invokedName])).toEqual([])
+  })
+
   it('does not claim a receiver type for an arbitrary object expression', () => {
     const external = {
       ...source,
