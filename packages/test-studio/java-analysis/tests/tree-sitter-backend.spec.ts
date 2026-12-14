@@ -320,5 +320,8 @@ describe('Tree-sitter Java field access facts', () => {
         kind: 'identifier-candidate', syntaxType: 'identifier', expression: 'status',
       }),
     ]))
+    expect(result.dataFlowFacts).not.toContain(expect.objectContaining({
+      syntaxType: 'identifier', expression: 'update',
+    }))
   })
 })
