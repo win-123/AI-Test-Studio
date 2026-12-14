@@ -264,4 +264,58 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(revisions.find(item => item.version === 2)?.snapshot.request.url).toBe('https://example.test/orders?v=2')
   })
 
+
+  it('accepts historical workflow versions and resolves their pinned request revisions before execution', async () => {
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Historical workflow execution' })).status).toBe(200)
+
+    const urlV1 = 'https://example.test/orders?v=1'
+    const urlV2 = 'https://example.test/orders?v=2'
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, urlV1)],
+    })).status).toBe(200)
+
+    const stepsV1 = [{ id: assetId, method: 'GET', url: urlV1, headers: {} }]
+    const createdV1 = await call('/api/test-studio/api-workflows', {
+      projectId, name: 'Historical workflow', steps: stepsV1, expectedVersion: 0,
+    })
+    expect(createdV1.status).toBe(200)
+    const workflowV1 = (await createdV1.json() as {
+      workflow: { id: string; version: number }
+    }).workflow
+    expect(workflowV1.version).toBe(1)
+
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(1, urlV2)],
+    })).status).toBe(200)
+    const stepsV2 = [{ id: assetId, method: 'GET', url: urlV2, headers: {} }]
+    const updatedV2 = await call('/api/test-studio/api-workflows', {
+      projectId, id: workflowV1.id, name: 'Historical workflow v2', steps: stepsV2, expectedVersion: 1,
+    })
+    expect(updatedV2.status).toBe(200)
+    expect((await updatedV2.json() as { workflow: { version: number } }).workflow.version).toBe(2)
+
+    const runV1 = await call('/api/test-studio/workflow', {
+      projectId, environmentId: 'missing-environment', apiWorkflowAssetId: workflowV1.id,
+      apiWorkflowAssetVersion: 1, steps: stepsV1,
+    })
+    // The route reaches environment validation only after resolving workflow v1 and its request v1.
+    // This deliberately avoids making a real HTTP request in the Host test.
+    expect(runV1.status).toBe(404)
+    expect(await runV1.json()).toMatchObject({ error: 'Selected environment was not found.' })
+
+    const runV2 = await call('/api/test-studio/workflow', {
+      projectId, environmentId: 'missing-environment', apiWorkflowAssetId: workflowV1.id,
+      apiWorkflowAssetVersion: 2, steps: stepsV2,
+    })
+    expect(runV2.status).toBe(404)
+    expect(await runV2.json()).toMatchObject({ error: 'Selected environment was not found.' })
+
+    const staleSteps = await call('/api/test-studio/workflow', {
+      projectId, environmentId: 'missing-environment', apiWorkflowAssetId: workflowV1.id,
+      apiWorkflowAssetVersion: 1, steps: stepsV2,
+    })
+    expect(staleSteps.status).toBe(409)
+  })
+
 })
