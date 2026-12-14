@@ -39,7 +39,7 @@ export function extractJavaSpringDependencyFacts(
     return types.filter(candidate => {
       if (normalized.includes('.')) return candidate.qualifiedName === normalized
       if (candidate.name !== simple) return false
-      if (candidate.qualifiedName.startsWith((source.packageName ? source.packageName + '.' : '') + simple)) return true
+      if (candidate.qualifiedName === (source.packageName ? source.packageName + '.' : '') + simple) return true
       if (explicit.some(item => item.name === candidate.qualifiedName)) return true
       return wildcard.some(item => candidate.qualifiedName.startsWith(item.name.slice(0, -2) + '.'))
     })
@@ -91,7 +91,11 @@ export function extractJavaSpringDependencyFacts(
       const owner = byId.get(declaration.ownerId)
       if (!owner) continue
       const annotations = (declaration.annotationSources ?? []).map(annotationName)
+      const ownerAnnotations = (owner.annotationSources ?? []).map(annotationName)
       const injection = annotations.find(name => ['Autowired', 'Inject'].includes(name))
+        ?? ((source.declarations.filter(item => item.kind === 'constructorDeclaration' && item.ownerId === owner.id).length === 1
+          && ownerAnnotations.some(name => ['Component', 'Service', 'Controller', 'RestController', 'Repository'].includes(name)))
+          ? 'single-constructor' : undefined)
       if (!injection) continue
       const names = declaration.parameterNames ?? []
       const parameterTypes = declaration.parameterTypes ?? []
