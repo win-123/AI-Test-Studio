@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations } from '../src/api-asset-revision-persistence.js'
+import { createAsyncMutationLock } from '../src/secret-protection.js'
 
 function table<T>(initial: Record<string, T> = {}) {
   const records = new Map(Object.entries(initial))
@@ -20,6 +21,29 @@ function table<T>(initial: Record<string, T> = {}) {
 }
 
 describe('API asset revision batch persistence', () => {
+  it('queues readers behind an in-flight import commit on the shared Host mutation lock', async () => {
+    const withLock = createAsyncMutationLock()
+    const events: string[] = []
+    let releaseWriter!: () => void
+    let signalWriterStarted!: () => void
+    const writerStarted = new Promise<void>(resolve => { signalWriterStarted = resolve })
+    const writerGate = new Promise<void>(resolve => { releaseWriter = resolve })
+
+    const writer = withLock(async () => {
+      events.push('write-start')
+      signalWriterStarted()
+      await writerGate
+      events.push('write-finish')
+    })
+    await writerStarted
+    const reader = withLock(async () => { events.push('read-snapshot') })
+
+    expect(events).toEqual(['write-start'])
+    releaseWriter()
+    await Promise.all([writer, reader])
+    expect(events).toEqual(['write-start', 'write-finish', 'read-snapshot'])
+  })
+
   it('restores all current assets and removes staged history when a later revision write fails', async () => {
     const assets = table({ first: { version: 1, value: 'old-first' }, second: { version: 4, value: 'old-second' } })
     const history = table({ old: { assetId: 'first', version: 1 } })
