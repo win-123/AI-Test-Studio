@@ -37,6 +37,20 @@ describe('API asset revision batch persistence', () => {
     expect(history.values()).toEqual({ old: { assetId: 'first', version: 1 } })
   })
 
+  it('rolls back a mixed create-and-update batch when a later current asset write mutates then fails', async () => {
+    const assets = table({ existing: { version: 3, value: 'before' } })
+    const history = table({ previous: { assetId: 'existing', version: 3 } })
+    assets.failAfterWrite(id => id === 'new-asset')
+
+    await expect(persistApiAssetRevisionBatch([
+      { assetId: 'existing', historyId: 'history-existing-v4', asset: { version: 4, value: 'updated' }, history: { assetId: 'existing', version: 4 } },
+      { assetId: 'new-asset', historyId: 'history-new-v1', asset: { version: 1, value: 'created' }, history: { assetId: 'new-asset', version: 1 } },
+    ], assets, history)).rejects.toThrow('injected post-write failure')
+
+    expect(assets.values()).toEqual({ existing: { version: 3, value: 'before' } })
+    expect(history.values()).toEqual({ previous: { assetId: 'existing', version: 3 } })
+  })
+
   it('rolls back a newly created asset when its current-record write fails', async () => {
     const assets = table<{ version: number }>({})
     assets.failWhen(id => id === 'new-asset')
@@ -147,9 +161,15 @@ describe('API asset revision batch persistence', () => {
 
     await persistApiAssetRevisionBatch([
       { assetId: 'asset-1', historyId: 'history-1', asset: { version: 1 }, history: { version: 1 } },
+      { assetId: 'asset-2', historyId: 'history-2', asset: { version: 1 }, history: { version: 1 } },
     ], assets, history)
 
-    expect(writes).toEqual(['history:history-1', 'asset:asset-1'])
+    expect(writes).toEqual([
+      'history:history-1',
+      'history:history-2',
+      'asset:asset-1',
+      'asset:asset-2',
+    ])
   })
   it('rolls back a restored request draft when its immutable history write fails after mutation', async () => {
     const assets = table<{ version: number; restoredFrom: string }>({})
