@@ -2207,6 +2207,12 @@ type JavaAnalysisResult = {
         access: 'read' | 'write' | 'read-write'; sourcePath: string; startLine: number; endLine: number
         confidence: 'syntax-only' | 'declared-on-current-class'
       }>
+      fieldStateFlows?: Array<{
+        id: string; ownerQualifiedName: string; fieldName: string
+        writerMethod: string; writerPath: string; writerLine: number
+        readerMethod: string; readerPath: string; readerLine: number
+        confidence: 'candidate'; limitation: 'instance-identity-and-control-flow-unresolved'
+      }>
     }
   }>
 }
@@ -2537,6 +2543,7 @@ function JavaAnalysisWorkspace(): ReactNode {
               {endpoint.callChain?.nodes.length ? <small>可达调用链：{endpoint.callChain.nodes.map(item => item.qualifiedName).join(' → ')}</small> : <small>尚无已解析的下游本地调用</small>}
               {!!endpoint.callChain?.parameterFlows.length && endpoint.callChain.parameterFlows.map(flow => <small key={flow.edgeId}>{flow.confidence === 'resolved' ? '参数传递：' : '候选参数映射（实参类型证据不足）：'}{flow.sourceQualifiedName} → {flow.targetQualifiedName} · {flow.bindings.map(binding => `${binding.argumentExpression ?? `参数 #${binding.index + 1}`} → ${binding.parameterName ?? `参数 #${binding.index + 1}`}`).join('；')}</small>)}
               {!!endpoint.callChain?.dataFlowRelations?.length && endpoint.callChain.dataFlowRelations.map(relation => <small key={relation.id}>数据依赖（{relation.kind === 'variable-initializer' ? '变量初始化' : relation.kind === 'variable-assignment' ? '变量赋值' : '返回值'}）：{relation.targetIdentifier ? `${relation.targetIdentifier} ← ` : 'return ← '}{relation.sourceIdentifiers.join('、') || '无可识别变量引用'} · {relation.sourcePath}:{relation.startLine}-{relation.endLine}</small>)}
+              {!!endpoint.callChain?.fieldStateFlows?.length && endpoint.callChain.fieldStateFlows.map(flow => <small key={flow.id}>候选字段状态关联：{flow.ownerQualifiedName}.{flow.fieldName} · {flow.writerMethod}（{flow.writerPath}:{flow.writerLine}）→ {flow.readerMethod}（{flow.readerPath}:{flow.readerLine}）· 同一对象实例及执行顺序尚未确认</small>)}
               {!!endpoint.callChain?.fieldAccessFacts?.length && endpoint.callChain.fieldAccessFacts.map(fact => <small key={fact.id}>字段{fact.access === 'read' ? '读取' : fact.access === 'write' ? '写入' : '读写'}：{fact.ownerQualifiedName ?? '未知所属类'}.{fact.receiverExpression}.{fact.fieldName} · {fact.confidence === 'declared-on-current-class' ? '当前类声明已匹配' : '仅语法证据'} · {fact.sourcePath}:{fact.startLine}-{fact.endLine}</small>)}
               {!!endpoint.callChain?.crossMethodReturnFlows?.length && endpoint.callChain.crossMethodReturnFlows.map(flow => <small key={flow.id}>{flow.confidence === 'resolved' ? '跨方法返回值：' : '候选返回值关联：'}{flow.callee} return {flow.returnedExpression} → {flow.caller}.{flow.receiverVariable} · {flow.calleePath}:{flow.calleeLine} → {flow.callerPath}:{flow.callerLine}</small>)}
               {!!endpoint.callChain?.crossMethodDataFlows?.length && endpoint.callChain.crossMethodDataFlows.map(flow => <small key={flow.id}>{flow.confidence === 'resolved' ? '跨方法数据依赖：' : '候选跨方法数据依赖：'}{flow.caller} 实参 {flow.argumentExpression ?? '未知'} → {flow.callee}.{flow.parameterName} → {flow.targetIdentifier ?? 'return'} ← {flow.sourceIdentifiers.join('、') || '无可识别变量引用'} · {flow.sourcePath}:{flow.startLine}-{flow.endLine}</small>)}
