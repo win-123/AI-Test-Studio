@@ -40,6 +40,11 @@ export function extractJavaFieldAccessFacts(
       let receiverExpression = ''
       let fieldName = ''
       if (implicit) {
+        const nestedInExplicitFieldAccess = facts.some(item => item.kind === 'field-access'
+          && item.declarationId === fact.declarationId
+          && fact.range.startOffset >= item.range.startOffset
+          && fact.range.endOffset <= item.range.endOffset)
+        if (nestedInExplicitFieldAccess) continue
         fieldName = expression
         if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
         const declaredHere = source.declarations.some(item =>
