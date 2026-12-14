@@ -206,24 +206,25 @@ function resolveInjectedFieldType(
     ['Component', 'Service', 'Controller', 'RestController', 'Repository'].includes(
       value.trim().replace(/^@/, '').split(/[ (]/, 1)[0]!.split('.').at(-1)!))
   const constructorAssignment = constructors.some(constructor => {
-    const parameterIndex = (constructor.parameterNames ?? []).findIndex((name, index) =>
-      name === fieldName && constructor.parameterTypes?.[index] === field.type)
-    if (parameterIndex < 0) return false
+    const matchingParameters = (constructor.parameterNames ?? []).flatMap((parameterName, index) => {
+      if (constructor.parameterTypes?.[index] !== field.type) return []
+      const assigned = (source.dataFlowFacts ?? []).some(fact => {
+        if (fact.declarationId !== constructor.id || fact.kind !== 'assignment') return false
+        const expression = fact.expression.trim().replace(/;$/, '').trim()
+        const separator = expression.indexOf('=')
+        if (separator < 0) return false
+        const left = expression.slice(0, separator).trim().replace(/^this\./, '')
+        const right = expression.slice(separator + 1).trim()
+        return left === fieldName && right === parameterName
+      })
+      return assigned ? [index] : []
+    })
+    if (matchingParameters.length !== 1) return false
     const annotationInjected = (constructor.annotationSources ?? []).some(value =>
       ['Autowired', 'Inject'].includes(value.trim().replace(/^@/, '').split(/[ (]/, 1)[0]!.split('.').at(-1)!))
     const implicitInjected = constructors.length === 1 && ownerIsSpringComponent
-    if (!annotationInjected && !implicitInjected) return false
-    const parameterName = constructor.parameterNames?.[parameterIndex]
-    return (source.dataFlowFacts ?? []).some(fact => {
-      if (fact.declarationId !== constructor.id || fact.kind !== 'assignment') return false
-      const expression = fact.expression.trim().replace(/;$/, '').trim()
-      const separator = expression.indexOf('=')
-      if (separator < 0) return false
-      const left = expression.slice(0, separator).trim().replace(/^this\./, '')
-      const right = expression.slice(separator + 1).trim()
-      return left === fieldName && right === parameterName
-    })
-  })
+    return annotationInjected || implicitInjected
+  }))
   if (!explicitlyInjected && !constructorAssignment) return { type: null, ambiguous: false }
   return resolveReceiverType(source, field.type!, sources)
 }
