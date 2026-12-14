@@ -554,43 +554,47 @@ export async function apply(ctx: Context): Promise<void> {
         return jsonError('projectId, assetId and a positive historical version are required.')
       }
       if (!projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
-      const sourceResolution = resolveApiRequestAssetRevision(
-        [...api_request_asset_history.entries()].map(([, item]) => item),
-        value.projectId, value.assetId, Number(value.version),
-      )
-      if (sourceResolution.status === 'missing') return jsonError('The requested historical API request revision is unavailable.', 404)
-      if (sourceResolution.status === 'ambiguous') return jsonError('The requested historical API request revision is ambiguous; restoration was rejected.', 409)
-      if (sourceResolution.status !== 'available') return jsonError('The historical request snapshot identity is invalid.', 422)
-      const parsedSource = apiRequestAssetRecordSchema.safeParse(sourceResolution.snapshot)
-      if (!parsedSource.success) return jsonError('The historical request snapshot failed durable record validation.', 422)
-      const source = parsedSource.data
-      const snapshot = source
-      const restoredRequest = snapshot.request
-      if (!isRecord(restoredRequest)) return jsonError('The historical request snapshot is invalid.', 422)
-      const id = 'api-restore-' + randomUUID()
-      const now = new Date().toISOString()
-      const requestSnapshot = { ...restoredRequest, id, name: String(restoredRequest.name ?? snapshot.name) + '（历史恢复草稿）', reviewRequired: true }
-      const record = {
-        id, collectionId: snapshot.collectionId, projectId: snapshot.projectId,
-        name: requestSnapshot.name, request: requestSnapshot, sourceType: 'manual' as const,
-        sourceMetadata: { restoredFromAssetId: snapshot.id, restoredFromVersion: snapshot.version },
-        version: 1, createdAt: now, updatedAt: now,
-      }
-      const parsed = apiRequestAssetRecordSchema.safeParse(record)
-      if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
-      const historyId = 'api-history-' + randomUUID()
-      await withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations([
-        {
-          table: api_request_asset_history,
-          id: historyId,
-          value: {
-            id: historyId, projectId: parsed.data.projectId, assetId: id,
-            version: 1, changedAt: now, snapshot: parsed.data,
+      // Resolve the immutable source and publish its independent draft under the
+      // same queue used by request-asset reads, imports, deletes and history writes.
+      return await withApiRequestAssetMutationLock(async () => {
+  
+          [...api_request_asset_history.entries()].map(([, item]) => item),
+          value.projectId, value.assetId, Number(value.version),
+        )
+        if (sourceResolution.status === 'missing') return jsonError('The requested historical API request revision is unavailable.', 404)
+        if (sourceResolution.status === 'ambiguous') return jsonError('The requested historical API request revision is ambiguous; restoration was rejected.', 409)
+        if (sourceResolution.status !== 'available') return jsonError('The historical request snapshot identity is invalid.', 422)
+        const parsedSource = apiRequestAssetRecordSchema.safeParse(sourceResolution.snapshot)
+        if (!parsedSource.success) return jsonError('The historical request snapshot failed durable record validation.', 422)
+        const source = parsedSource.data
+        const snapshot = source
+        const restoredRequest = snapshot.request
+        if (!isRecord(restoredRequest)) return jsonError('The historical request snapshot is invalid.', 422)
+        const id = 'api-restore-' + randomUUID()
+        const now = new Date().toISOString()
+        const requestSnapshot = { ...restoredRequest, id, name: String(restoredRequest.name ?? snapshot.name) + '（历史恢复草稿）', reviewRequired: true }
+        const record = {
+          id, collectionId: snapshot.collectionId, projectId: snapshot.projectId,
+          name: requestSnapshot.name, request: requestSnapshot, sourceType: 'manual' as const,
+          sourceMetadata: { restoredFromAssetId: snapshot.id, restoredFromVersion: snapshot.version },
+          version: 1, createdAt: now, updatedAt: now,
+        }
+        const parsed = apiRequestAssetRecordSchema.safeParse(record)
+        if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
+        const historyId = 'api-history-' + randomUUID()
+        await withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations([
+          {
+            table: api_request_asset_history,
+            id: historyId,
+            value: {
+              id: historyId, projectId: parsed.data.projectId, assetId: id,
+              version: 1, changedAt: now, snapshot: parsed.data,
+            },
           },
-        },
-        { table: api_request_assets, id, value: parsed.data },
-      ]))
-      return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
+          { table: api_request_assets, id, value: parsed.data },
+        ]))
+        return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
+      })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
   }), 'ai-test-studio: restore historical API request as independent draft')
 
