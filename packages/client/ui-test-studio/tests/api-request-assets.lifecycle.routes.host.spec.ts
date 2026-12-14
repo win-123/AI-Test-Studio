@@ -10,10 +10,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const replayHttpStub = vi.hoisted(() => vi.fn())
 
-vi.mock('@ai-test-studio/api-replay', async importOriginal => {
-  const actual = await importOriginal<typeof import('@ai-test-studio/api-replay')>()
-  return { ...actual, replayHttpRequest: replayHttpStub }
-})
+vi.mock('../../../test-studio/api-replay/src/replay.js', () => ({
+  replayHttpRequest: replayHttpStub,
+}))
 
 import { apply as applyTestStudio } from '../src/index.js'
 
