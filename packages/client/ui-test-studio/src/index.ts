@@ -1904,6 +1904,20 @@ export async function apply(ctx: Context): Promise<void> {
     const knownSecrets = new Set<string>()
     const startedAt = new Date().toISOString()
     const started = Date.now()
+    let interruptedExecution: {
+      id: string
+      projectId?: string
+      scenarioId?: string
+      scenarioVersion?: number
+      apiAssetId?: string
+      apiAssetVersion?: number
+      apiWorkflowAssetId?: string
+      apiWorkflowAssetVersion?: number
+      comparisonOfExecutionId?: string
+      apiWorkflowSnapshot?: StoredRun['apiWorkflowSnapshot']
+      apiWorkflowRequestSnapshots?: StoredRun['apiWorkflowRequestSnapshots']
+    } | undefined
+    let executionEvents: JsonRecord[] = []
     try {
       const value = await readJson(request)
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
@@ -1991,6 +2005,18 @@ export async function apply(ctx: Context): Promise<void> {
       const variables: Record<string, unknown> = { ...(environment?.variables ?? {}), ...suppliedVariables }
       if (environment?.baseUrl) variables.baseUrl = environment.baseUrl.replace(/\/$/, '')
       const executionId = `api-${randomUUID()}`
+      interruptedExecution = {
+        id: executionId,
+        ...(linkedProjectId ? { projectId: linkedProjectId } : {}),
+        ...(selectedScenario ? { scenarioId: selectedScenario.id, scenarioVersion: selectedScenario.version } : {}),
+        ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
+        ...(selectedApiWorkflow ? { apiWorkflowAssetId: selectedApiWorkflow.id, apiWorkflowAssetVersion: selectedApiWorkflow.version } : {}),
+        ...(comparisonRun ? { comparisonOfExecutionId: comparisonRun.id } : {}),
+        ...(selectedApiWorkflowSnapshot ? {
+          apiWorkflowSnapshot: selectedApiWorkflowSnapshot,
+          apiWorkflowRequestSnapshots: selectedWorkflowRequestSnapshots,
+        } : {}),
+      }
       const scenario: TestScenario = selectedScenario ? ({
         ...selectedScenario,
         steps: selectedScenario.steps.map(step => ({
@@ -2028,12 +2054,11 @@ export async function apply(ctx: Context): Promise<void> {
       const abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
-      const events: JsonRecord[] = []
       try {
         const prepared = await executor.prepare(input, controller.signal)
-        for await (const event of executor.execute(prepared, controller.signal)) events.push(redactEvent(event, knownSecrets))
+        for await (const event of executor.execute(prepared, controller.signal)) executionEvents.push(redactEvent(event, knownSecrets))
       } finally { request.signal.removeEventListener('abort', abort) }
-      const terminal = [...events].reverse().find(event => event.type === 'finished' || event.type === 'error')
+      const terminal = [...executionEvents].reverse().find(event => event.type === 'finished' || event.type === 'error')
       const summary = isRecord(terminal?.data) ? terminal.data : {}
       const status = typeof terminal?.status === 'string' ? terminal.status : 'error'
       const run: StoredRun = {
@@ -2049,7 +2074,7 @@ export async function apply(ctx: Context): Promise<void> {
         passed: typeof summary.passed === 'number' ? summary.passed : 0,
         failed: typeof summary.failed === 'number' ? summary.failed : value.steps.length,
         message: typeof terminal?.message === 'string' ? redactKnownSecretValues(terminal.message, knownSecrets).slice(0, 2000) : 'Workflow finished',
-        events: JSON.parse(JSON.stringify(events.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 150).map(event => {
+        events: JSON.parse(JSON.stringify(executionEvents.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 150).map(event => {
           if (isRecord(event.data) && typeof event.data.responseBody === 'string' && event.data.responseBody.length > 4_096) {
             return { ...event, data: { ...event.data, responseBody: `${event.data.responseBody.slice(0, 4_096)}\n[TRUNCATED]` } }
           }
@@ -2078,7 +2103,28 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const { events: storedEvents = [], ...runSummary } = run
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
-    } catch (error) { return jsonError(error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.', 422) }
+    } catch (error) {
+      const message = error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.'
+      if (interruptedExecution && !executions.get(interruptedExecution.id)) {
+        const safeEvents = executionEvents.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 149)
+        const interruptedRun: StoredRun = {
+          ...interruptedExecution,
+          id: interruptedExecution.id,
+          status: 'interrupted',
+          startedAt,
+          finishedAt: new Date().toISOString(),
+          durationMs: Math.max(0, Date.now() - started),
+          total: Array.isArray(executionEvents) ? executionEvents.filter(event => event.type === 'assertion').length : 0,
+          passed: 0,
+          failed: 1,
+          message: message.slice(0, 2000),
+          events: [...safeEvents, { type: 'error', message: message.slice(0, 2000), at: new Date().toISOString() }],
+        }
+        try { await executions.put(interruptedRun.id, JSON.parse(JSON.stringify(interruptedRun)) as StoredRun) }
+        catch { /* Preserve the original execution error; the storage failure cannot be repaired here. */ }
+      }
+      return jsonError(message, 422)
+    }
   }), 'ai-test-studio: API workflow execution')
 
   ctx.effect(() => register('/api/test-studio/performance/runtimes', ['GET'], async () => {
