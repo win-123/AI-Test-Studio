@@ -295,6 +295,11 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(updatedV2.status).toBe(200)
     expect((await updatedV2.json() as { workflow: { version: number } }).workflow.version).toBe(2)
 
+    const deletedCurrentWorkflow = await call('/api/test-studio/api-workflows', {
+      projectId, id: workflowV1.id,
+    }, 'DELETE')
+    expect(deletedCurrentWorkflow.status).toBe(200)
+
     const runV1 = await call('/api/test-studio/workflow', {
       projectId, environmentId: 'missing-environment', apiWorkflowAssetId: workflowV1.id,
       apiWorkflowAssetVersion: 1, steps: stepsV1,
