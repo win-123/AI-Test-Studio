@@ -43,17 +43,25 @@ export function paginateApiExecutionHistory<T extends ApiExecutionHistoryPageRec
   const ordered = [...records].sort((a, b) =>
     b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id),
   )
-  let start = 0
+  let remaining = ordered
   if (options.cursor) {
-    const cursorIndex = ordered.findIndex(record => record.id === options.cursor)
-    if (cursorIndex < 0) return undefined
-    start = cursorIndex + 1
+    let decoded: unknown
+    try { decoded = JSON.parse(decodeURIComponent(options.cursor)) as unknown } catch { return undefined }
+    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)
+      || typeof (decoded as { startedAt?: unknown }).startedAt !== 'string'
+      || typeof (decoded as { id?: unknown }).id !== 'string') return undefined
+    const cursor = decoded as { startedAt: string; id: string }
+    remaining = ordered.filter(record =>
+      record.startedAt.localeCompare(cursor.startedAt) < 0
+      || (record.startedAt === cursor.startedAt && record.id.localeCompare(cursor.id) < 0),
+    )
   }
-  const items = ordered.slice(start, start + options.limit)
-  const hasMore = start + items.length < ordered.length
+  const items = remaining.slice(0, options.limit)
+  const hasMore = remaining.length > items.length
+  const last = items.at(-1)
   return {
     items,
     hasMore,
-    ...(hasMore && items.length ? { nextCursor: items[items.length - 1].id } : {}),
+    ...(hasMore && last ? { nextCursor: encodeURIComponent(JSON.stringify({ startedAt: last.startedAt, id: last.id })) } : {}),
   }
 }
