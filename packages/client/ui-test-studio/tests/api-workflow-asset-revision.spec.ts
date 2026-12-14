@@ -52,4 +52,23 @@ describe('resolveNextApiWorkflowRevision', () => {
     expect(resolveNextApiWorkflowRevision(undefined, [revision(4)], 'project-b', 'workflow-a', 0))
       .toEqual({ status: 'available', version: 1 })
   })
+  it('rejects a stale workflow editor before assigning a new revision', () => {
+    expect(resolveNextApiWorkflowRevision({
+      id: 'workflow-a', projectId: 'project-a', version: 3, createdAt: '2026-12-01T00:00:00.000Z',
+    }, [revision(1), revision(2), revision(3)], 'project-a', 'workflow-a', 2))
+      .toEqual({ status: 'conflict' })
+  })
+
+  it('requires create-only version zero when no current workflow exists', () => {
+    expect(resolveNextApiWorkflowRevision(undefined, [], 'project-a', 'workflow-a', 1))
+      .toEqual({ status: 'conflict' })
+  })
+
+  it('rejects negative and fractional expected versions', () => {
+    expect(resolveNextApiWorkflowRevision(undefined, [], 'project-a', 'workflow-a', -1))
+      .toEqual({ status: 'invalid' })
+    expect(resolveNextApiWorkflowRevision(undefined, [], 'project-a', 'workflow-a', 0.5))
+      .toEqual({ status: 'invalid' })
+  })
+
 })
