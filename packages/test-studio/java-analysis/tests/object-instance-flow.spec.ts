@@ -76,6 +76,11 @@ describe('traceJavaObjectInstanceFacts', () => {
           range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
         },
         {
+          id: 'second-copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'secondCopy = copy', declaredType: 'OrderService',
+          range: { startOffset: 130, endOffset: 148, startLine: 8, endLine: 8 },
+        },
+        {
           id: 'copy-reassignment', declarationId: 'handle-method', kind: 'assignment' as const,
           syntaxType: 'assignment_expression', expression: 'copy = resolveOther()',
           range: { startOffset: 150, endOffset: 171, startLine: 9, endLine: 9 },
@@ -83,7 +88,7 @@ describe('traceJavaObjectInstanceFacts', () => {
       ],
     }
     const facts = traceJavaObjectInstanceFacts([withAliasAndReassignment])
-    expect(facts).toHaveLength(2)
+    expect(facts).toHaveLength(3)
     expect(facts.find(item => item.variableName === 'service')).toMatchObject({
       bindingKind: 'allocation', startOffset: 55, endOffset: Number.MAX_SAFE_INTEGER,
     })
@@ -91,6 +96,10 @@ describe('traceJavaObjectInstanceFacts', () => {
       bindingKind: 'alias', confidence: 'resolved-local-alias-binding',
       evidence: 'same-method-simple-identifier-assignment',
       creationCallSiteId: 'new-service', startOffset: 110, endOffset: 150,
+    })
+    expect(facts.find(item => item.variableName === 'secondCopy')).toMatchObject({
+      bindingKind: 'alias', creationCallSiteId: 'new-service',
+      startOffset: 130, endOffset: Number.MAX_SAFE_INTEGER,
     })
   })
 
