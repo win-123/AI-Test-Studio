@@ -121,6 +121,50 @@ describe('Java source-local call graph', () => {
     })
   })
 
+  it('resolves calls through a Spring single-constructor injected field assignment', () => {
+    const parsed = source()
+    const owner = parsed.declarations[0]!
+    const call = parsed.callSites[0]!
+    owner.annotations = ['Service']
+    owner.annotationSources = ['@Service']
+    call.receiver = 'this.orderService'
+    call.name = 'work'
+    parsed.declarations.push({
+      id: 'field-order-service', kind: 'fieldDeclaration', name: 'orderService', ownerId: owner.id,
+      qualifiedName: 'demo.A.orderService', signature: null, type: 'OrderService',
+      modifiers: ['private'], annotations: [], isStatic: false, isAbstract: false,
+      isDefault: false, isVarargs: false,
+      range: { startOffset: 2, endOffset: 8, startLine: 1, endLine: 1 },
+    })
+    parsed.declarations.push({
+      id: 'constructor-a', kind: 'constructorDeclaration', name: 'A', ownerId: owner.id,
+      qualifiedName: 'demo.A.A', signature: '(OrderService)', type: null,
+      parameterNames: ['orderService'], parameterTypes: ['OrderService'],
+      modifiers: ['public'], annotations: [], isStatic: false, isAbstract: false,
+      isDefault: false, isVarargs: false,
+      range: { startOffset: 8, endOffset: 18, startLine: 1, endLine: 2 },
+    })
+    parsed.dataFlowFacts = [{
+      id: 'constructor-field-assignment', declarationId: 'constructor-a', kind: 'assignment',
+      syntaxType: 'assignment_expression', expression: 'this.orderService = orderService',
+      range: { startOffset: 12, endOffset: 17, startLine: 2, endLine: 2 },
+    }]
+    const serviceType = {
+      ...owner, id: 'Service#class:0', name: 'OrderService', qualifiedName: 'demo.OrderService',
+    }
+    const serviceMethod = {
+      ...parsed.declarations[1]!, id: 'Service#method:work', name: 'work', ownerId: serviceType.id,
+      qualifiedName: 'demo.OrderService.work', signature: 'work(String)',
+    }
+    const serviceSource: JavaParsedSource = {
+      ...source(), path: 'src/OrderService.java', declarations: [serviceType, serviceMethod],
+      callSites: [], imports: [], packageName: 'demo',
+    }
+    expect(buildJavaCallGraph([parsed, serviceSource]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: serviceMethod.id,
+    })
+  })
+
   it('leaves external or dynamic receivers unresolved', () => {
     const parsed = source();
     const call = parsed.callSites[0];
