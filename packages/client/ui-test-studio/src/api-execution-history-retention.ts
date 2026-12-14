@@ -23,3 +23,37 @@ export function selectApiExecutionHistoryPruneCandidates(
   }
   return candidates
 }
+
+export interface ApiExecutionHistoryPageRecord {
+  id: string
+  startedAt: string
+}
+
+export interface ApiExecutionHistoryPage<T extends ApiExecutionHistoryPageRecord> {
+  items: T[]
+  nextCursor?: string
+  hasMore: boolean
+}
+
+export function paginateApiExecutionHistory<T extends ApiExecutionHistoryPageRecord>(
+  records: readonly T[],
+  options: { limit: number; cursor?: string },
+): ApiExecutionHistoryPage<T> | undefined {
+  if (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 100) return undefined
+  const ordered = [...records].sort((a, b) =>
+    b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id),
+  )
+  let start = 0
+  if (options.cursor) {
+    const cursorIndex = ordered.findIndex(record => record.id === options.cursor)
+    if (cursorIndex < 0) return undefined
+    start = cursorIndex + 1
+  }
+  const items = ordered.slice(start, start + options.limit)
+  const hasMore = start + items.length < ordered.length
+  return {
+    items,
+    hasMore,
+    ...(hasMore && items.length ? { nextCursor: items[items.length - 1].id } : {}),
+  }
+}
