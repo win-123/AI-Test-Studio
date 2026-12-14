@@ -119,7 +119,7 @@ export interface JavaCallSite {
 export interface JavaDataFlowFact {
   id: string;
   declarationId: string | null;
-  kind: 'variable-declaration' | 'assignment' | 'return' | 'field-access';
+  kind: 'variable-declaration' | 'assignment' | 'return' | 'field-access' | 'identifier-candidate';
   syntaxType: string;
   expression: string;
   range: JavaSourceRange;
@@ -312,7 +312,8 @@ export function parseJavaSource(
       const factKind = node.syntaxType === 'variable_declarator' ? 'variable-declaration'
         : node.syntaxType === 'assignment_expression' ? 'assignment'
         : node.syntaxType === 'return_statement' ? 'return'
-        : node.syntaxType === 'field_access' ? 'field-access' : null;
+        : node.syntaxType === 'field_access' ? 'field-access'
+        : node.syntaxType === 'identifier' ? 'identifier-candidate' : null;
       if (factKind) result.dataFlowFacts.push({
         id: `${source.path}#data-flow:${node.syntaxType}:${node.range.startOffset}`,
         declarationId: callerId, kind: factKind, syntaxType: node.syntaxType,
