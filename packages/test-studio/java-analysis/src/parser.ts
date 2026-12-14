@@ -44,6 +44,9 @@ export interface JavaSyntaxNode {
   argumentTypes?: (string | null)[];
   /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
   argumentExpressions?: string[];
+  /** Original Tree-sitter node kind and source text for selected statement/expression nodes. */
+  syntaxType?: string;
+  syntaxText?: string;
   range: JavaSourceRange;
   children?: JavaSyntaxNode[];
 }
@@ -113,6 +116,15 @@ export interface JavaCallSite {
   range: JavaSourceRange;
 }
 
+export interface JavaDataFlowFact {
+  id: string;
+  declarationId: string | null;
+  kind: 'variable-declaration' | 'assignment' | 'return';
+  syntaxType: string;
+  expression: string;
+  range: JavaSourceRange;
+}
+
 export interface JavaParsedSource {
   path: string;
   parser: { id: string; grammarVersion: string };
@@ -120,6 +132,7 @@ export interface JavaParsedSource {
   imports: JavaImport[];
   declarations: JavaDeclaration[];
   callSites: JavaCallSite[];
+  dataFlowFacts: JavaDataFlowFact[];
   diagnostics: JavaParseDiagnostic[];
 }
 
@@ -173,7 +186,7 @@ export function parseJavaSource(
 
   const result: JavaParsedSource = {
     path: source.path, parser: { id: backend.id, grammarVersion: backend.grammarVersion },
-    packageName: null, imports: [], declarations: [], callSites: [], diagnostics: [],
+    packageName: null, imports: [], declarations: [], callSites: [], dataFlowFacts: [], diagnostics: [],
   };
   let root: JavaSyntaxNode;
   try {
@@ -295,6 +308,17 @@ export function parseJavaSource(
       }
       if (node.kind === 'methodDeclaration' || node.kind === 'constructorDeclaration') nextCallerId = id;
     }
+    if (node.kind === 'other' && node.syntaxType && node.syntaxText !== undefined && callerId) {
+      const factKind = node.syntaxType === 'variable_declarator' ? 'variable-declaration'
+        : node.syntaxType === 'assignment_expression' ? 'assignment'
+        : node.syntaxType === 'return_statement' ? 'return' : null;
+      if (factKind) result.dataFlowFacts.push({
+        id: `${source.path}#data-flow:${node.syntaxType}:${node.range.startOffset}`,
+        declarationId: callerId, kind: factKind, syntaxType: node.syntaxType,
+        expression: node.syntaxText, range: node.range,
+      });
+    }
+
     if (isCallSiteKind(node.kind)) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Call-site node ${node.kind} has no name`, range: node.range });
