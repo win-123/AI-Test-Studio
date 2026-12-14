@@ -161,6 +161,16 @@ describe('API request asset lifecycle HTTP routes', () => {
     }
     expect(originalHistory.revisions).toEqual(historyAfterDeleteBody.revisions)
 
+    const restoredAssets = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(restoredAssets.status).toBe(200)
+    const restoredCurrent = (await restoredAssets.json() as { assets: Array<{ id: string; version: number; request: { url: string } }> }).assets
+    expect(restoredCurrent).toHaveLength(1)
+    expect(restoredCurrent[0]).toMatchObject({
+      id: restoredBody.asset.id,
+      version: 1,
+      request: { url: 'https://example.test/orders?v=1' },
+    })
+
     const restoredHistory = await call(
       `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${restoredBody.asset.id}`, undefined, 'GET',
     )
@@ -188,5 +198,9 @@ describe('API request asset lifecycle HTTP routes', () => {
       projectId, assetId, version: 0,
     })
     expect(invalidRestore.status).toBe(400)
+    const missingRevision = await call('/api/test-studio/api-request-assets/restore', {
+      projectId, assetId, version: 99,
+    })
+    expect(missingRevision.status).toBe(404)
   })
 })
