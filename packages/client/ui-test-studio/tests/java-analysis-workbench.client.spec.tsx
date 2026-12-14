@@ -247,6 +247,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               allocatedType: 'OrderService', methodName: 'com.example.PaymentService.refund',
               sourcePath: 'src/main/java/PaymentService.java', startLine: 24, endLine: 24,
               bindingKind: 'alias', confidence: 'resolved-local-alias-binding',
+            }, {
+              id: 'object-parameter-service', variableName: 'serviceParam', declaredType: 'OrderService',
+              allocatedType: 'OrderService', methodName: 'com.example.OrderService.update',
+              sourcePath: 'src/main/java/OrderService.java', startLine: 30, endLine: 35,
+              bindingKind: 'parameter', confidence: 'resolved-cross-method-parameter-binding',
             }],
           },
         }],
@@ -283,6 +288,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText(/字段写入：com\\.example\\.PaymentService\\.this\\.status · 当前类声明已匹配 · src\\/main\\/java\\/PaymentService\\.java:20-20/)).toBeTruthy()
   expect(screen.getByText(/候选字段状态关联：com\\.example\\.PaymentService\.status · com\\.example\\.PaymentService\.setStatus/)).toBeTruthy()
   expect(screen.getByText(/对象变量绑定：com\\.example\\.PaymentService\.refund · service : OrderService = new OrderService/)).toBeTruthy()
+  expect(screen.getByText(/对象变量绑定：com\\.example\\.OrderService\\.update · serviceParam : OrderService = 方法参数接收 OrderService/)).toBeTruthy()
   expect(screen.getByText(/对象变量绑定：com\\.example\\.PaymentService\\.refund · serviceAlias : OrderService = 别名引用 OrderService/)).toBeTruthy()
   expect(screen.getByText(/候选参数映射（实参类型证据不足）：com\.example\.PaymentService\.refund → com\.example\.AuditService\.record · request\.event\(\) → event/)).toBeTruthy()
   expect(screen.getByText(/数据依赖（变量初始化）：normalized ← orderId · src\/main\/java\/PaymentService\.java:18-18/)).toBeTruthy()
