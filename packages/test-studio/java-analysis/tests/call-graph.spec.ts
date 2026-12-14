@@ -44,7 +44,7 @@ describe('Java source-local call graph', () => {
     call.argumentTypes = [null];
     const graph = buildJavaCallGraph([parsed]);
     expect(graph.edges[0]).toMatchObject({
-      resolution: 'unresolved', targetId: null, reason: 'insufficient-argument-type-information',
+      resolution: 'unresolved', targetId: null, candidateTargetId: 'A#method:work:2', reason: 'insufficient-argument-type-information',
     });
     expect(graph.resolvedCount).toBe(0);
   });
