@@ -233,6 +233,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               readerMethod: 'com.example.PaymentService.getStatus',
               readerPath: 'src/main/java/PaymentService.java', readerLine: 35,
               confidence: 'candidate',
+              evidence: 'same-owner-and-field-name',
               limitation: 'instance-identity-and-control-flow-unresolved',
             }],
             objectInstanceFacts: [{
