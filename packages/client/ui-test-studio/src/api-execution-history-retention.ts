@@ -51,6 +51,7 @@ export function paginateApiExecutionHistory<T extends ApiExecutionHistoryPageRec
       || typeof (decoded as { startedAt?: unknown }).startedAt !== 'string'
       || typeof (decoded as { id?: unknown }).id !== 'string') return undefined
     const cursor = decoded as { startedAt: string; id: string }
+    if (!cursor.id || cursor.id.length > 256 || !Number.isFinite(Date.parse(cursor.startedAt))) return undefined
     remaining = ordered.filter(record =>
       record.startedAt.localeCompare(cursor.startedAt) < 0
       || (record.startedAt === cursor.startedAt && record.id.localeCompare(cursor.id) < 0),
