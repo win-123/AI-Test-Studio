@@ -8,6 +8,7 @@ const access = (overrides: Partial<JavaFieldAccessFact> & Pick<JavaFieldAccessFa
   methodName: 'unknown',
   methodQualifiedName: overrides.methodQualifiedName,
   ownerQualifiedName: overrides.ownerQualifiedName ?? 'com.acme.OrderService',
+  ...(overrides.objectInstanceId === undefined ? {} : { objectInstanceId: overrides.objectInstanceId }),
   receiverExpression: 'this',
   fieldName: overrides.fieldName ?? 'status',
   access: overrides.access,
@@ -15,7 +16,8 @@ const access = (overrides: Partial<JavaFieldAccessFact> & Pick<JavaFieldAccessFa
   startLine: overrides.startLine ?? 10,
   endLine: overrides.endLine ?? overrides.startLine ?? 10,
   confidence: overrides.confidence ?? 'declared-on-current-class',
-  evidence: 'tree-sitter-field-access',
+  evidence: overrides.confidence === 'resolved-local-object-instance'
+    ? 'local-allocation-site-and-field-declaration' : 'tree-sitter-field-access',
 })
 
 describe('traceJavaFieldStateFlows', () => {
