@@ -194,7 +194,7 @@ function resolveInjectedFieldType(
   const owner = enclosingType(caller, byId)
   if (!owner) return { type: null, ambiguous: false }
   const fieldName = receiver.startsWith('this.') ? receiver.slice(5) : receiver
-  if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName)) return { type: null, ambiguous: false }
+  if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) return { type: null, ambiguous: false }
   const fields = source.declarations.filter(item =>
     item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName
     && !!item.type
