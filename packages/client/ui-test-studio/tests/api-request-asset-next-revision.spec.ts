@@ -72,8 +72,9 @@ describe('resolveNextApiRequestAssetRevision', () => {
       .toEqual({ status: 'invalid' })
   })
 
-  it('ignores unrelated projects and asset ids', () => {
-    expect(resolveNextApiRequestAssetRevision(undefined, [revision(8)], 'project-b', 'request-a', 'collection-a'))
+  it('ignores unrelated project records when the asset id is also unrelated', () => {
+    const unrelated = { ...revision(8), assetId: 'request-other', snapshot: { ...revision(8).snapshot, id: 'request-other' } }
+    expect(resolveNextApiRequestAssetRevision(undefined, [unrelated], 'project-b', 'request-a', 'collection-a'))
       .toEqual({ status: 'available', version: 1 })
   })
 })
