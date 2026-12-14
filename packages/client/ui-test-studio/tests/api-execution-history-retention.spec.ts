@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { selectApiExecutionHistoryPruneCandidates } from '../src/api-execution-history-retention.js'
+import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from '../src/api-execution-history-retention.js'
 
 const records = [
   { id: 'run-a', startedAt: '2026-12-01T10:00:00.000Z' },
@@ -30,5 +30,24 @@ describe('selectApiExecutionHistoryPruneCandidates', () => {
   it('rejects invalid retention limits without deleting records', () => {
     expect(selectApiExecutionHistoryPruneCandidates(records, { enabled: true, maxRecords: 0 })).toEqual([])
     expect(selectApiExecutionHistoryPruneCandidates(records, { enabled: true, maxRecords: 1.5 })).toEqual([])
+  })
+})
+
+describe('paginateApiExecutionHistory', () => {
+  it('returns stable newest-first pages with an id cursor', () => {
+    const first = paginateApiExecutionHistory(records, { limit: 2 })
+    expect(first).toEqual({
+      items: [records[2], records[1]],
+      hasMore: true,
+      nextCursor: 'run-b',
+    })
+    expect(paginateApiExecutionHistory(records, { limit: 2, cursor: first?.nextCursor }))
+      .toEqual({ items: [records[0]], hasMore: false })
+  })
+
+  it('rejects invalid limits and unknown cursors', () => {
+    expect(paginateApiExecutionHistory(records, { limit: 0 })).toBeUndefined()
+    expect(paginateApiExecutionHistory(records, { limit: 101 })).toBeUndefined()
+    expect(paginateApiExecutionHistory(records, { limit: 2, cursor: 'missing' })).toBeUndefined()
   })
 })
