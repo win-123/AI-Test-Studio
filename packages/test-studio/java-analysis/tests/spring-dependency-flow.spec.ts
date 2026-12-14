@@ -63,7 +63,7 @@ const source: JavaParsedSource = {
 describe('extractJavaSpringDependencyFacts', () => {
   it('resolves @Autowired and @Resource dependencies and reports interface implementations', () => {
     const facts = extractJavaSpringDependencyFacts([source])
-    expect(facts).toHaveLength(2)
+    expect(facts).toHaveLength(3)
     expect(facts.find(item => item.dependencyName === 'orderService')).toMatchObject({
       ownerQualifiedName: 'com.acme.OrderController',
       dependencyType: 'OrderService',
@@ -94,6 +94,7 @@ describe('extractJavaSpringDependencyFacts', () => {
   it('does not guess ambiguous or missing dependency types', () => {
     const ambiguous = {
       ...source,
+      imports: [{ name: 'com.acme.*', isStatic: false, isWildcard: true, range: { startOffset: 0, endOffset: 1, startLine: 1, endLine: 1 } }, { name: 'com.other.*', isStatic: false, isWildcard: true, range: { startOffset: 1, endOffset: 2, startLine: 1, endLine: 1 } }],
       declarations: [...source.declarations, {
         ...source.declarations.find(item => item.id === 'service')!,
         id: 'service-duplicate', qualifiedName: 'com.other.OrderService',
