@@ -7,6 +7,7 @@ import {
   extractJavaSpringEndpoints,
   traceJavaEndpointCallChains,
   mapJavaCallArgumentsToParameters,
+  extractJavaDataFlowRelations,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -112,6 +113,7 @@ export async function handleJavaAnalysisRequest(
     const endpoints = parsedSources.flatMap(source => extractJavaSpringEndpoints(source))
     const endpointCallChains = traceJavaEndpointCallChains(endpoints, callGraph)
     const parameterFlows = mapJavaCallArgumentsToParameters(parsedSources, callGraph)
+    const dataFlowRelations = extractJavaDataFlowRelations(parsedSources)
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
@@ -122,7 +124,12 @@ export async function handleJavaAnalysisRequest(
       endpoints: endpoints.map((endpoint, index) => {
         const callChain = endpointCallChains[index]!
         const edgeIds = new Set([...callChain.edges, ...callChain.unresolvedEdges].map(edge => edge.id))
-        return { ...endpoint, callChain: { ...callChain, parameterFlows: parameterFlows.filter(flow => edgeIds.has(flow.edgeId)) } }
+        const reachableDeclarationIds = new Set(callChain.nodes.map(node => node.id))
+        return { ...endpoint, callChain: {
+          ...callChain,
+          parameterFlows: parameterFlows.filter(flow => edgeIds.has(flow.edgeId)),
+          dataFlowRelations: dataFlowRelations.filter(relation => reachableDeclarationIds.has(relation.declarationId)),
+        } }
       }),
     }
     const serialized = JSON.stringify(result)
