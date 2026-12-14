@@ -303,6 +303,7 @@ function ApiWorkspace(props: {
   const [historyCursor, setHistoryCursor] = useState('')
   const [historyHasMore, setHistoryHasMore] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
+  const historyRequestSequence = useRef(0)
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [environmentId, setEnvironmentId] = useState('')
@@ -357,6 +358,7 @@ function ApiWorkspace(props: {
 
 
   const loadExecutionHistoryPage = async (cursor?: string, append = false) => {
+    const requestSequence = ++historyRequestSequence.current
     setHistoryLoading(true)
     try {
       const query = new URLSearchParams({ limit: '20' })
@@ -365,15 +367,17 @@ function ApiWorkspace(props: {
       const response = await fetch('/api/test-studio/history?' + query.toString())
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '读取执行历史失败')
+      if (requestSequence !== historyRequestSequence.current) return
       const items = Array.isArray(result.runs) ? result.runs : []
       setHistory(previous => append ? [...previous, ...items.filter((item: { id: string }) => !previous.some(existing => existing.id === item.id))] : items)
       setHistoryCursor(typeof result.page?.nextCursor === 'string' ? result.page.nextCursor : '')
       setHistoryHasMore(result.page?.hasMore === true)
     } catch (error) {
+      if (requestSequence !== historyRequestSequence.current) return
       setSettingsMessage(error instanceof Error ? error.message : String(error))
       if (!append) { setHistory([]); setHistoryCursor(''); setHistoryHasMore(false) }
     } finally {
-      setHistoryLoading(false)
+      if (requestSequence === historyRequestSequence.current) setHistoryLoading(false)
     }
   }
 
@@ -740,11 +744,7 @@ function ApiWorkspace(props: {
       const asset = requestAssets.find(item => item.id === request.id)
       if (!asset || JSON.stringify(asset.request) !== JSON.stringify(request)) throw new Error('请求内容有未保存修改；请先保存请求集合，再执行以确保历史记录关联正确版本。')
       await props.onRun(request, projectId, environmentId, assertions, asset.version)
-      const refreshed = await fetch('/api/test-studio/state').then(async response => {
-        if (!response.ok) throw new Error('执行已提交，但刷新历史记录失败。')
-        return response.json() as Promise<{ history?: typeof history }>
-      })
-      setHistory(refreshed.history ?? [])
+      await loadExecutionHistoryPage()
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
   const savedSelectedAsset = requestAssets.find(item => item.id === request?.id)
