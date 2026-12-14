@@ -8,6 +8,7 @@ import {
   traceJavaEndpointCallChains,
   mapJavaCallArgumentsToParameters,
   extractJavaDataFlowRelations,
+  traceJavaCrossMethodDataFlows,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -129,6 +130,7 @@ export async function handleJavaAnalysisRequest(
           ...callChain,
           parameterFlows: parameterFlows.filter(flow => edgeIds.has(flow.edgeId)),
           dataFlowRelations: dataFlowRelations.filter(relation => reachableDeclarationIds.has(relation.declarationId)),
+          crossMethodDataFlows: crossMethodDataFlows.filter(flow => edgeIds.has(flow.edgeId)),
         } }
       }),
     }
