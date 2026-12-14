@@ -394,24 +394,29 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/api-request-assets', ['GET', 'POST', 'DELETE'], async request => {
     try {
       if (request.method === 'GET') {
-        const params = new URL(request.url).searchParams
-        const projectId = params.get('projectId')
-        const collectionId = params.get('collectionId')
-        const assetId = params.get('assetId')
-        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
-        if (assetId) {
-          const asset = api_request_assets.get(assetId)
-          if (asset && asset.projectId !== projectId) return jsonError('API request asset was not found.', 404)
-          const revisions = [...api_request_asset_history.entries()].map(([, item]) => item)
-            .filter(item => item.projectId === projectId && item.assetId === assetId)
-            .sort((a, b) => b.version - a.version)
-          if (!asset && revisions.length === 0) return jsonError('API request asset history was not found.', 404)
-          return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
-        }
-        const assets = [...api_request_assets.entries()].map(([, item]) => item)
-          .filter(item => item.projectId === projectId && (!collectionId || item.collectionId === collectionId))
-          .sort((a, b) => a.name.localeCompare(b.name))
-        return Response.json({ assets }, { headers: { 'cache-control': 'no-store' } })
+        // Share the mutation queue so readers cannot observe an import while its
+        // history and current-asset records are being committed or compensated.
+        return await withApiRequestAssetMutationLock(async () => {
+          const params = new URL(request.url).searchParams
+          const projectId = params.get('projectId')
+          const collectionId = params.get('collectionId')
+          const assetId = params.get('assetId')
+          if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+          if (assetId) {
+            const asset = api_request_assets.get(assetId)
+            if (asset && asset.projectId !== projectId) return jsonError('API request asset was not found.', 404)
+            const revisions = [...api_request_asset_history.entries()].map(([, item]) => item)
+              .filter(item => item.projectId === projectId && item.assetId === assetId)
+              .sort((a, b) => b.version - a.version)
+            if (!asset && revisions.length === 0) return jsonError('API request asset history was not found.', 404)
+            return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
+          }
+          const assets = [...api_request_assets.entries()].map(([, item]) => item)
+            .filter(item => item.projectId === projectId && (!collectionId || item.collectionId === collectionId))
+            .sort((a, b) => a.name.localeCompare(b.name))
+          return Response.json({ assets }, { headers: { 'cache-control': 'no-store' } })
+      }
+        })
       }
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
