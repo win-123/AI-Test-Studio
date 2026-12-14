@@ -130,7 +130,7 @@ function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotatio
   const annotations: string[] = [];
   const annotationSources: string[] = [];
   for (const child of namedChildrenOf(modifierNode)) {
-    if (child.type === 'annotation' || child.type === 'marker_annotation') {
+    if (child.type === 'annotation' || child.type === 'marker_annotation' || child.type === 'normal_annotation') {
       const annotationName = textOf(field(child, 'name')) ?? child.text.trim().replace(/^@/, '').split(/[ (]/, 1)[0];
       if (annotationName) annotations.push(annotationName);
       const annotationSource = child.text.trim();
