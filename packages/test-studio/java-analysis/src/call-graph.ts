@@ -224,7 +224,7 @@ function resolveInjectedFieldType(
       ['Autowired', 'Inject'].includes(value.trim().replace(/^@/, '').split(/[ (]/, 1)[0]!.split('.').at(-1)!))
     const implicitInjected = constructors.length === 1 && ownerIsSpringComponent
     return annotationInjected || implicitInjected
-  }))
+  })
   if (!explicitlyInjected && !constructorAssignment) return { type: null, ambiguous: false }
   return resolveReceiverType(source, field.type!, sources)
 }
