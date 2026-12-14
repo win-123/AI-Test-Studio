@@ -42,6 +42,8 @@ export interface JavaSyntaxNode {
   argumentCount?: number;
   /** Conservative compile-time type hints for arguments; null means unknown. */
   argumentTypes?: (string | null)[];
+  /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
+  argumentExpressions?: string[];
   range: JavaSourceRange;
   children?: JavaSyntaxNode[];
 }
@@ -104,6 +106,8 @@ export interface JavaCallSite {
   argumentCount: number | null;
   /** Literal/cast/constructor type hints; unknown expressions are represented by null. */
   argumentTypes?: (string | null)[];
+  /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
+  argumentExpressions?: string[];
   range: JavaSourceRange;
 }
 
@@ -222,6 +226,7 @@ export function parseJavaSource(
       || !validOptionalString(node.receiver)
       || !validOptionalCount(node.argumentCount)
       || !validOptionalTypeHints(node.argumentTypes)
+      || !validOptionalStringArray(node.argumentExpressions)
       || !validStringArray(node.parameterTypes)
       || !validStringArray(node.parameterNames)
       || (node.parameterAnnotations !== undefined && (!Array.isArray(node.parameterAnnotations) || node.parameterAnnotations.some(items => !validStringArray(items))))
@@ -299,6 +304,7 @@ export function parseJavaSource(
         receiver: node.receiver ?? null,
         argumentCount: node.argumentCount ?? null,
         ...(node.argumentTypes === undefined ? {} : { argumentTypes: [...node.argumentTypes] }),
+        ...(node.argumentExpressions === undefined ? {} : { argumentExpressions: [...node.argumentExpressions] }),
         range: node.range,
       });
     }
