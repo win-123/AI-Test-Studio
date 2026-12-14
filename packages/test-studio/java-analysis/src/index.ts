@@ -15,3 +15,5 @@ export * from './data-flow.js';
 export * from './cross-method-data-flow.js';
 
 export * from './cross-method-return-flow.js';
+
+export * from './field-access-flow.js';
