@@ -259,6 +259,9 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     const flags = modifiersOf(node);
     const parameters = parametersOf(node);
     const returnType = textOf(field(node, 'type'));
+    const bodyNode = field(node, 'body')
+      ?? namedChildrenOf(node).find(child => child.type === 'block' || child.type === 'constructor_body')
+      ?? null;
     return [{
       ...base,
       kind: node.type === 'method_declaration' ? 'methodDeclaration' : 'constructorDeclaration',
@@ -272,7 +275,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
       isDefault: flags.modifiers.includes('default'),
-      children: mapChildrenExcept(node, utf8Offsets, field(node, 'name')),
+      children: bodyNode ? mapNode(bodyNode, utf8Offsets) : [],
     }];
   }
 
