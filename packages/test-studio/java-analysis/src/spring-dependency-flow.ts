@@ -18,6 +18,10 @@ export interface JavaSpringDependencyFact {
   targetTypeQualifiedName?: string
   implementationDeclarationIds: string[]
   evidence: string
+  qualifierName?: string
+  beanCandidateDeclarationIds: string[]
+  selectedBeanDeclarationId?: string
+  beanResolution: 'resolved' | 'ambiguous' | 'unresolved'
 }
 
 /** Extract explicit Spring/Jakarta/JSR injection evidence; no naming-convention guessing. */
@@ -27,6 +31,33 @@ export function extractJavaSpringDependencyFacts(
   const types = sources.flatMap(source => source.declarations.filter(item =>
     ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(item.kind)))
   const output: JavaSpringDependencyFact[] = []
+  const decapitalize = (value: string): string => value.length ? value[0]!.toLowerCase() + value.slice(1) : value
+  const annotationValue = (values: string[], name: string): string | undefined => {
+    const annotation = values.find(value => annotationName(value) === name)
+    if (!annotation) return undefined
+    const match = annotation.match(/(?:name|value)?\s*=\s*["']([^"']+)["']|^@?[\w.]+\s*\(\s*["']([^"']+)["']\s*\)/)
+    return match?.[1] ?? match?.[2]
+  }
+  const beanDefinitions = sources.flatMap(source => source.declarations.flatMap(declaration => {
+    const annotations = declaration.annotationSources ?? []
+    if (declaration.kind === 'classDeclaration'
+      && annotations.some(value => ['Component', 'Service', 'Controller', 'RestController', 'Repository'].includes(annotationName(value)))) {
+      const explicitName = annotations.map(value => annotationValue([value], annotationName(value))).find(Boolean)
+      return [{ id: declaration.id, name: explicitName ?? decapitalize(declaration.name), type: declaration.qualifiedName,
+        primary: annotations.some(value => annotationName(value) === 'Primary' }]
+    }
+    if (declaration.kind === 'methodDeclaration' && declaration.type
+      && annotations.some(value => annotationName(value) === 'Bean')) {
+      const owner = source.declarations.find(item => item.id === declaration.ownerId)
+      if (!owner || !(owner.annotationSources ?? []).some(value => annotationName(value) === 'Configuration')) return []
+      const beanAnnotation = annotations.find(value => annotationName(value) === 'Bean')
+      const explicitNames = beanAnnotation?.match(/(?:name|value)\s*=\s*\{?([^}]+)\}?/)
+      const firstName = explicitNames?.[1]?.match(/["']([^"']+)["']/)?.[1]
+      return [{ id: declaration.id, name: firstName ?? declaration.name, type: declaration.type,
+        primary: annotations.some(value => annotationName(value) === 'Primary') }]
+    }
+    return []
+  }))
   const annotationName = (value: string): string =>
     value.trim().replace(/^@/, '').split(/[ (]/, 1)[0]!.split('.').at(-1)!
   const normalize = (value: string): string =>
@@ -51,7 +82,7 @@ export function extractJavaSpringDependencyFacts(
   }
   const emit = (
     source: JavaParsedSource, owner: JavaDeclaration, name: string, type: string,
-    kind: JavaSpringInjectionKind, annotation: string, startLine: number, endLine: number,
+    kind: JavaSpringInjectionKind, annotation: string, startLine: number, endLine: number, qualifierName?: string,
   ): void => {
     const candidates = resolveType(source, type)
     const unique = new Map(candidates.map(item => [item.id, item]))
@@ -64,6 +95,19 @@ export function extractJavaSpringDependencyFacts(
             && implemented === target.name)
       }))
       : []
+    const beanCandidates = beanDefinitions.filter(bean => {
+      const beanType = normalize(bean.type)
+      const beanSimple = beanType.split('.').at(-1)
+      const typeMatches = target
+        ? beanType === target.qualifiedName || beanSimple === target.name
+          || implementations.some(item => item.qualifiedName === beanType || item.name === beanSimple)
+        : beanSimple === normalize(type).split('.').at(-1)
+      return typeMatches && (!qualifierName || bean.name === qualifierName)
+    })
+    const primaryCandidates = beanCandidates.filter(bean => bean.primary)
+    const effectiveCandidates = qualifierName ? beanCandidates
+      : primaryCandidates.length === 1 ? primaryCandidates : beanCandidates
+    const selectedBean = effectiveCandidates.length === 1 ? effectiveCandidates[0] : undefined
     output.push({
       id: source.path + '#spring-dependency:' + owner.id + ':' + kind + ':' + name,
       ownerDeclarationId: owner.id,
@@ -78,6 +122,10 @@ export function extractJavaSpringDependencyFacts(
       resolution: unique.size === 1 ? 'resolved' : unique.size > 1 ? 'ambiguous' : 'unresolved',
       ...(target ? { targetTypeDeclarationId: target.id, targetTypeQualifiedName: target.qualifiedName } : {}),
       implementationDeclarationIds: implementations.map(item => item.id),
+      ...(qualifierName ? { qualifierName } : {}),
+      beanCandidateDeclarationIds: effectiveCandidates.map(bean => bean.id),
+      ...(selectedBean ? { selectedBeanDeclarationId: selectedBean.id } : {}),
+      beanResolution: selectedBean ? 'resolved' : effectiveCandidates.length > 1 ? 'ambiguous' : 'unresolved',
       evidence: kind === 'constructor'
         ? annotation === 'single-constructor' ? 'single-spring-component-constructor' : 'constructor-parameter-type-and-injection-annotation'
         : 'field-type-and-injection-annotation',
@@ -93,9 +141,11 @@ export function extractJavaSpringDependencyFacts(
         const annotations = (declaration.annotationSources ?? []).map(annotationName)
         const injection = annotations.find(name => ['Autowired', 'Resource', 'Inject'].includes(name))
         if (!injection || !declaration.type) continue
+        const qualifierName = annotationValue(declaration.annotationSources ?? [], 'Qualifier')
+          ?? (injection === 'Resource' ? annotationValue(declaration.annotationSources ?? [], 'Resource') : undefined)
         emit(source, owner, declaration.name, declaration.type,
           injection === 'Resource' ? 'resource' : 'field', injection,
-          declaration.range.startLine, declaration.range.endLine)
+          declaration.range.startLine, declaration.range.endLine, qualifierName)
       }
       if (declaration.kind !== 'constructorDeclaration' || !declaration.ownerId) continue
       const owner = byId.get(declaration.ownerId)
@@ -110,8 +160,9 @@ export function extractJavaSpringDependencyFacts(
       const names = declaration.parameterNames ?? []
       const parameterTypes = declaration.parameterTypes ?? []
       for (let index = 0; index < Math.min(names.length, parameterTypes.length); index += 1) {
+        const qualifierName = annotationValue(declaration.parameterAnnotations?.[index] ?? [], 'Qualifier')
         emit(source, owner, names[index]!, parameterTypes[index]!, 'constructor', injection,
-          declaration.range.startLine, declaration.range.endLine)
+          declaration.range.startLine, declaration.range.endLine, qualifierName)
       }
     }
   }
