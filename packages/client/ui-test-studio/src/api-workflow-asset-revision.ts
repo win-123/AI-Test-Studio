@@ -61,3 +61,36 @@ export function resolveNextApiWorkflowRevision(
     ...(typeof snapshot.createdAt === 'string' ? { createdAt: snapshot.createdAt } : {}),
   }
 }
+
+
+export interface ApiWorkflowAssetRevisionRecord {
+  projectId: string
+  assetId: string
+  version: number
+  snapshot: unknown
+}
+
+export type ApiWorkflowAssetRevisionResolution =
+  | { status: 'available'; snapshot: Record<string, unknown> }
+  | { status: 'missing' | 'ambiguous' | 'invalid' }
+
+/** Resolve one exact immutable workflow revision, independent of the mutable current asset. */
+export function resolveApiWorkflowAssetRevision(
+  revisions: readonly ApiWorkflowAssetRevisionRecord[],
+  projectId: string,
+  assetId: string,
+  version: number,
+): ApiWorkflowAssetRevisionResolution {
+  if (!projectId || !assetId || !Number.isInteger(version) || version < 1) return { status: 'invalid' }
+  const matches = revisions.filter(item => item.projectId === projectId && item.assetId === assetId && item.version === version)
+  if (matches.length === 0) return { status: 'missing' }
+  if (matches.length !== 1) return { status: 'ambiguous' }
+  const snapshot = matches[0].snapshot
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return { status: 'invalid' }
+  const record = snapshot as Record<string, unknown>
+  if (record.id !== assetId || record.projectId !== projectId || record.version !== version
+    || typeof record.name !== 'string' || !Array.isArray(record.steps) || record.steps.length < 1
+    || !Array.isArray(record.requestAssetRefs)) return { status: 'invalid' }
+  // Detach the selected revision from storage-owned objects before execution preparation.
+  return { status: 'available', snapshot: structuredClone(record) }
+}
