@@ -79,6 +79,8 @@ export class ApiReplayExecutor implements TestExecutor {
       const policy = await this.options.getPolicy(input);
       const requests = readSteps(input);
       let passed = 0;
+      let failed = 0;
+      let executed = 0;
       const variables: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
       for (const [name, value] of Object.entries(input.scenario.inputs)) {
         // Environment values may carry a Host-only secret reference. Resolve it
@@ -115,13 +117,22 @@ export class ApiReplayExecutor implements TestExecutor {
           throw new Error(`Step ${index + 1} (${request.id}) failed: ${detail}`);
         }
         const stepPassed = response.passed && evaluation.assertions.every((item) => item.passed);
-        Object.assign(variables, evaluation.extracted);
-        if (stepPassed) passed += 1;
+        executed += 1;
+        if (stepPassed) {
+          passed += 1;
+          Object.assign(variables, evaluation.extracted);
+        } else {
+          failed += 1;
+        }
         yield event('assertion', { message: `HTTP ${response.status} ${response.statusText}`, data: { requestId: request.id, stepId: request.stepId ?? request.id, passed: stepPassed, expectedStatus: request.expectedStatus, actualStatus: response.status, durationMs: response.durationMs, responseHeaders: response.headers, responseBody: response.bodyText, assertions: evaluation.assertions, extractedVariableNames: Object.keys(evaluation.extracted) } });
-        yield event('progress', { progress: { current: index + 1, total: requests.length, label: 'API requests' } });
+        yield event('progress', { progress: { current: executed, total: requests.length, label: 'API requests' } });
+        // A failed HTTP status or response assertion stops dependent and later steps.
+        // Unexecuted steps are reported as skipped, not counted as failed.
+        if (!stepPassed) break;
       }
-      const allPassed = passed === requests.length;
-      yield event('finished', { status: allPassed ? 'passed' : 'failed', message: `${passed}/${requests.length} API requests passed`, data: { total: requests.length, passed, failed: requests.length - passed } });
+      const skipped = requests.length - executed;
+      const allPassed = failed === 0 && executed === requests.length;
+      yield event('finished', { status: allPassed ? 'passed' : 'failed', message: `${passed}/${requests.length} API requests passed (${skipped} skipped)`, data: { total: requests.length, passed, failed, skipped, executed } });
     } catch (error) {
       const cancelled = controller.signal.aborted;
       yield event(cancelled ? 'finished' : 'error', { status: cancelled ? 'cancelled' : 'error', level: 'error', message: error instanceof Error ? error.message : String(error) });
