@@ -2113,9 +2113,9 @@ export async function apply(ctx: Context): Promise<void> {
       const message = error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.'
       if (interruptedExecution && !executions.get(interruptedExecution.id)) {
         const safeEvents = executionEvents.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 149)
-        const passedSteps = executionEvents.filter(event =>
+        const passedSteps = Math.min(expectedExecutionSteps, executionEvents.filter(event =>
           event.type === 'assertion' && isRecord(event.data) && event.data.passed === true,
-        ).length
+        ).length)
         const interruptedRun: StoredRun = {
           ...interruptedExecution,
           id: interruptedExecution.id,
