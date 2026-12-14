@@ -17,9 +17,9 @@ export interface JavaFieldAccessFact {
 }
 
 /**
- * Extracts explicit Java field_access expressions. A write is asserted only
- * when the exact access is the assignment LHS; compound assignments are read-write.
- * Receiver type resolution is deliberately not inferred from variable names.
+ * Extract explicit field_access nodes and conservative implicit field identifiers.
+ * Implicit identifiers are accepted only when the current class declares that field
+ * and the method has no parameter/local declaration shadowing the same name.
  */
 export function extractJavaFieldAccessFacts(
   sources: readonly JavaParsedSource[],
@@ -39,20 +39,22 @@ export function extractJavaFieldAccessFacts(
       const expression = fact.expression.trim()
       let receiverExpression = ''
       let fieldName = ''
+
       if (implicit) {
-        const nestedInExplicitFieldAccess = facts.some(item => item.kind === 'field-access'
+        const nestedInExplicitFieldAccess = facts.some(item =>
+          item.kind === 'field-access'
           && item.declarationId === fact.declarationId
           && fact.range.startOffset >= item.range.startOffset
           && fact.range.endOffset <= item.range.endOffset)
         if (nestedInExplicitFieldAccess) continue
+
         fieldName = expression
         if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
         const declaredHere = source.declarations.some(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName)
         if (!declaredHere) continue
-
-        // A name declared as a parameter or any local in this method is shadowed.
         if ((method.parameterNames ?? []).includes(fieldName)) continue
+
         const localDeclaration = facts.some(item => {
           if (item.declarationId !== fact.declarationId || item.kind !== 'variable-declaration') return false
           const leftHandSide = item.expression.split('=', 1)[0]?.trim() ?? ''
@@ -60,7 +62,6 @@ export function extractJavaFieldAccessFacts(
         })
         if (localDeclaration) continue
 
-        // Avoid treating an invocation's method-name identifier as a field read.
         const isInvocationName = source.callSites.some(call =>
           call.kind === 'methodInvocation'
           && call.name === fieldName
@@ -80,11 +81,9 @@ export function extractJavaFieldAccessFacts(
       for (const assignment of facts) {
         if (assignment.kind !== 'assignment' || assignment.declarationId !== fact.declarationId) continue
         const text = assignment.expression.trim().replace(/;$/, '').trim()
-        const target = implicit ? fieldName : expression
-        const escaped = target.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&')
-          && new RegExp('(?:^|[,;]\\s*)' + fieldName.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&') + '\\s*=').test(item.expression))
-        if (match) {
-          access = match[1] === '=' ? 'write' : 'read-write'
+        const match = text.match(/^(.+?)\s*(\+=|-=|\*=|\/=|%=|&=|\|=|\^=|=)/)
+        if (match?.[1]?.trim() === (implicit ? fieldName : expression)) {
+          access = match[2] === '=' ? 'write' : 'read-write'
           break
         }
       }
@@ -108,5 +107,6 @@ export function extractJavaFieldAccessFacts(
         evidence: implicit ? 'tree-sitter-implicit-field-identifier' : 'tree-sitter-field-access',
       })
     }
+  }
   return output
 }
