@@ -196,6 +196,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
             edges: [{ id: 'edge-refund-save', sourceId: 'decl-refund', callSiteId: 'call-save', targetId: 'decl-save', resolution: 'resolved', reason: 'same-type-match' }],
             unresolvedEdges: [],
             parameterFlows: [{
+              confidence: 'resolved',
               edgeId: 'edge-refund-save', sourceQualifiedName: 'com.example.PaymentService.refund',
               targetQualifiedName: 'com.example.PaymentService.save',
               bindings: [{ index: 0, parameterName: 'orderId', parameterType: 'String', argumentExpression: 'request.id()', argumentType: 'String', evidence: 'source-expression' }],
