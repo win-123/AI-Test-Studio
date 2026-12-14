@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions, shouldMarkApiExecutionInterrupted } from '../src/api-execution-recovery.js'
+import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, persistAbandonedApiExecutionRecovery, recoverAbandonedApiExecutions, shouldMarkApiExecutionInterrupted } from '../src/api-execution-recovery.js'
 
 describe('recoverAbandonedApiExecutions', () => {
   it('marks only running records interrupted and preserves execution evidence', () => {
@@ -124,5 +124,44 @@ describe('shouldMarkApiExecutionInterrupted', () => {
     expect(shouldMarkApiExecutionInterrupted({ status: 'failed' })).toBe(false)
     expect(shouldMarkApiExecutionInterrupted({ status: 'interrupted' })).toBe(false)
     expect(shouldMarkApiExecutionInterrupted(undefined)).toBe(false)
+  })
+})
+
+
+describe('persistAbandonedApiExecutionRecovery', () => {
+  const makeRun = (status: string) => ({
+    id: 'run-1', status, startedAt: '2026-12-14T00:00:00.000Z',
+    finishedAt: '', durationMs: 0, total: 2, passed: 1, failed: 0,
+    message: 'Execution started', events: [] as unknown[],
+  })
+
+  it('re-reads and preserves a terminal record that changed after the initial scan', async () => {
+    // The initial scan found this ID running, but execution completed before
+    // the recovery writer got its turn.
+    const current = makeRun('passed')
+    const writes: unknown[] = []
+    const recovered = await persistAbandonedApiExecutionRecovery(
+      ['run-1'],
+      id => id === current.id ? current : undefined,
+      async (_id, record) => { writes.push(record) },
+      '2026-12-14T00:00:05.000Z',
+    )
+    expect(recovered).toEqual([])
+    expect(writes).toEqual([])
+    expect(current.status).toBe('passed')
+  })
+
+  it('recovers a record that is still running at the re-read boundary', async () => {
+    const current = makeRun('running')
+    const writes: Array<typeof current> = []
+    const recovered = await persistAbandonedApiExecutionRecovery(
+      ['run-1'],
+      id => id === current.id ? current : undefined,
+      async (_id, record) => { writes.push(record) },
+      '2026-12-14T00:00:05.000Z',
+    )
+    expect(recovered).toEqual(['run-1'])
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({ id: 'run-1', status: 'interrupted', passed: 1, failed: 1 })
   })
 })
