@@ -124,6 +124,40 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([invokedName])).toEqual([])
   })
 
+  it('resolves a local receiver only through a unique allocation site and declared field', () => {
+    const withTargetType = {
+      ...source,
+      declarations: [...source.declarations,
+        { id: 'class-audit', kind: 'classDeclaration' as const, name: 'AuditService', ownerId: null,
+          qualifiedName: 'com.acme.AuditService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 } },
+        { id: 'field-audit-status', kind: 'fieldDeclaration' as const, name: 'status', ownerId: 'class-audit',
+          qualifiedName: 'com.acme.AuditService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 220, endOffset: 230, startLine: 15, endLine: 15 } },
+      ],
+      dataFlowFacts: [{
+        id: 'service-status', declarationId: 'method-update', kind: 'field-access' as const,
+        syntaxType: 'field_access', expression: 'service.status',
+        range: { startOffset: 90, endOffset: 104, startLine: 8, endLine: 8 },
+      }],
+    }
+    const instances = [{
+      id: 'allocation-service', variableName: 'service', declaredType: 'AuditService', allocatedType: 'AuditService',
+      creationCallSiteId: 'new-audit', declarationId: 'method-update', methodName: 'update',
+      sourcePath: source.path, startLine: 4, endLine: 4,
+      confidence: 'resolved-local-constructor-binding' as const,
+      evidence: 'typed-variable-declarator-contains-object-creation' as const,
+    }]
+    expect(extractJavaFieldAccessFacts([withTargetType], instances)[0]).toMatchObject({
+      id: 'service-status', receiverExpression: 'service', receiverType: 'com.acme.AuditService',
+      objectInstanceId: 'allocation-service', ownerQualifiedName: 'com.acme.AuditService',
+      fieldName: 'status', confidence: 'resolved-local-object-instance',
+      evidence: 'local-allocation-site-and-field-declaration',
+    })
+  })
+
   it('does not claim a receiver type for an arbitrary object expression', () => {
     const external = {
       ...source,
