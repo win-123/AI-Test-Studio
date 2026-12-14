@@ -225,6 +225,16 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               sourcePath: 'src/main/java/PaymentService.java', startLine: 20, endLine: 20,
               confidence: 'declared-on-current-class',
             }],
+            fieldStateFlows: [{
+              id: 'field-status-write->field-status-read',
+              ownerQualifiedName: 'com.example.PaymentService', fieldName: 'status',
+              writerMethod: 'com.example.PaymentService.setStatus',
+              writerPath: 'src/main/java/PaymentService.java', writerLine: 20,
+              readerMethod: 'com.example.PaymentService.getStatus',
+              readerPath: 'src/main/java/PaymentService.java', readerLine: 35,
+              confidence: 'candidate',
+              limitation: 'instance-identity-and-control-flow-unresolved',
+            }],
           },
         }],
       })
@@ -258,6 +268,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText('可达调用链：com.example.PaymentService.refund → com.example.PaymentService.save')).toBeTruthy()
   expect(screen.getByText(/参数传递：com\.example\.PaymentService\.refund → com\.example\.PaymentService\.save · request\.id\(\) → orderId/)).toBeTruthy()
   expect(screen.getByText(/字段写入：com\\.example\\.PaymentService\\.this\\.status · 当前类声明已匹配 · src\\/main\\/java\\/PaymentService\\.java:20-20/)).toBeTruthy()
+  expect(screen.getByText(/候选字段状态关联：com\\.example\\.PaymentService\.status · com\\.example\\.PaymentService\.setStatus/)).toBeTruthy()
   expect(screen.getByText(/候选参数映射（实参类型证据不足）：com\.example\.PaymentService\.refund → com\.example\.AuditService\.record · request\.event\(\) → event/)).toBeTruthy()
   expect(screen.getByText(/数据依赖（变量初始化）：normalized ← orderId · src\/main\/java\/PaymentService\.java:18-18/)).toBeTruthy()
   expect(screen.getByText(/跨方法数据依赖：com\\.example\\.PaymentService\\.refund 实参 request\\.id\\(\\) → com\\.example\\.PaymentService\\.save\\.orderId → normalized ← orderId/)).toBeTruthy()
