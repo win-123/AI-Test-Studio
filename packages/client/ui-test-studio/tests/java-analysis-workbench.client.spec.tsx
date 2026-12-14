@@ -261,6 +261,8 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               resolution: 'resolved', targetTypeQualifiedName: 'com.example.OrderService',
               implementationDeclarationIds: ['default-order-service'],
               evidence: 'field-type-and-injection-annotation',
+              qualifierName: 'primaryOrderService', beanCandidateDeclarationIds: ['default-order-service'],
+              selectedBeanDeclarationId: 'default-order-service', beanResolution: 'resolved',
             }],
           },
         }],
@@ -297,6 +299,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText(/字段写入：com\\.example\\.PaymentService\\.this\\.status · 当前类声明已匹配 · src\\/main\\/java\\/PaymentService\\.java:20-20/)).toBeTruthy()
   expect(screen.getByText(/候选字段状态关联：com\\.example\\.PaymentService\.status · com\\.example\\.PaymentService\.setStatus/)).toBeTruthy()
   expect(screen.getByText(/Spring 依赖注入：com\\.example\\.PaymentController\.orderService : OrderService/)).toBeTruthy()
+  expect(screen.getByText(/Bean 已定位：default-order-service/)).toBeTruthy()
   expect(screen.getByText(/对象变量绑定：com\\.example\\.PaymentService\.refund · service : OrderService = new OrderService/)).toBeTruthy()
   expect(screen.getByText(/对象变量绑定：com\\.example\\.OrderService\\.update · serviceParam : OrderService = 方法参数接收 OrderService/)).toBeTruthy()
   expect(screen.getByText(/对象变量绑定：com\\.example\\.PaymentService\\.refund · serviceAlias : OrderService = 别名引用 OrderService/)).toBeTruthy()
