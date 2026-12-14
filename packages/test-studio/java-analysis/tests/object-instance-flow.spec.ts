@@ -42,8 +42,11 @@ describe('traceJavaObjectInstanceFacts', () => {
       declarationId: 'handle-method',
       methodName: 'handle',
       sourcePath: 'src/OrderController.java',
+      startOffset: 55,
+      endOffset: Number.MAX_SAFE_INTEGER,
       startLine: 5,
       endLine: 5,
+      bindingKind: 'allocation',
       confidence: 'resolved-local-constructor-binding',
       evidence: 'typed-variable-declarator-contains-object-creation',
     }])
@@ -60,6 +63,47 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([inferred])[0]).toMatchObject({
       variableName: 'service', declaredType: 'var', allocatedType: 'OrderService',
     })
+  })
+
+  it('tracks a simple local alias and expires it when the target is reassigned', () => {
+    const withAliasAndReassignment = {
+      ...source,
+      dataFlowFacts: [
+        ...source.dataFlowFacts!,
+        {
+          id: 'copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'copy = service', declaredType: 'OrderService',
+          range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
+        },
+        {
+          id: 'copy-reassignment', declarationId: 'handle-method', kind: 'assignment' as const,
+          syntaxType: 'assignment_expression', expression: 'copy = resolveOther()',
+          range: { startOffset: 150, endOffset: 171, startLine: 9, endLine: 9 },
+        },
+      ],
+    }
+    const facts = traceJavaObjectInstanceFacts([withAliasAndReassignment])
+    expect(facts).toHaveLength(2)
+    expect(facts.find(item => item.variableName === 'service')).toMatchObject({
+      bindingKind: 'allocation', startOffset: 55, endOffset: Number.MAX_SAFE_INTEGER,
+    })
+    expect(facts.find(item => item.variableName === 'copy')).toMatchObject({
+      bindingKind: 'alias', confidence: 'resolved-local-alias-binding',
+      evidence: 'same-method-simple-identifier-assignment',
+      creationCallSiteId: 'new-service', startOffset: 110, endOffset: 150,
+    })
+  })
+
+  it('does not create an alias when the source variable has no earlier allocation binding', () => {
+    const unboundAlias = {
+      ...source,
+      dataFlowFacts: [{
+        id: 'copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+        syntaxType: 'variable_declarator', expression: 'copy = missing', declaredType: 'OrderService',
+        range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([unboundAlias])).toEqual([])
   })
 
   it('rejects mismatched types, multiple allocations, and calls outside the declarator range', () => {
