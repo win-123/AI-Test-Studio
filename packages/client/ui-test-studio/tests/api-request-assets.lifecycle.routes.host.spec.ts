@@ -203,4 +203,65 @@ describe('API request asset lifecycle HTTP routes', () => {
     })
     expect(missingRevision.status).toBe(404)
   })
+  it('pins exact request revisions in workflows and rejects stale workflow editors', async () => {
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Workflow pin project' })).status).toBe(200)
+    const requestUrl = 'https://example.test/orders?v=1'
+    const createdRequest = await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, requestUrl)],
+    })
+    expect(createdRequest.status).toBe(200)
+
+    const steps = [{ id: assetId, method: 'GET', url: requestUrl, headers: {} }]
+    const createdWorkflow = await call('/api/test-studio/api-workflows', {
+      projectId, name: 'Read order workflow', steps, expectedVersion: 0,
+    })
+    expect(createdWorkflow.status).toBe(200)
+    const createdBody = await createdWorkflow.json() as {
+      workflow: { id: string; version: number; requestAssetRefs: Array<{ id: string; version: number }> }
+    }
+    expect(createdBody.workflow).toMatchObject({ version: 1, requestAssetRefs: [{ id: assetId, version: 1 }] })
+
+    const staleCreate = await call('/api/test-studio/api-workflows', {
+      projectId, id: createdBody.workflow.id, name: 'Stale create', steps, expectedVersion: 0,
+    })
+    expect(staleCreate.status).toBe(409)
+
+    const updatedWorkflow = await call('/api/test-studio/api-workflows', {
+      projectId, id: createdBody.workflow.id, name: 'Read order workflow v2', steps, expectedVersion: 1,
+    })
+    expect(updatedWorkflow.status).toBe(200)
+    expect((await updatedWorkflow.json() as { workflow: { version: number } }).workflow.version).toBe(2)
+
+    const staleUpdate = await call('/api/test-studio/api-workflows', {
+      projectId, id: createdBody.workflow.id, name: 'Overwrite v2 with stale v1', steps, expectedVersion: 1,
+    })
+    expect(staleUpdate.status).toBe(409)
+
+    const updatedRequest = await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual',
+      requests: [requestAsset(1, 'https://example.test/orders?v=2')],
+    })
+    expect(updatedRequest.status).toBe(200)
+
+    const currentWorkflow = await call(`/api/test-studio/api-workflows?projectId=${projectId}`, undefined, 'GET')
+    expect(currentWorkflow.status).toBe(200)
+    const currentWorkflows = (await currentWorkflow.json() as {
+      workflows: Array<{ id: string; version: number; requestAssetRefs: Array<{ id: string; version: number }> }>
+    }).workflows
+    expect(currentWorkflows).toHaveLength(1)
+    expect(currentWorkflows[0]).toMatchObject({
+      id: createdBody.workflow.id, version: 2, requestAssetRefs: [{ id: assetId, version: 1 }],
+    })
+
+    const requestHistory = await call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    const revisions = (await requestHistory.json() as {
+      revisions: Array<{ version: number; snapshot: { request: { url: string } } }>
+    }).revisions
+    expect(revisions.find(item => item.version === 1)?.snapshot.request.url).toBe(requestUrl)
+    expect(revisions.find(item => item.version === 2)?.snapshot.request.url).toBe('https://example.test/orders?v=2')
+  })
+
 })
