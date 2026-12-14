@@ -270,7 +270,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     const declaredType = textOf(field(node, 'type'));
     const flags = modifiersOf(node);
     if (declarators.length === 0) {
-      return [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
+      return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
     }
     return declarators.map(declarator => ({
       range: rangeOf(declarator, utf8Offsets),
