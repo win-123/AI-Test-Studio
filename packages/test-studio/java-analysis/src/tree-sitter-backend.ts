@@ -294,6 +294,16 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
   }
 
+  if (node.type === 'local_variable_declaration') {
+    const declaredType = textOf(field(node, 'type'));
+    const children = namedChildrenOf(node).flatMap(child => {
+      const mapped = mapNode(child, utf8Offsets);
+      if (child.type !== 'variable_declarator' || !declaredType) return mapped;
+      return mapped.map(item => ({ ...item, type: declaredType }));
+    });
+    return [{ ...base, kind: 'other', children }];
+  }
+
   if (node.type === 'variable_declarator' || node.type === 'assignment_expression' || node.type === 'return_statement') {
     return [{
       ...base,
