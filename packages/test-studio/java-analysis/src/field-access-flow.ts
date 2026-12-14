@@ -62,13 +62,13 @@ export function extractJavaFieldAccessFacts(
         })
         if (localDeclaration) continue
 
-        const isInvocationName = source.callSites.some(call =>
-          call.kind === 'methodInvocation'
+        const isCallName = source.callSites.some(call =>
+          call.nameRange !== undefined
           && call.name === fieldName
           && call.nameRange !== undefined
           && fact.range.startOffset === call.nameRange.startOffset
           && fact.range.endOffset === call.nameRange.endOffset)
-        if (isInvocationName) continue
+        if (isCallName) continue
       } else {
         const split = expression.lastIndexOf('.')
         if (split <= 0 || split === expression.length - 1) continue
