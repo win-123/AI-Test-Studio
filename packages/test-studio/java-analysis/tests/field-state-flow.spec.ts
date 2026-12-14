@@ -87,6 +87,22 @@ describe('traceJavaFieldStateFlows', () => {
     })
   })
 
+  it('connects accesses through different aliases of the same allocation identity', () => {
+    const links = traceJavaFieldStateFlows([
+      access({ id: 'write-through-a', declarationId: 'writer', methodQualifiedName: 'Controller.update',
+        access: 'write', confidence: 'resolved-local-object-instance', objectInstanceId: 'new-service' }),
+      access({ id: 'read-through-b', declarationId: 'reader', methodQualifiedName: 'Controller.inspect',
+        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'new-service' }),
+    ])
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({
+      id: 'write-through-a->read-through-b',
+      objectInstanceId: 'new-service',
+      evidence: 'same-local-allocation-site-and-field',
+      limitation: 'aliasing-and-control-flow-unresolved',
+    })
+  })
+
   it('does not treat a read as a writer', () => {
     expect(traceJavaFieldStateFlows([
       access({ id: 'read-a', declarationId: 'a', methodQualifiedName: 'A.get', access: 'read' }),
