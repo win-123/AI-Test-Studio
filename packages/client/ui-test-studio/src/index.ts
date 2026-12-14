@@ -29,7 +29,7 @@ import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-rev
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
-import { createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from './api-execution-recovery.js'
+import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from './api-execution-recovery.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -76,6 +76,8 @@ const withSecretReferenceMutationLock = createAsyncMutationLock()
 const withApiRequestAssetMutationLock = createAsyncMutationLock()
 // Serialize workflow restoration commits so their pinned request drafts and workflow stay atomic against other restorations.
 const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
+// Run persisted execution recovery once per Host process, not once per plugin apply().
+let recoverApiExecutionsOnce: (() => Promise<void>) | undefined
 
 type JsonRecord = Record<string, unknown>
 
@@ -213,16 +215,22 @@ export async function apply(ctx: Context): Promise<void> {
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   const api_test_findings = domain.table('api_test_findings')
-  // Complete recovery before registering routes: a new execution must never
-  // overlap with stale running markers from the previous Host process.
-  const executionRecovery = recoverAbandonedApiExecutions(
-    [...executions.entries()].map(([, record]) => record),
-    new Date().toISOString(),
-  )
-  const recoveredExecutionIds = new Set(executionRecovery.recoveredIds)
-  for (const record of executionRecovery.records) {
-    if (recoveredExecutionIds.has(record.id)) await executions.put(record.id, record)
+  // Complete one shared recovery pass before registering routes. Re-running
+  // this scan for another plugin instance in the same Host would incorrectly
+  // mark executions started by the first instance as abandoned.
+  if (!recoverApiExecutionsOnce) {
+    recoverApiExecutionsOnce = createApiExecutionRecoveryOnce(async () => {
+      const executionRecovery = recoverAbandonedApiExecutions(
+        [...executions.entries()].map(([, record]) => record),
+        new Date().toISOString(),
+      )
+      const recoveredExecutionIds = new Set(executionRecovery.recoveredIds)
+      for (const record of executionRecovery.records) {
+        if (recoveredExecutionIds.has(record.id)) await executions.put(record.id, record)
+      }
+    })
   }
+  await recoverApiExecutionsOnce()
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
