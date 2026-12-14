@@ -29,7 +29,7 @@ import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-rev
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
-import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions, shouldMarkApiExecutionInterrupted } from './api-execution-recovery.js'
+import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, persistAbandonedApiExecutionRecovery, shouldMarkApiExecutionInterrupted } from './api-execution-recovery.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -220,14 +220,15 @@ export async function apply(ctx: Context): Promise<void> {
   // mark executions started by the first instance as abandoned.
   if (!recoverApiExecutionsOnce) {
     recoverApiExecutionsOnce = createApiExecutionRecoveryOnce(async () => {
-      const executionRecovery = recoverAbandonedApiExecutions(
-        [...executions.entries()].map(([, record]) => record),
+      const candidateIds = [...executions.entries()]
+        .filter(([, record]) => record.status === 'running')
+        .map(([id]) => id)
+      await persistAbandonedApiExecutionRecovery(
+        candidateIds,
+        id => executions.get(id),
+        (id, record) => executions.put(id, record),
         new Date().toISOString(),
       )
-      const recoveredExecutionIds = new Set(executionRecovery.recoveredIds)
-      for (const record of executionRecovery.records) {
-        if (recoveredExecutionIds.has(record.id)) await executions.put(record.id, record)
-      }
     })
   }
   await recoverApiExecutionsOnce()
