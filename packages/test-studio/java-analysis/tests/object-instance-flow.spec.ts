@@ -25,7 +25,7 @@ const source: JavaParsedSource = {
   }],
   dataFlowFacts: [{
     id: 'service-declarator', declarationId: 'handle-method', kind: 'variable-declaration',
-    syntaxType: 'variable_declarator', expression: 'OrderService service = new OrderService()',
+    syntaxType: 'variable_declarator', expression: 'service = new OrderService()', declaredType: 'OrderService',
     range: { startOffset: 55, endOffset: 104, startLine: 5, endLine: 5 },
   }],
   diagnostics: [],
@@ -45,7 +45,7 @@ describe('traceJavaObjectInstanceFacts', () => {
       startLine: 5,
       endLine: 5,
       confidence: 'resolved-local-constructor-binding',
-      evidence: 'variable-declarator-contains-object-creation',
+      evidence: 'typed-variable-declarator-contains-object-creation',
     }])
   })
 
@@ -54,7 +54,7 @@ describe('traceJavaObjectInstanceFacts', () => {
       ...source,
       dataFlowFacts: [{
         ...source.dataFlowFacts![0]!,
-        expression: 'var service = new OrderService()',
+        expression: 'service = new OrderService()', declaredType: 'var',
       }],
     }
     expect(traceJavaObjectInstanceFacts([inferred])[0]).toMatchObject({
