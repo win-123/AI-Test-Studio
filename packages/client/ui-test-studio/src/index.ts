@@ -29,7 +29,7 @@ import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-rev
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
-import { recoverAbandonedApiExecutions } from './api-execution-recovery.js'
+import { createInterruptedApiExecutionEvents, recoverAbandonedApiExecutions } from './api-execution-recovery.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -2141,7 +2141,7 @@ export async function apply(ctx: Context): Promise<void> {
     } catch (error) {
       const message = error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.'
       if (interruptedExecution && executionStartedPersisted) {
-        const safeEvents = executionEvents.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 149)
+        const finishedAt = new Date().toISOString()
         const passedSteps = Math.min(expectedExecutionSteps, executionEvents.filter(event =>
           event.type === 'assertion' && isRecord(event.data) && event.data.passed === true,
         ).length)
@@ -2150,13 +2150,13 @@ export async function apply(ctx: Context): Promise<void> {
           id: interruptedExecution.id,
           status: 'interrupted',
           startedAt,
-          finishedAt: new Date().toISOString(),
+          finishedAt,
           durationMs: Math.max(0, Date.now() - started),
           total: expectedExecutionSteps,
           passed: passedSteps,
           failed: Math.max(1, expectedExecutionSteps - passedSteps),
           message: message.slice(0, 2000),
-          events: [...safeEvents, { type: 'error', message: message.slice(0, 2000), at: new Date().toISOString() }],
+          events: createInterruptedApiExecutionEvents(executionEvents, message, finishedAt) as StoredRun['events'],
         }
         try { await executions.put(interruptedRun.id, JSON.parse(JSON.stringify(interruptedRun)) as StoredRun) }
         catch { /* Preserve the original execution error; the storage failure cannot be repaired here. */ }
