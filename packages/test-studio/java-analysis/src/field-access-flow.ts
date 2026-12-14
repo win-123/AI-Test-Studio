@@ -49,7 +49,7 @@ export function extractJavaFieldAccessFacts(
 
       const method = declarations.get(fact.declarationId)
       const owner = method?.ownerId ? declarations.get(method.ownerId) : undefined
-      const isThis = receiverExpression === 'this' || receiverExpression === 'super'
+      const isThis = receiverExpression === 'this'
       const declaredHere = isThis && source.declarations.some(item =>
         item.kind === 'fieldDeclaration' && item.ownerId === owner?.id && item.name === fieldName)
       output.push({
