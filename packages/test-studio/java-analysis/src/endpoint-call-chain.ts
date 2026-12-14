@@ -38,8 +38,8 @@ export function traceJavaEndpointCallChains(
     const reachableEdges: JavaCallGraphEdge[] = []
     const unresolvedEdges: JavaCallGraphEdge[] = []
 
-    while (queue.length) {
-      const sourceId = queue.shift()
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const sourceId = queue[cursor]
       if (!sourceId) continue
       for (const edge of outgoing.get(sourceId) ?? []) {
         if (edge.resolution !== 'resolved' || !edge.targetId) {
