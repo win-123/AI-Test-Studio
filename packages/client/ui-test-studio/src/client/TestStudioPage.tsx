@@ -2171,6 +2171,11 @@ type JavaAnalysisResult = {
     edges: Array<{ id: string; sourceId: string; callSiteId: string; targetId: string | null; resolution: 'resolved' | 'unresolved' | 'ambiguous'; reason: string }>
     resolvedCount: number; unresolvedCount: number; ambiguousCount: number
   }
+  endpoints?: Array<{
+    id: string; httpMethod: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'ANY'
+    path: string; qualifiedName: string; declarationId: string; sourcePath: string
+    startLine: number; endLine: number; evidence: string[]
+  }>
 }
 
 function JavaAnalysisWorkspace(): ReactNode {
@@ -2489,6 +2494,15 @@ function JavaAnalysisWorkspace(): ReactNode {
           {file.declarations.map(declaration => <p key={declaration.id}><b>{declaration.kind}</b> · {declaration.qualifiedName}{declaration.signature ? ` · ${declaration.signature}` : ''} <small>行 {declaration.range.startLine}–{declaration.range.endLine}</small>{declaration.annotations.length ? ` · ${declaration.annotations.join(' ')}` : ''}</p>)}
           {file.diagnostics.map((diagnostic, index) => <p key={index}>{diagnostic.code}：{diagnostic.message}</p>)}
         </div>)}
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>Spring 接口映射</h2><span>{result.endpoints?.length ?? 0} ENDPOINTS</span></div>
+        {!result.endpoints?.length ? <p className={css.apiStatus}>当前所选源码未识别到明确的 Spring MVC 路由注解；自定义组合注解和其他 Web 框架暂不推断。</p> : <div className={css.capabilityList}>
+          {result.endpoints.map(endpoint => <article className={css.historyItem} key={endpoint.id}>
+            <span className={css.capabilityDot} />
+            <span><strong>{endpoint.httpMethod} {endpoint.path}</strong><small>{endpoint.qualifiedName} · {endpoint.sourcePath}:{endpoint.startLine}-{endpoint.endLine}</small><small>{endpoint.evidence.join(' · ')}</small></span>
+          </article>)}
+        </div>}
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>方法调用关系</h2><span>{result.callGraph.edges.length} EDGES</span></div>
