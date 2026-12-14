@@ -237,3 +237,28 @@ describe('Tree-sitter Java backend mapping', () => {
   });
 
 });
+
+
+  it('preserves full annotation expressions while retaining normalized annotation names', () => {
+    const sourceText = '@RequestMapping("/api") class Controller {}'
+    const annotationText = '@RequestMapping("/api")'
+    const annotationNameStart = sourceText.indexOf('RequestMapping')
+    const annotationName = node('identifier', 'RequestMapping', annotationNameStart, annotationNameStart + 'RequestMapping'.length)
+    const annotation = node('annotation', annotationText, 0, annotationText.length, [annotationName], { name: annotationName })
+    const modifiers = node('modifiers', annotationText, 0, annotationText.length, [annotation])
+    const classNameStart = sourceText.indexOf('Controller')
+    const className = node('identifier', 'Controller', classNameStart, classNameStart + 'Controller'.length)
+    const bodyStart = sourceText.indexOf('{}')
+    const body = node('class_body', '{}', bodyStart, bodyStart + 2)
+    const klass = node('class_declaration', sourceText, 0, sourceText.length,
+      [modifiers, className, body], { name: className, body })
+    const root = node('program', sourceText, 0, sourceText.length, [klass])
+    const result = parseJavaSource({
+      path: 'src/Controller.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(root)))
+    expect(result.declarations[0]).toMatchObject({
+      annotations: ['RequestMapping'],
+      annotationSources: ['@RequestMapping("/api")'],
+    })
+    expect(result.diagnostics).toEqual([])
+  })
