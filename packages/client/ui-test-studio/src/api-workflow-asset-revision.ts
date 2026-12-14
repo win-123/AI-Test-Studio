@@ -14,7 +14,7 @@ export interface ApiWorkflowCurrentRevision {
 
 export type ApiWorkflowNextRevision =
   | { status: 'available'; version: number; createdAt?: string }
-  | { status: 'missing' | 'ambiguous' | 'invalid' }
+  | { status: 'missing' | 'ambiguous' | 'invalid' | 'conflict' }
 
 /**
  * Keep workflow revision numbers monotonic when the mutable current asset has
@@ -25,8 +25,10 @@ export function resolveNextApiWorkflowRevision(
   revisions: readonly ApiWorkflowRevisionHistoryRecord[],
   projectId: string,
   assetId: string,
+  expectedVersion: number,
 ): ApiWorkflowNextRevision {
-  if (!projectId || !assetId) return { status: 'invalid' }
+  if (!projectId || !assetId || !Number.isInteger(expectedVersion) || expectedVersion < 0) return { status: 'invalid' }
+  if (current ? current.version !== expectedVersion : expectedVersion !== 0) return { status: 'conflict' }
   const matching = revisions.filter(item => item.projectId === projectId && item.assetId === assetId)
   if (matching.some(item => !Number.isInteger(item.version) || item.version < 1)) return { status: 'invalid' }
   const versions = new Set<number>()
