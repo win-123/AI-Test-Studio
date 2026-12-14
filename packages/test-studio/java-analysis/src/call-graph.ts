@@ -16,6 +16,8 @@ export interface JavaCallGraphEdge {
   sourceId: string;
   callSiteId: string;
   targetId: string | null;
+  /** Unique arity-compatible target retained when type evidence is insufficient to confirm dispatch. */
+  candidateTargetId?: string | null;
   resolution: JavaCallResolution;
   reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'insufficient-argument-type-information';
 }
@@ -286,6 +288,8 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,
         targetId: target?.id ?? null,
+        ...(resolution === 'unresolved' && reason === 'insufficient-argument-type-information' && candidates.length === 1
+          ? { candidateTargetId: candidates[0]?.id ?? null } : {}),
         resolution, reason,
       });
     }
