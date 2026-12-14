@@ -24,6 +24,7 @@ import { handleJavaAnalysisRequest } from './java-analysis-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
+import { buildApiRequestAssetRestoreDraft } from './api-request-asset-restore-draft.js'
 import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference, resolveApiWorkflowRequestReferencesForSteps } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
@@ -567,18 +568,10 @@ export async function apply(ctx: Context): Promise<void> {
         const parsedSource = apiRequestAssetRecordSchema.safeParse(sourceResolution.snapshot)
         if (!parsedSource.success) return jsonError('The historical request snapshot failed durable record validation.', 422)
         const source = parsedSource.data
-        const snapshot = source
-        const restoredRequest = snapshot.request
-        if (!isRecord(restoredRequest)) return jsonError('The historical request snapshot is invalid.', 422)
         const id = 'api-restore-' + randomUUID()
         const now = new Date().toISOString()
-        const requestSnapshot = { ...restoredRequest, id, name: String(restoredRequest.name ?? snapshot.name) + '（历史恢复草稿）', reviewRequired: true }
-        const record = {
-          id, collectionId: snapshot.collectionId, projectId: snapshot.projectId,
-          name: requestSnapshot.name, request: requestSnapshot, sourceType: 'manual' as const,
-          sourceMetadata: { restoredFromAssetId: snapshot.id, restoredFromVersion: snapshot.version },
-          version: 1, createdAt: now, updatedAt: now,
-        }
+        const record = buildApiRequestAssetRestoreDraft(source, id, now)
+        if (!record) return jsonError('The historical request snapshot cannot be converted into an independent restore draft.', 422)
         const parsed = apiRequestAssetRecordSchema.safeParse(record)
         if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
         const historyId = 'api-history-' + randomUUID()
