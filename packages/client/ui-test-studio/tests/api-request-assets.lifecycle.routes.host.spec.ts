@@ -383,6 +383,22 @@ describe('API request asset lifecycle HTTP routes', () => {
       workflow: { id: string; version: number }
     }).workflow
 
+    const urlV2 = 'https://example.test/orders?v=2'
+    const updatedRequest = await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(1, urlV2)],
+    })
+    expect(updatedRequest.status).toBe(200)
+    const stepV2 = { ...step, url: urlV2 }
+    const updatedWorkflow = await call('/api/test-studio/api-workflows', {
+      projectId, id: workflow.id, name: 'Read order v2', steps: [stepV2], expectedVersion: 1,
+    })
+    expect(updatedWorkflow.status).toBe(200)
+    expect((await updatedWorkflow.json() as { workflow: { version: number } }).workflow.version).toBe(2)
+    const deletedCurrentWorkflow = await call('/api/test-studio/api-workflows', {
+      projectId, id: workflow.id,
+    }, 'DELETE')
+    expect(deletedCurrentWorkflow.status).toBe(200)
+
     const runResponse = await call('/api/test-studio/workflow', {
       projectId,
       apiWorkflowAssetId: workflow.id,
