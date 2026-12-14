@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import type { JavaFieldAccessFact } from '../src/field-access-flow.js'
+import { traceJavaFieldStateFlows } from '../src/field-state-flow.js'
+
+const access = (overrides: Partial<JavaFieldAccessFact> & Pick<JavaFieldAccessFact, 'id' | 'declarationId' | 'methodQualifiedName' | 'access'>): JavaFieldAccessFact => ({
+  id: overrides.id,
+  declarationId: overrides.declarationId,
+  methodName: 'unknown',
+  methodQualifiedName: overrides.methodQualifiedName,
+  ownerQualifiedName: 'com.acme.OrderService',
+  receiverExpression: 'this',
+  fieldName: 'status',
+  access: overrides.access,
+  sourcePath: 'src/OrderService.java',
+  startLine: 10,
+  endLine: 10,
+  confidence: 'declared-on-current-class',
+  evidence: 'tree-sitter-field-access',
+})
+
+describe('traceJavaFieldStateFlows', () => {
+  it('links same-class field writes to reads in another method as candidates', () => {
+    expect(traceJavaFieldStateFlows([
+      access({ id: 'setter-write', declarationId: 'setter', methodQualifiedName: 'OrderService.setStatus', access: 'write' }),
+      access({ id: 'getter-read', declarationId: 'getter', methodQualifiedName: 'OrderService.getStatus', access: 'read', startLine: 22 }),
+    ])).toEqual([{
+      id: 'setter-write->getter-read',
+      ownerQualifiedName: 'com.acme.OrderService',
+      fieldName: 'status',
+      writerDeclarationId: 'setter',
+      writerMethod: 'OrderService.setStatus',
+      writerPath: 'src/OrderService.java',
+      writerLine: 10,
+      readerDeclarationId: 'getter',
+      readerMethod: 'OrderService.getStatus',
+      readerPath: 'src/OrderService.java',
+      readerLine: 22,
+      relation: 'write-to-read-candidate',
+      confidence: 'candidate',
+      evidence: 'same-owner-and-field-name',
+      limitation: 'instance-identity-and-control-flow-unresolved',
+    }])
+  })
+
+  it('does not link different owners, different fields, or the same method', () => {
+    const writer = access({ id: 'w', declarationId: 'setter', methodQualifiedName: 'A.set', access: 'write' })
+    expect(traceJavaFieldStateFlows([
+      writer,
+      access({ id: 'same-method', declarationId: 'setter', methodQualifiedName: 'A.set', access: 'read' }),
+      access({ id: 'other-owner', declarationId: 'b', methodQualifiedName: 'B.get', access: 'read', ownerQualifiedName: 'com.acme.OtherService' }),
+      access({ id: 'other-field', declarationId: 'c', methodQualifiedName: 'A.getOther', access: 'read', fieldName: 'other' }),
+      access({ id: 'unresolved', declarationId: 'd', methodQualifiedName: 'A.unknown', access: 'read', confidence: 'syntax-only' }),
+    ])).toEqual([])
+  })
+
+  it('does not treat a read as a writer', () => {
+    expect(traceJavaFieldStateFlows([
+      access({ id: 'read-a', declarationId: 'a', methodQualifiedName: 'A.get', access: 'read' }),
+      access({ id: 'read-b', declarationId: 'b', methodQualifiedName: 'A.find', access: 'read' }),
+    ])).toEqual([])
+  })
+})
