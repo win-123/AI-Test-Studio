@@ -2180,6 +2180,10 @@ type JavaAnalysisResult = {
       nodes: Array<{ id: string; path: string; name: string; qualifiedName: string }>
       edges: Array<{ id: string; sourceId: string; targetId: string | null; resolution: string }>
       unresolvedEdges: Array<{ id: string; sourceId: string; resolution: string; reason: string }>
+      parameterFlows: Array<{
+        edgeId: string; sourceQualifiedName: string; targetQualifiedName: string
+        bindings: Array<{ index: number; parameterName: string | null; parameterType: string | null; argumentExpression: string | null; argumentType: string | null; evidence: 'source-expression' | 'argument-position-only' }>
+      }>
     }
   }>
 }
@@ -2508,6 +2512,7 @@ function JavaAnalysisWorkspace(): ReactNode {
             <span className={css.capabilityDot} />
             <span><strong>{endpoint.httpMethod} {endpoint.path}</strong><small>{endpoint.qualifiedName} · {endpoint.sourcePath}:{endpoint.startLine}-{endpoint.endLine}</small><small>{endpoint.evidence.join(' · ')}</small>
               {endpoint.callChain?.nodes.length ? <small>可达调用链：{endpoint.callChain.nodes.map(item => item.qualifiedName).join(' → ')}</small> : <small>尚无已解析的下游本地调用</small>}
+              {!!endpoint.callChain?.parameterFlows.length && endpoint.callChain.parameterFlows.map(flow => <small key={flow.edgeId}>参数传递：{flow.sourceQualifiedName} → {flow.targetQualifiedName} · {flow.bindings.map(binding => `${binding.argumentExpression ?? `参数 #${binding.index + 1}`} → ${binding.parameterName ?? `参数 #${binding.index + 1}`}`).join('；')}</small>)}
               {!!endpoint.callChain?.unresolvedEdges.length && <small>未解析调用：{endpoint.callChain.unresolvedEdges.length}（不计入可达链路）</small>}
             </span>
           </article>)}
