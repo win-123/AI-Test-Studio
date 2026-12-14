@@ -13,7 +13,7 @@ export interface JavaFieldAccessFact {
   startLine: number
   endLine: number
   confidence: 'syntax-only' | 'declared-on-current-class'
-  evidence: 'tree-sitter-field-access'
+  evidence: 'tree-sitter-field-access' | 'tree-sitter-implicit-field-identifier'
 }
 
 /**
@@ -29,47 +29,78 @@ export function extractJavaFieldAccessFacts(
     const declarations = new Map(source.declarations.map(item => [item.id, item]))
     const facts = source.dataFlowFacts ?? []
     for (const fact of facts) {
-      if (fact.kind !== 'field-access' || !fact.declarationId) continue
+      if (!fact.declarationId) continue
+      const method = declarations.get(fact.declarationId)
+      const owner = method?.ownerId ? declarations.get(method.ownerId) : undefined
+      if (!method || !owner) continue
+
+      const implicit = fact.kind === 'identifier-candidate' && fact.syntaxType === 'identifier'
+      if (fact.kind !== 'field-access' && !implicit) continue
       const expression = fact.expression.trim()
-      const split = expression.lastIndexOf('.')
-      if (split <= 0 || split === expression.length - 1) continue
-      const receiverExpression = expression.slice(0, split).trim()
-      const fieldName = expression.slice(split + 1).trim()
-      if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
+      let receiverExpression = ''
+      let fieldName = ''
+      if (implicit) {
+        fieldName = expression
+        if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName)) continue
+        const declaredHere = source.declarations.some(item =>
+          item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName)
+        if (!declaredHere) continue
+
+        // A name declared as a parameter or any local in this method is shadowed.
+        if ((method.parameterNames ?? []).includes(fieldName)) continue
+        const localDeclaration = facts.some(item =>
+          item.declarationId === fact.declarationId
+          && item.kind === 'variable-declaration'
+          && new RegExp('(?:^|[,;]\\\\s*)' + fieldName.replace(/[.*+?^\\u0024{}()|[\\]\\\\]/g, '\\\\$&') + '\\\\s*=').test(item.expression))
+        if (localDeclaration) continue
+
+        // Avoid treating an invocation's method-name identifier as a field read.
+        const isInvocationName = source.callSites.some(call =>
+          call.kind === 'methodInvocation'
+          && call.name === fieldName
+          && fact.range.startOffset >= call.range.startOffset
+          && fact.range.endOffset <= call.range.endOffset
+          && fact.range.startOffset >= call.range.endOffset - call.name.length - 2)
+        if (isInvocationName) continue
+      } else {
+        const split = expression.lastIndexOf('.')
+        if (split <= 0 || split === expression.length - 1) continue
+        receiverExpression = expression.slice(0, split).trim()
+        fieldName = expression.slice(split + 1).trim()
+        if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName)) continue
+      }
 
       let access: JavaFieldAccessFact['access'] = 'read'
       for (const assignment of facts) {
         if (assignment.kind !== 'assignment' || assignment.declarationId !== fact.declarationId) continue
         const text = assignment.expression.trim().replace(/;$/, '').trim()
-        const escaped = expression.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&')
-        const match = text.match(new RegExp('^\\s*' + escaped + '\\s*(=|[+\\-*/%&|^]=)'))
+        const target = implicit ? fieldName : expression
+        const escaped = target.replace(/[.*+?^\\u0024{}()|[\\]\\\\]/g, '\\\\$&')
+        const match = text.match(new RegExp('^\\\\s*' + escaped + '\\\\s*(=|[+\\\\-*/%&|^]=)'))
         if (match) {
           access = match[1] === '=' ? 'write' : 'read-write'
           break
         }
       }
 
-      const method = declarations.get(fact.declarationId)
-      const owner = method?.ownerId ? declarations.get(method.ownerId) : undefined
-      const isThis = receiverExpression === 'this'
-      const declaredHere = isThis && source.declarations.some(item =>
-        item.kind === 'fieldDeclaration' && item.ownerId === owner?.id && item.name === fieldName)
+      const declaredHere = implicit
+        || (receiverExpression === 'this' && source.declarations.some(item =>
+          item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName))
       output.push({
         id: fact.id,
         declarationId: fact.declarationId,
-        methodName: method?.name ?? 'unknown',
-        methodQualifiedName: method?.qualifiedName ?? 'unknown',
-        ownerQualifiedName: owner?.qualifiedName ?? null,
-        receiverExpression,
+        methodName: method.name,
+        methodQualifiedName: method.qualifiedName,
+        ownerQualifiedName: owner.qualifiedName,
+        receiverExpression: implicit ? 'this (implicit)' : receiverExpression,
         fieldName,
         access,
         sourcePath: source.path,
         startLine: fact.range.startLine,
         endLine: fact.range.endLine,
         confidence: declaredHere ? 'declared-on-current-class' : 'syntax-only',
-        evidence: 'tree-sitter-field-access',
+        evidence: implicit ? 'tree-sitter-implicit-field-identifier' : 'tree-sitter-field-access',
       })
-    }
-  }
+    }  }
   return output
 }
