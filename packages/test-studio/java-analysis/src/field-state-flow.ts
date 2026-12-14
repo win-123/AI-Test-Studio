@@ -29,7 +29,7 @@ export function traceJavaFieldStateFlows(
   const groups = new Map<string, JavaFieldAccessFact[]>()
   for (const item of accesses) {
     if (item.confidence !== 'declared-on-current-class' || !item.ownerQualifiedName) continue
-    const key = item.ownerQualifiedName + '\\u0000' + item.fieldName
+    const key = JSON.stringify([item.ownerQualifiedName, item.fieldName])
     const group = groups.get(key) ?? []
     group.push(item)
     groups.set(key, group)
