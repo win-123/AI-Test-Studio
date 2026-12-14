@@ -4,6 +4,7 @@ import {
   buildJavaCallGraph,
   loadJavaSourceWorkspace,
   parseJavaSource,
+  extractJavaSpringEndpoints,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -113,6 +114,7 @@ export async function handleJavaAnalysisRequest(
       diagnostics: workspace.diagnostics,
       totalBytes: workspace.totalBytes,
       callGraph,
+      endpoints: parsedSources.flatMap(source => extractJavaSpringEndpoints(source)),
     }
     const serialized = JSON.stringify(result)
     if (Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) {
