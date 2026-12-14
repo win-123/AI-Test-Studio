@@ -69,7 +69,7 @@ export function extractJavaSpringDependencyFacts(
       ...(target ? { targetTypeDeclarationId: target.id, targetTypeQualifiedName: target.qualifiedName } : {}),
       implementationDeclarationIds: implementations.map(item => item.id),
       evidence: kind === 'constructor'
-        ? 'constructor-parameter-type-and-injection-annotation'
+        ? annotation === 'single-constructor' ? 'single-spring-component-constructor' : 'constructor-parameter-type-and-injection-annotation'
         : 'field-type-and-injection-annotation',
     })
   }
