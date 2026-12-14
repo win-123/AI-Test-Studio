@@ -7,3 +7,5 @@ export * from './call-graph.js';
 export * from './endpoints.js';
 
 export * from './endpoint-call-chain.js';
+
+export * from './parameter-flow.js';
