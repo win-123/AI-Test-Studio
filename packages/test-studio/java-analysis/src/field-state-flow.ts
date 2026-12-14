@@ -26,36 +26,41 @@ export interface JavaFieldStateFlow {
 export function traceJavaFieldStateFlows(
   accesses: readonly JavaFieldAccessFact[],
 ): JavaFieldStateFlow[] {
-  const writers = accesses.filter(item =>
-    item.access === 'write' || item.access === 'read-write')
-  const readers = accesses.filter(item =>
-    item.access === 'read' || item.access === 'read-write')
+  const groups = new Map<string, JavaFieldAccessFact[]>()
+  for (const item of accesses) {
+    if (item.confidence !== 'declared-on-current-class' || !item.ownerQualifiedName) continue
+    const key = item.ownerQualifiedName + '\\u0000' + item.fieldName
+    const group = groups.get(key) ?? []
+    group.push(item)
+    groups.set(key, group)
+  }
   const result: JavaFieldStateFlow[] = []
-  for (const writer of writers) {
-    if (writer.confidence !== 'declared-on-current-class' || !writer.ownerQualifiedName) continue
-    for (const reader of readers) {
-      if (reader.id === writer.id
-        || reader.declarationId === writer.declarationId
-        || reader.confidence !== 'declared-on-current-class'
-        || reader.ownerQualifiedName !== writer.ownerQualifiedName
-        || reader.fieldName !== writer.fieldName) continue
-      result.push({
-        id: writer.id + '->' + reader.id,
-        ownerQualifiedName: writer.ownerQualifiedName,
-        fieldName: writer.fieldName,
-        writerDeclarationId: writer.declarationId,
-        writerMethod: writer.methodQualifiedName,
-        writerPath: writer.sourcePath,
-        writerLine: writer.startLine,
-        readerDeclarationId: reader.declarationId,
-        readerMethod: reader.methodQualifiedName,
-        readerPath: reader.sourcePath,
-        readerLine: reader.startLine,
-        relation: 'write-to-read-candidate',
-        confidence: 'candidate',
-        evidence: 'same-owner-and-field-name',
-        limitation: 'instance-identity-and-control-flow-unresolved',
-      })
+  const maxRelations = 10_000
+  for (const group of groups.values()) {
+    const writers = group.filter(item => item.access === 'write' || item.access === 'read-write')
+    const readers = group.filter(item => item.access === 'read' || item.access === 'read-write')
+    for (const writer of writers) {
+      for (const reader of readers) {
+        if (reader.id === writer.id || reader.declarationId === writer.declarationId) continue
+        result.push({
+          id: writer.id + '->' + reader.id,
+          ownerQualifiedName: writer.ownerQualifiedName!,
+          fieldName: writer.fieldName,
+          writerDeclarationId: writer.declarationId,
+          writerMethod: writer.methodQualifiedName,
+          writerPath: writer.sourcePath,
+          writerLine: writer.startLine,
+          readerDeclarationId: reader.declarationId,
+          readerMethod: reader.methodQualifiedName,
+          readerPath: reader.sourcePath,
+          readerLine: reader.startLine,
+          relation: 'write-to-read-candidate',
+          confidence: 'candidate',
+          evidence: 'same-owner-and-field-name',
+          limitation: 'instance-identity-and-control-flow-unresolved',
+        })
+        if (result.length >= maxRelations) return result
+      }
     }
   }
   return result
