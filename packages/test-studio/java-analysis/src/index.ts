@@ -5,3 +5,5 @@ export * from './tree-sitter-backend.js';
 export * from './call-graph.js';
 
 export * from './endpoints.js';
+
+export * from './endpoint-call-chain.js';
