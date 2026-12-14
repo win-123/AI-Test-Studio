@@ -29,6 +29,7 @@ import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-rev
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
+import { recoverAbandonedApiExecutions } from './api-execution-recovery.js'
 import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
@@ -212,6 +213,16 @@ export async function apply(ctx: Context): Promise<void> {
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   const api_test_findings = domain.table('api_test_findings')
+  ctx.effect(async () => {
+    const recovery = recoverAbandonedApiExecutions(
+      [...executions.entries()].map(([, record]) => record),
+      new Date().toISOString(),
+    )
+    for (const record of recovery.records) {
+      if (recovery.recoveredIds.includes(record.id)) await executions.put(record.id, record)
+    }
+    return () => undefined
+  }, 'ai-test-studio: recover abandoned API executions')
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -1922,6 +1933,7 @@ export async function apply(ctx: Context): Promise<void> {
     } | undefined
     let executionEvents: JsonRecord[] = []
     let expectedExecutionSteps = 0
+    let executionStartedPersisted = false
     try {
       const value = await readJson(request)
       if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) return jsonError('Workflow must contain 1–100 valid API steps.')
@@ -2056,6 +2068,23 @@ export async function apply(ctx: Context): Promise<void> {
       if (!validation.valid) return jsonError(validation.issues.map(issue => issue.message).join('; '))
       const policy = hostPolicy()
       if (!policy.allowedOrigins.length) return jsonError('Workflow execution is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
+      // Persist the running marker before prepare/execute can perform network I/O.
+      // If this write fails, fail closed and do not send any request.
+      const runningRun: StoredRun = {
+        ...interruptedExecution,
+        id: executionId,
+        status: 'running',
+        startedAt,
+        finishedAt: startedAt,
+        durationMs: 0,
+        total: expectedExecutionSteps,
+        passed: 0,
+        failed: 0,
+        message: 'Execution started',
+        events: [],
+      }
+      await executions.put(runningRun.id, JSON.parse(JSON.stringify(runningRun)) as StoredRun)
+      executionStartedPersisted = true
       const controller = new AbortController()
       const abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
@@ -2111,7 +2140,7 @@ export async function apply(ctx: Context): Promise<void> {
       return Response.json({ run: runSummary, events: storedEvents }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? redactKnownSecretValues(error.message, knownSecrets) : 'Workflow execution failed.'
-      if (interruptedExecution && !executions.get(interruptedExecution.id)) {
+      if (interruptedExecution && executionStartedPersisted) {
         const safeEvents = executionEvents.filter(event => ['status', 'assertion', 'error', 'finished'].includes(String(event.type))).slice(0, 149)
         const passedSteps = Math.min(expectedExecutionSteps, executionEvents.filter(event =>
           event.type === 'assertion' && isRecord(event.data) && event.data.passed === true,
