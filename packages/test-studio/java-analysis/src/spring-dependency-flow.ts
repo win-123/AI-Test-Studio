@@ -41,10 +41,10 @@ export function extractJavaSpringDependencyFacts(
   const beanDefinitions = sources.flatMap(source => source.declarations.flatMap(declaration => {
     const annotations = declaration.annotationSources ?? []
     if (declaration.kind === 'classDeclaration'
-      && annotations.some(value => ['Component', 'Service', 'Controller', 'RestController', 'Repository'].includes(annotationName(value)))) {
+      && annotations.some(value => ['Component', 'Service', 'Controller', 'RestController', 'Repository', 'Configuration'].includes(annotationName(value)))) {
       const explicitName = annotations.map(value => annotationValue([value], annotationName(value))).find(Boolean)
       return [{ id: declaration.id, name: explicitName ?? decapitalize(declaration.name), type: declaration.qualifiedName,
-        primary: annotations.some(value => annotationName(value) === 'Primary' }]
+        primary: annotations.some(value => annotationName(value) === 'Primary') }]
     }
     if (declaration.kind === 'methodDeclaration' && declaration.type
       && annotations.some(value => annotationName(value) === 'Bean')) {
@@ -53,7 +53,9 @@ export function extractJavaSpringDependencyFacts(
       const beanAnnotation = annotations.find(value => annotationName(value) === 'Bean')
       const explicitNames = beanAnnotation?.match(/(?:name|value)\s*=\s*\{?([^}]+)\}?/)
       const firstName = explicitNames?.[1]?.match(/["']([^"']+)["']/)?.[1]
-      return [{ id: declaration.id, name: firstName ?? declaration.name, type: declaration.type,
+      const returnTypes = resolveType(source, declaration.type)
+      const returnType = returnTypes.length === 1 ? returnTypes[0]!.qualifiedName : declaration.type
+      return [{ id: declaration.id, name: firstName ?? declaration.name, type: returnType,
         primary: annotations.some(value => annotationName(value) === 'Primary') }]
     }
     return []
@@ -101,7 +103,7 @@ export function extractJavaSpringDependencyFacts(
       const typeMatches = target
         ? beanType === target.qualifiedName || beanSimple === target.name
           || implementations.some(item => item.qualifiedName === beanType || item.name === beanSimple)
-        : beanSimple === normalize(type).split('.').at(-1)
+        : false
       return typeMatches && (!qualifierName || bean.name === qualifierName)
     })
     const primaryCandidates = beanCandidates.filter(bean => bean.primary)
