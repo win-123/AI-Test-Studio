@@ -106,6 +106,32 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([localShadow])).toEqual([])
   })
 
+  it('resolves a method parameter receiver using the caller allocation identity', () => {
+    const parameterSource = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'method-update'
+        ? { ...item, parameterNames: ['service'], parameterTypes: ['OrderService'] } : item),
+      dataFlowFacts: [{
+        id: 'parameter-field-read', declarationId: 'method-update', kind: 'field-access' as const,
+        syntaxType: 'field_access', expression: 'service.status',
+        range: { startOffset: 70, endOffset: 84, startLine: 7, endLine: 7 },
+      }],
+    }
+    const parameterBinding = [{
+      id: 'cross-method-service', variableName: 'service', declaredType: 'OrderService',
+      allocatedType: 'OrderService', creationCallSiteId: 'caller-allocation',
+      declarationId: 'method-update', methodName: 'com.acme.OrderService.update',
+      sourcePath: source.path, startOffset: 30, endOffset: 100, startLine: 4, endLine: 8,
+      bindingKind: 'parameter' as const,
+      confidence: 'resolved-cross-method-parameter-binding' as const,
+      evidence: 'resolved-call-argument-and-formal-parameter-type' as const,
+    }]
+    expect(extractJavaFieldAccessFacts([parameterSource], parameterBinding)).toMatchObject([{
+      id: 'parameter-field-read', receiverExpression: 'service', receiverType: 'com.acme.OrderService',
+      objectInstanceId: 'caller-allocation', confidence: 'resolved-local-object-instance',
+    }])
+  })
+
   it('does not mistake a method invocation name for an implicit field access', () => {
     const invokedName = {
       ...source,
