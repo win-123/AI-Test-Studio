@@ -59,9 +59,9 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   history: ApiAssetRevisionTable<THistory>,
 ): Promise<void> {
   const operations: ApiAssetRevisionOperation[] = []
-  // Stage every immutable revision before publishing any current asset record.
-  // This prevents readers of the current-assets table from observing a partially
-  // published batch while later history rows are still being persisted.
+  // Stage every immutable revision before publishing current asset records.
+  // This ensures no current asset can point to a revision that has not yet been
+  // written; compensating rollback handles failures during the publish phase.
   for (const item of writes) {
     operations.push({ table: history, id: item.historyId, value: item.history })
   }
