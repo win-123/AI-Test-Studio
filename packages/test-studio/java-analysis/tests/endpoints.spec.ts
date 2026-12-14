@@ -75,3 +75,16 @@ describe('extractJavaSpringEndpoints', () => {
       .toEqual([['ANY', '/health']])
   })
 })
+
+
+  it('intersects class-level and method-level HTTP method constraints', () => {
+    const controller = declaration('type-1', 'classDeclaration', 'ReadController', null,
+      'com.acme.ReadController', ['@RequestMapping(method = RequestMethod.GET)'])
+    const read = declaration('method-1', 'methodDeclaration', 'read', 'type-1',
+      'com.acme.ReadController.read', ['@RequestMapping("/items")'])
+    const write = declaration('method-2', 'methodDeclaration', 'write', 'type-1',
+      'com.acme.ReadController.write', ['@PostMapping("/items")'])
+    const endpoints = extractJavaSpringEndpoints(source([controller, read, write]))
+    expect(endpoints.map(item => [item.qualifiedName, item.httpMethod, item.path]))
+      .toEqual([['com.acme.ReadController.read', 'GET', '/items']])
+  })
