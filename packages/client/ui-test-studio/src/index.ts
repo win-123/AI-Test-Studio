@@ -480,13 +480,20 @@ export async function apply(ctx: Context): Promise<void> {
         const id = candidate.id
         const current = api_request_assets.get(id)
         if (current && (current.projectId !== value.projectId || current.collectionId !== value.collectionId)) return jsonError('An API request asset cannot move between projects or collections.', 409)
+        if (candidate.expectedVersion !== undefined && typeof candidate.expectedVersion !== 'number') {
+          return jsonError('The expected API request asset version must be a non-negative integer.')
+        }
         const nextRevision = resolveNextApiRequestAssetRevision(
           current,
           [...api_request_asset_history.entries()].map(([, item]) => item),
           value.projectId,
           id,
           value.collectionId,
+          candidate.expectedVersion as number | undefined,
         )
+        if (nextRevision.status === 'conflict') {
+          return jsonError('The API request asset changed since it was loaded. Reload its latest revision before saving.', 409)
+        }
         if (nextRevision.status !== 'available') {
           return jsonError('The API request asset history is missing, ambiguous, or inconsistent; save was rejected to protect revision identity.', 409)
         }
