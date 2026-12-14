@@ -44,6 +44,8 @@ export interface JavaSyntaxNode {
   argumentTypes?: (string | null)[];
   /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
   argumentExpressions?: string[];
+  /** Exact identifier range for method/constructor names when exposed by the CST. */
+  nameRange?: JavaSourceRange;
   /** Original Tree-sitter node kind and source text for selected statement/expression nodes. */
   syntaxType?: string;
   syntaxText?: string;
