@@ -184,6 +184,7 @@ describe('Java analysis HTTP route', () => {
     expect(result.callGraph.edges[0]).toMatchObject({ resolution: 'resolved', reason: 'same-type-match' })
     expect(result.endpoints).toMatchObject([{ httpMethod: 'GET', path: '/charge', qualifiedName: 'PaymentService.charge', sourcePath: 'PaymentService.java', callChain: { nodes: [{ name: 'charge' }, { name: 'persist' }], edges: [{ resolution: 'resolved' }] } }])
     expect(result.endpoints[0]?.callChain.dataFlowRelations).toMatchObject([{ kind: 'variable-initializer', targetIdentifier: 'normalized', sourceIdentifiers: ['orderId'] }, { kind: 'return-value', sourceIdentifiers: ['normalized'] }])
+    expect(result.endpoints[0]?.callChain.crossMethodObjectFlows).toEqual([])
   })
 
   it('never reads a path that escapes the selected workspace', async () => {
