@@ -195,6 +195,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
             ],
             edges: [{ id: 'edge-refund-save', sourceId: 'decl-refund', callSiteId: 'call-save', targetId: 'decl-save', resolution: 'resolved', reason: 'same-type-match' }],
             unresolvedEdges: [],
+            parameterFlows: [{
+              edgeId: 'edge-refund-save', sourceQualifiedName: 'com.example.PaymentService.refund',
+              targetQualifiedName: 'com.example.PaymentService.save',
+              bindings: [{ index: 0, parameterName: 'orderId', parameterType: 'String', argumentExpression: 'request.id()', argumentType: 'String', evidence: 'source-expression' }],
+            }],
           },
         }],
       })
@@ -226,6 +231,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(await screen.findByText('POST /api/refund')).toBeTruthy()
   expect(screen.getByText(/com\.example\.PaymentService\.refund · src\/main\/java\/PaymentService\.java:28-32/)).toBeTruthy()
   expect(screen.getByText('可达调用链：com.example.PaymentService.refund → com.example.PaymentService.save')).toBeTruthy()
+  expect(screen.getByText(/参数传递：com\.example\.PaymentService\.refund → com\.example\.PaymentService\.save · request\.id\(\) → orderId/)).toBeTruthy()
   expect(screen.getByText(/src\/main\/java\/PaymentService\.java:13/)).toBeTruthy()
   expect(screen.getByText(/external-or-dynamic-receiver/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-analysis', expect.any(Object))
