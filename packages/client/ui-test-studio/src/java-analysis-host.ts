@@ -12,6 +12,7 @@ import {
   traceJavaCrossMethodReturnFlows,
   extractJavaFieldAccessFacts,
   traceJavaFieldStateFlows,
+  traceJavaObjectInstanceFacts,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -122,6 +123,7 @@ export async function handleJavaAnalysisRequest(
     const crossMethodReturnFlows = traceJavaCrossMethodReturnFlows(parameterFlows, parsedSources.flatMap(source => source.callSites), dataFlowRelations)
     const fieldAccessFacts = extractJavaFieldAccessFacts(parsedSources)
     const fieldStateFlows = traceJavaFieldStateFlows(fieldAccessFacts)
+    const objectInstanceFacts = traceJavaObjectInstanceFacts(parsedSources)
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
@@ -140,6 +142,7 @@ export async function handleJavaAnalysisRequest(
           crossMethodDataFlows: crossMethodDataFlows.filter(flow => edgeIds.has(flow.edgeId)),
           crossMethodReturnFlows: crossMethodReturnFlows.filter(flow => edgeIds.has(flow.edgeId)),
           fieldAccessFacts: fieldAccessFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
+          objectInstanceFacts: objectInstanceFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
           fieldStateFlows: fieldStateFlows.filter(flow => reachableDeclarationIds.has(flow.writerDeclarationId) && reachableDeclarationIds.has(flow.readerDeclarationId)),
         } }
       }),
