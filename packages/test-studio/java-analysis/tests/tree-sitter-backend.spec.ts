@@ -286,7 +286,9 @@ describe('Tree-sitter Java field access facts', () => {
     const parameters = node('formal_parameters', '()', at('()'), at('()') + 2)
     const fieldText = 'this.status'
     const fieldStart = at(fieldText)
-    const field = node('field_access', fieldText, fieldStart, fieldStart + fieldText.length)
+    const fieldNameStart = fieldStart + 'this.'.length
+    const fieldName = node('identifier', 'status', fieldNameStart, fieldNameStart + 'status'.length)
+    const field = node('field_access', fieldText, fieldStart, fieldStart + fieldText.length, [fieldName])
     const assignmentText = 'this.status = next'
     const assignmentStart = at(assignmentText)
     const assignment = node('assignment_expression', assignmentText, assignmentStart,
@@ -312,6 +314,9 @@ describe('Tree-sitter Java field access facts', () => {
       }),
       expect.objectContaining({
         kind: 'assignment', syntaxType: 'assignment_expression', expression: 'this.status = next',
+      }),
+      expect.objectContaining({
+        kind: 'identifier-candidate', syntaxType: 'identifier', expression: 'status',
       }),
     ]))
   })
