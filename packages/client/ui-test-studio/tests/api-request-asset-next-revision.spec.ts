@@ -29,6 +29,30 @@ describe('resolveNextApiRequestAssetRevision', () => {
       .toEqual({ status: 'available', version: 3, createdAt: '2026-12-01T00:00:00.000Z' })
   })
 
+  it('accepts an optimistic update only when the client version matches current state', () => {
+    const current = {
+      id: 'request-a', projectId: 'project-a', collectionId: 'collection-a',
+      version: 2, createdAt: '2026-12-01T00:00:00.000Z',
+    }
+    expect(resolveNextApiRequestAssetRevision(current, [revision(1), revision(2)], 'project-a', 'request-a', 'collection-a', 2))
+      .toMatchObject({ status: 'available', version: 3 })
+    expect(resolveNextApiRequestAssetRevision(current, [revision(1), revision(2)], 'project-a', 'request-a', 'collection-a', 1))
+      .toEqual({ status: 'conflict' })
+  })
+
+  it('uses expected version zero to guard creation against an asset created after the client loaded', () => {
+    expect(resolveNextApiRequestAssetRevision(undefined, [], 'project-a', 'request-a', 'collection-a', 0))
+      .toEqual({ status: 'available', version: 1 })
+    expect(resolveNextApiRequestAssetRevision(undefined, [revision(1)], 'project-a', 'request-a', 'collection-a', 0))
+      .toEqual({ status: 'conflict' })
+  })
+
+  it('rejects reuse of a globally keyed asset id from another project history', () => {
+    const foreign = { ...revision(1), projectId: 'project-b', snapshot: { ...revision(1).snapshot, projectId: 'project-b' } }
+    expect(resolveNextApiRequestAssetRevision(undefined, [foreign], 'project-a', 'request-a', 'collection-a'))
+      .toEqual({ status: 'invalid' })
+  })
+
   it('rejects duplicate historical versions', () => {
     expect(resolveNextApiRequestAssetRevision(undefined, [revision(1), revision(1)], 'project-a', 'request-a', 'collection-a'))
       .toEqual({ status: 'ambiguous' })
