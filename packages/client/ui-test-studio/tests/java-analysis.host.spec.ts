@@ -61,15 +61,16 @@ describe('resolveAuthorizedJavaWorkspace', () => {
 
 
 function javaFixtureBackend(): JavaParserBackend {
-  const source = 'class PaymentService { void run() { charge(); } void charge() {} }'
+  const source = 'class PaymentService { void run() { charge(); } @GetMapping("/charge") void charge() {} }'
   const runStart = source.indexOf('void run')
   const runBodyStart = source.indexOf('{', runStart)
   const runEnd = source.indexOf('}', runBodyStart) + 1
   const callStart = source.indexOf('charge();')
   const targetStart = source.indexOf('void charge')
   const targetEnd = source.indexOf('}', targetStart) + 1
-  const method = (name: string, start: number, end: number, children: JavaSyntaxNode[] = []): JavaSyntaxNode => ({
+  const method = (name: string, start: number, end: number, children: JavaSyntaxNode[] = [], annotationSources: string[] = []): JavaSyntaxNode => ({
     kind: 'methodDeclaration', name, parameterTypes: [], type: 'void',
+    ...(annotationSources.length ? { annotationSources } : {}),
     range: { startOffset: start, endOffset: end, startLine: 1, endLine: 1 },
     children,
   })
@@ -84,7 +85,7 @@ function javaFixtureBackend(): JavaParserBackend {
           kind: 'methodInvocation', name: 'charge', argumentCount: 0, argumentTypes: [],
           range: { startOffset: callStart, endOffset: callStart + 'charge()'.length, startLine: 1, endLine: 1 },
         }]),
-        method('charge', targetStart, targetEnd),
+        method('charge', targetStart, targetEnd, [], ['@GetMapping("/charge")']),
       ],
     }],
   }
@@ -168,6 +169,7 @@ describe('Java analysis HTTP route', () => {
       callGraph: { resolvedCount: 1, unresolvedCount: 0, ambiguousCount: 0 },
     })
     expect(result.callGraph.edges[0]).toMatchObject({ resolution: 'resolved', reason: 'same-type-match' })
+    expect(result.endpoints).toMatchObject([{ httpMethod: 'GET', path: '/charge', qualifiedName: 'PaymentService.charge', sourcePath: 'PaymentService.java' }])
   })
 
   it('never reads a path that escapes the selected workspace', async () => {
