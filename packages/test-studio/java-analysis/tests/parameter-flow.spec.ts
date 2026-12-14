@@ -8,7 +8,7 @@ function declaration(
 ): JavaDeclaration {
   return {
     id, kind: 'methodDeclaration', name, ownerId, qualifiedName: `com.acme.${name}`,
-    signature, type: 'void', parameterNames, modifiers: ['public'], annotations: [],
+    signature, type: 'void', parameterTypes: signature.slice(signature.indexOf('(') + 1, signature.lastIndexOf(')')).split(',').filter(Boolean), parameterNames, modifiers: ['public'], annotations: [],
     isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
     range: { startOffset: 0, endOffset: 20, startLine: 1, endLine: 2 },
   }
