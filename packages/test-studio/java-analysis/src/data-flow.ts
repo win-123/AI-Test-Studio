@@ -1,4 +1,4 @@
-import type { JavaDataFlowFact, JavaParsedSource } from './parser.js'
+import type { JavaParsedSource } from './parser.js'
 
 export interface JavaDataFlowRelation {
   id: string
