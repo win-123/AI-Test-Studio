@@ -123,21 +123,24 @@ function superTypesOf(node: TreeSitterJavaNode): string[] {
   return [...new Set([...(superClass ? [superClass] : []), ...interfacesOf(node)])];
 }
 
-function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotations: string[] } {
+function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotations: string[]; annotationSources: string[] } {
   const modifierNode = namedChildrenOf(node).find(child => child.type === 'modifiers');
-  if (!modifierNode) return { modifiers: [], annotations: [] };
+  if (!modifierNode) return { modifiers: [], annotations: [], annotationSources: [] };
   const modifiers: string[] = [];
   const annotations: string[] = [];
+  const annotationSources: string[] = [];
   for (const child of namedChildrenOf(modifierNode)) {
     if (child.type === 'annotation' || child.type === 'marker_annotation') {
       const annotationName = textOf(field(child, 'name')) ?? child.text.trim().replace(/^@/, '').split(/[ (]/, 1)[0];
       if (annotationName) annotations.push(annotationName);
+      const annotationSource = child.text.trim();
+      if (annotationSource) annotationSources.push(annotationSource);
     } else {
       const value = child.text.trim();
       if (value) modifiers.push(value);
     }
   }
-  return { modifiers, annotations };
+  return { modifiers, annotations, annotationSources };
 }
 
 function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; parameterNames: string[]; parameterAnnotations: string[][]; isVarargs: boolean } {
