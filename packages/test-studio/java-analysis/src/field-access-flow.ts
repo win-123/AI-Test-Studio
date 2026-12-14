@@ -122,7 +122,7 @@ export function extractJavaFieldAccessFacts(
             if (targetField) {
               receiverType = targetType.qualifiedName
               resolvedOwner = targetType.qualifiedName
-              objectInstanceId = instance.id
+              objectInstanceId = instance.creationCallSiteId
               resolvedLocalObject = true
             }
           }
