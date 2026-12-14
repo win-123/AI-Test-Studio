@@ -6,6 +6,7 @@ import {
   parseJavaSource,
   extractJavaSpringEndpoints,
   traceJavaEndpointCallChains,
+  mapJavaCallArgumentsToParameters,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -110,6 +111,7 @@ export async function handleJavaAnalysisRequest(
     const callGraph = buildJavaCallGraph(parsedSources)
     const endpoints = parsedSources.flatMap(source => extractJavaSpringEndpoints(source))
     const endpointCallChains = traceJavaEndpointCallChains(endpoints, callGraph)
+    const parameterFlows = mapJavaCallArgumentsToParameters(parsedSources, callGraph)
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
@@ -117,7 +119,11 @@ export async function handleJavaAnalysisRequest(
       diagnostics: workspace.diagnostics,
       totalBytes: workspace.totalBytes,
       callGraph,
-      endpoints: endpoints.map((endpoint, index) => ({ ...endpoint, callChain: endpointCallChains[index] })),
+      endpoints: endpoints.map((endpoint, index) => {
+        const callChain = endpointCallChains[index]
+        const edgeIds = new Set(callChain?.edges.map(edge => edge.id) ?? [])
+        return { ...endpoint, callChain: { ...callChain, parameterFlows: parameterFlows.filter(flow => edgeIds.has(flow.edgeId)) } }
+      }),
     }
     const serialized = JSON.stringify(result)
     if (Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) {
