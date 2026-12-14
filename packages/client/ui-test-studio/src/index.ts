@@ -27,6 +27,7 @@ import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
 import { buildApiRequestAssetRestoreDraft } from './api-request-asset-restore-draft.js'
 import { buildApiWorkflowRequestAssetReferences, resolveApiWorkflowRequestReference, resolveApiWorkflowRequestReferencesForSteps } from './api-workflow-request-reference.js'
 import { resolveNextApiRequestAssetRevision } from './api-request-asset-next-revision.js'
+import { resolveApiRequestAssetDeletion } from './api-request-asset-delete.js'
 import { resolveNextApiWorkflowRevision } from './api-workflow-asset-revision.js'
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
@@ -423,12 +424,21 @@ export async function apply(ctx: Context): Promise<void> {
       return await withApiRequestAssetMutationLock(async () => {
       if (request.method === 'DELETE') {
         if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
+        if (!Number.isInteger(value.expectedVersion) || Number(value.expectedVersion) < 1) {
+          return jsonError('A positive expectedVersion is required to delete an API request asset.')
+        }
         const current = api_request_assets.get(value.id)
-        if (!current || current.projectId !== value.projectId) return jsonError('API request asset was not found.', 404)
-        if ([...api_workflow_assets.entries()].some(([, workflow]) => workflow.projectId === value.projectId && workflow.requestAssetRefs.some(ref => ref.id === current.id))) {
+        const referenced = current ? [...api_workflow_assets.entries()].some(([, workflow]) =>
+          workflow.projectId === value.projectId && workflow.requestAssetRefs.some(ref => ref.id === current.id)) : false
+        const deletion = resolveApiRequestAssetDeletion(current, value.projectId, value.id, Number(value.expectedVersion), referenced)
+        if (deletion.status === 'missing') return jsonError('API request asset was not found.', 404)
+        if (deletion.status === 'conflict') return jsonError('The API request asset changed since it was loaded. Reload it before deleting.', 409)
+        if (deletion.status === 'referenced') {
           return jsonError('This request asset is referenced by a saved API workflow. Delete or revise the workflow before deleting the request.', 409)
         }
-        await api_request_assets.delete(current.id)
+        if (deletion.status !== 'available') return jsonError('A valid API request asset version is required.')
+        await api_request_assets.delete(deletion.id)
+        // Immutable api_request_asset_history rows are deliberately retained for audit and restore.
         return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
       }
       if (typeof value.collectionId !== 'string' || !/^[a-z0-9-]{1,100}$/.test(value.collectionId)
