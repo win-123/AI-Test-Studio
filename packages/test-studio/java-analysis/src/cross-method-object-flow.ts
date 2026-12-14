@@ -10,7 +10,7 @@ function sameKnownType(actual: string, expected: string): boolean {
   const left = normalizedType(actual)
   const right = normalizedType(expected)
   if (!left || !right) return false
-  return left === right || (left.split('.').at(-1) === right.split('.').at(-1))
+  return left === right || (!left.includes('.') && !right.includes('.') && left.split('.').at(-1) === right.split('.').at(-1))
 }
 
 /**
