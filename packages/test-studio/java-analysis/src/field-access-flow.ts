@@ -41,7 +41,7 @@ export function extractJavaFieldAccessFacts(
       let fieldName = ''
       if (implicit) {
         fieldName = expression
-        if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName)) continue
+        if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
         const declaredHere = source.declarations.some(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName)
         if (!declaredHere) continue
@@ -51,7 +51,7 @@ export function extractJavaFieldAccessFacts(
         const localDeclaration = facts.some(item =>
           item.declarationId === fact.declarationId
           && item.kind === 'variable-declaration'
-          && new RegExp('(?:^|[,;]\\\\s*)' + fieldName.replace(/[.*+?^\\u0024{}()|[\\]\\\\]/g, '\\\\$&') + '\\\\s*=').test(item.expression))
+          && new RegExp('(?:^|[,;]\\s*)' + fieldName.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&') + '\\s*=').test(item.expression))
         if (localDeclaration) continue
 
         // Avoid treating an invocation's method-name identifier as a field read.
@@ -67,7 +67,7 @@ export function extractJavaFieldAccessFacts(
         if (split <= 0 || split === expression.length - 1) continue
         receiverExpression = expression.slice(0, split).trim()
         fieldName = expression.slice(split + 1).trim()
-        if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName)) continue
+        if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
       }
 
       let access: JavaFieldAccessFact['access'] = 'read'
@@ -75,8 +75,8 @@ export function extractJavaFieldAccessFacts(
         if (assignment.kind !== 'assignment' || assignment.declarationId !== fact.declarationId) continue
         const text = assignment.expression.trim().replace(/;$/, '').trim()
         const target = implicit ? fieldName : expression
-        const escaped = target.replace(/[.*+?^\\u0024{}()|[\\]\\\\]/g, '\\\\$&')
-        const match = text.match(new RegExp('^\\\\s*' + escaped + '\\\\s*(=|[+\\\\-*/%&|^]=)'))
+        const escaped = target.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&')
+          && new RegExp('(?:^|[,;]\\s*)' + fieldName.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&') + '\\s*=').test(item.expression))
         if (match) {
           access = match[1] === '=' ? 'write' : 'read-write'
           break
@@ -101,6 +101,6 @@ export function extractJavaFieldAccessFacts(
         confidence: declaredHere ? 'declared-on-current-class' : 'syntax-only',
         evidence: implicit ? 'tree-sitter-implicit-field-identifier' : 'tree-sitter-field-access',
       })
-    }  }
+    }
   return output
 }
