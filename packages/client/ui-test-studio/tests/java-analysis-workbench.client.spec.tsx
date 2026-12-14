@@ -186,6 +186,16 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
           qualifiedName: 'com.example.PaymentService.refund', declarationId: 'decl-refund',
           sourcePath: 'src/main/java/PaymentService.java', startLine: 28, endLine: 32,
           evidence: ['@RequestMapping("/api")', '@PostMapping("/refund")'],
+          callChain: {
+            endpointId: 'spring-endpoint:decl-refund:POST:/api/refund',
+            root: { id: 'decl-refund', path: 'src/main/java/PaymentService.java', kind: 'methodDeclaration', name: 'refund', qualifiedName: 'com.example.PaymentService.refund', signature: '()' },
+            nodes: [
+              { id: 'decl-refund', path: 'src/main/java/PaymentService.java', kind: 'methodDeclaration', name: 'refund', qualifiedName: 'com.example.PaymentService.refund', signature: '()' },
+              { id: 'decl-save', path: 'src/main/java/PaymentService.java', kind: 'methodDeclaration', name: 'save', qualifiedName: 'com.example.PaymentService.save', signature: '()' },
+            ],
+            edges: [{ id: 'edge-refund-save', sourceId: 'decl-refund', callSiteId: 'call-save', targetId: 'decl-save', resolution: 'resolved', reason: 'same-type-match' }],
+            unresolvedEdges: [],
+          },
         }],
       })
     }
@@ -215,6 +225,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(await screen.findByText('com.example.PaymentService.run')).toBeTruthy()
   expect(await screen.findByText('POST /api/refund')).toBeTruthy()
   expect(screen.getByText(/com\.example\.PaymentService\.refund · src\/main\/java\/PaymentService\.java:28-32/)).toBeTruthy()
+  expect(screen.getByText('可达调用链：com.example.PaymentService.refund → com.example.PaymentService.save')).toBeTruthy()
   expect(screen.getByText(/src\/main\/java\/PaymentService\.java:13/)).toBeTruthy()
   expect(screen.getByText(/external-or-dynamic-receiver/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-analysis', expect.any(Object))
