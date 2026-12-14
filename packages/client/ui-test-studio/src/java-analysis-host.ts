@@ -14,6 +14,7 @@ import {
   traceJavaFieldStateFlows,
   traceJavaObjectInstanceFacts,
   traceJavaCrossMethodObjectFlows,
+  extractJavaSpringDependencyFacts,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -125,6 +126,7 @@ export async function handleJavaAnalysisRequest(
     const localObjectInstanceFacts = traceJavaObjectInstanceFacts(parsedSources)
     const crossMethodObjectFlows = traceJavaCrossMethodObjectFlows(parsedSources, parameterFlows, localObjectInstanceFacts)
     const objectInstanceFacts = [...localObjectInstanceFacts, ...crossMethodObjectFlows]
+    const springDependencyFacts = extractJavaSpringDependencyFacts(parsedSources)
     const fieldAccessFacts = extractJavaFieldAccessFacts(parsedSources, objectInstanceFacts)
     const fieldStateFlows = traceJavaFieldStateFlows(fieldAccessFacts)
     const result = {
@@ -147,6 +149,7 @@ export async function handleJavaAnalysisRequest(
           crossMethodObjectFlows: crossMethodObjectFlows.filter(flow => reachableDeclarationIds.has(flow.declarationId)),
           fieldAccessFacts: fieldAccessFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
           objectInstanceFacts: objectInstanceFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
+          springDependencyFacts: springDependencyFacts.filter(fact => reachableDeclarationIds.has(fact.ownerDeclarationId)),
           fieldStateFlows: fieldStateFlows.filter(flow => reachableDeclarationIds.has(flow.writerDeclarationId) && reachableDeclarationIds.has(flow.readerDeclarationId)),
         } }
       }),
