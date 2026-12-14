@@ -113,8 +113,17 @@ export class ApiReplayExecutor implements TestExecutor {
           response = await replayHttpRequest(replayRequest, policy, controller.signal);
           evaluation = evaluateApiResponse(response, request.assertions, request.extract);
         } catch (error) {
+          if (controller.signal.aborted) throw error;
           const detail = error instanceof Error ? error.message : String(error);
-          throw new Error(`Step ${index + 1} (${request.id}) failed: ${detail}`);
+          executed += 1;
+          failed += 1;
+          yield event('error', {
+            level: 'error',
+            message: `Step ${index + 1} (${request.id}) failed: ${detail}`,
+            data: { requestId: request.id, stepId: request.stepId ?? request.id, stepIndex: index, passed: false },
+          });
+          yield event('progress', { progress: { current: executed, total: requests.length, label: 'API requests' } });
+          break;
         }
         const stepPassed = response.passed && evaluation.assertions.every((item) => item.passed);
         executed += 1;
