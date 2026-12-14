@@ -437,7 +437,7 @@ function ApiWorkspace(props: {
       draftRequest.derivedFromRequestAssetId = finding.requestAssetId
       draftRequest.derivedFromRequestAssetVersion = finding.requestAssetVersion
       const draftResponse = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [draftRequest] }) })
+        body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [{ ...draftRequest, expectedVersion: 0 }] }) })
       const draftResult = await draftResponse.json()
       if (!draftResponse.ok) throw new Error(draftResult.error ?? '保存修正草稿失败')
       const savedDraft = draftResult.assets?.[0]
@@ -583,7 +583,12 @@ function ApiWorkspace(props: {
         body: JSON.stringify({ projectId, collectionId, sourceType, sourceMetadata: {
           importedCount: props.requests.length,
           sourceReferences: props.requests.map(item => ({ requestId: item.id, ...item.source })),
-        }, requests: props.requests }) })
+        }, requests: props.requests.map(item => ({
+          ...item,
+          // Optimistic concurrency token: zero means create-only; otherwise the
+          // version observed when this collection was loaded must still be current.
+          expectedVersion: requestAssets.find(asset => asset.id === item.id)?.version ?? 0,
+        })) }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存 API 请求集合失败')
       setRequestAssets(result.assets ?? [])
