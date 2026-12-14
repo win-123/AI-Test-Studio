@@ -3,6 +3,8 @@ import type { JavaParsedSource } from './parser.js'
 export interface JavaFieldAccessFact {
   id: string
   declarationId: string
+  methodName: string
+  methodQualifiedName: string
   ownerQualifiedName: string | null
   receiverExpression: string
   fieldName: string
@@ -55,6 +57,8 @@ export function extractJavaFieldAccessFacts(
       output.push({
         id: fact.id,
         declarationId: fact.declarationId,
+        methodName: method?.name ?? 'unknown',
+        methodQualifiedName: method?.qualifiedName ?? 'unknown',
         ownerQualifiedName: owner?.qualifiedName ?? null,
         receiverExpression,
         fieldName,
