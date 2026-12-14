@@ -36,10 +36,10 @@ describe('selectApiExecutionHistoryPruneCandidates', () => {
 describe('paginateApiExecutionHistory', () => {
   it('returns stable newest-first pages with an id cursor', () => {
     const first = paginateApiExecutionHistory(records, { limit: 2 })
-    expect(first).toEqual({
-      items: [records[2], records[1]],
-      hasMore: true,
-      nextCursor: 'run-b',
+    expect(first?.items).toEqual([records[2], records[1]])
+    expect(first?.hasMore).toBe(true)
+    expect(JSON.parse(decodeURIComponent(first!.nextCursor!))).toEqual({
+      startedAt: records[1].startedAt, id: 'run-b',
     })
     expect(paginateApiExecutionHistory(records, { limit: 2, cursor: first?.nextCursor }))
       .toEqual({ items: [records[0]], hasMore: false })
@@ -49,5 +49,28 @@ describe('paginateApiExecutionHistory', () => {
     expect(paginateApiExecutionHistory(records, { limit: 0 })).toBeUndefined()
     expect(paginateApiExecutionHistory(records, { limit: 101 })).toBeUndefined()
     expect(paginateApiExecutionHistory(records, { limit: 2, cursor: 'missing' })).toBeUndefined()
+  })
+
+  it('continues after the cursor when newer history is inserted or the cursor row is deleted', () => {
+    const first = paginateApiExecutionHistory(records, { limit: 2 })
+    const cursor = first?.nextCursor
+    const changedRecords = [
+      ...records.filter(record => record.id !== 'run-b'),
+      { id: 'run-new', startedAt: '2026-12-04T10:00:00.000Z' },
+    ]
+    expect(paginateApiExecutionHistory(changedRecords, { limit: 2, cursor }))
+      .toEqual({ items: [records[0]], hasMore: false })
+  })
+
+  it('keeps equal-timestamp records on exactly one page boundary', () => {
+    const tied = [
+      { id: 'a', startedAt: '2026-12-03T10:00:00.000Z' },
+      { id: 'b', startedAt: '2026-12-03T10:00:00.000Z' },
+      { id: 'c', startedAt: '2026-12-03T10:00:00.000Z' },
+    ]
+    const first = paginateApiExecutionHistory(tied, { limit: 2 })
+    const second = paginateApiExecutionHistory(tied, { limit: 2, cursor: first?.nextCursor })
+    expect(first?.items.map(item => item.id)).toEqual(['c', 'b'])
+    expect(second?.items.map(item => item.id)).toEqual(['a'])
   })
 })
