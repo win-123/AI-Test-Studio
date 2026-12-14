@@ -138,5 +138,5 @@ export function traceJavaObjectInstanceFacts(
       }
     }
   }
-  return [...result, ...bindings.filter(item => item.bindingKind === 'alias')]
+  return bindings
 }
