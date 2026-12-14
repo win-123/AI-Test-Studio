@@ -51,8 +51,7 @@ export function mapJavaCallArgumentsToParameters(
     const arity = call.argumentCount
     if (arity === null || arity === 0) continue
     const parameterNames = target.parameterNames ?? []
-    const parameterTypes = target.signature?.slice(target.signature.indexOf('(') + 1, target.signature.lastIndexOf(')'))
-      .split(',').map(value => value.trim()).filter(Boolean) ?? []
+    const parameterTypes = target.parameterTypes ?? []
     const hasExpressions = call.argumentExpressions?.length === arity
     const hasTypes = call.argumentTypes?.length === arity
     const bindings = Array.from({ length: arity }, (_, index): JavaParameterBinding => ({
