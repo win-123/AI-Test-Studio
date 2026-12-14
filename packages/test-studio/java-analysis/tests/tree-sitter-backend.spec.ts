@@ -270,3 +270,49 @@ describe('Tree-sitter Java backend mapping', () => {
     })
     expect(result.diagnostics).toEqual([])
   })
+
+
+describe('Tree-sitter Java field access facts', () => {
+  it('preserves field_access nodes as method-scoped data flow facts', () => {
+    const sourceText = 'class A { void update() { this.status = next; } }'
+    const at = (value: string) => {
+      const index = sourceText.indexOf(value)
+      if (index < 0) throw new Error('Fixture text not found: ' + value)
+      return index
+    }
+    const className = node('identifier', 'A', at('A'), at('A') + 1)
+    const methodName = node('identifier', 'update', at('update'), at('update') + 6)
+    const returnType = node('void_type', 'void', at('void'), at('void') + 4)
+    const parameters = node('formal_parameters', '()', at('()'), at('()') + 2)
+    const fieldText = 'this.status'
+    const fieldStart = at(fieldText)
+    const field = node('field_access', fieldText, fieldStart, fieldStart + fieldText.length)
+    const assignmentText = 'this.status = next'
+    const assignmentStart = at(assignmentText)
+    const assignment = node('assignment_expression', assignmentText, assignmentStart,
+      assignmentStart + assignmentText.length, [field])
+    const bodyStart = at('{', at('update'))
+    const bodyEnd = sourceText.lastIndexOf('}')
+    const body = node('block', sourceText.slice(bodyStart, bodyEnd + 1), bodyStart, bodyEnd + 1, [assignment])
+    const method = node('method_declaration', sourceText.slice(at('void'), bodyEnd + 1),
+      at('void'), bodyEnd + 1, [returnType, methodName, parameters, body],
+      { name: methodName, type: returnType, parameters })
+    const classBodyStart = sourceText.indexOf('{')
+    const classBody = node('class_body', sourceText.slice(classBodyStart), classBodyStart,
+      sourceText.length, [method])
+    const klass = node('class_declaration', sourceText, 0, sourceText.length,
+      [className, classBody], { name: className, body: classBody })
+    const result = parseJavaSource({
+      path: 'src/A.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
+    }, createTreeSitterJavaBackend(parser(node('program', sourceText, 0, sourceText.length, [klass]))))
+    expect(result.dataFlowFacts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'field-access', syntaxType: 'field_access', expression: 'this.status',
+        declarationId: result.declarations.find(item => item.name === 'update')?.id,
+      }),
+      expect.objectContaining({
+        kind: 'assignment', syntaxType: 'assignment_expression', expression: 'this.status = next',
+      }),
+    ]))
+  })
+})
