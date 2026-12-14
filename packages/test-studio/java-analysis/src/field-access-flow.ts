@@ -21,8 +21,8 @@ export interface JavaFieldAccessFact {
 
 /**
  * Extract field accesses and resolve simple local receivers only when a unique
- * constructor allocation site and a unique matching source type/field exist.
- * Aliases, reassignment, inheritance dispatch and runtime control flow remain unresolved.
+ * constructor allocation site (or live simple local alias) and a unique matching
+ * source type/field exist. Complex aliases, inheritance dispatch and runtime control flow remain unresolved.
  */
 export function extractJavaFieldAccessFacts(
   sources: readonly JavaParsedSource[],
