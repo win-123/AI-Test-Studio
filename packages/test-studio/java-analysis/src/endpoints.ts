@@ -27,7 +27,7 @@ const METHOD_ANNOTATIONS: Record<string, JavaEndpointMapping['httpMethod']> = {
 }
 
 function annotationName(source: string): string {
-  return source.trim().replace(/^@/, '').split(/[.(\s]/, 1)[0]?.split('.').at(-1) ?? ''
+  return (source.trim().replace(/^@/, '').split(/[ (]/, 1)[0] ?? '').split('.').at(-1) ?? ''
 }
 
 function annotationPaths(source: string): string[] {
