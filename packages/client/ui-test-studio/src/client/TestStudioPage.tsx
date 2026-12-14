@@ -513,7 +513,7 @@ function ApiWorkspace(props: {
       setWorkflowAssetBusy(true)
       const existing = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
       const response = await fetch('/api/test-studio/api-workflows', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId, ...(existing ? { id: existing.id } : {}), name: existing?.name ?? workflowName, steps }) })
+        body: JSON.stringify({ projectId, ...(existing ? { id: existing.id } : {}), expectedVersion: existing?.version ?? 0, name: existing?.name ?? workflowName, steps }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存 API 工作流失败')
       const saved = result.workflow as typeof workflowAssets[number]
