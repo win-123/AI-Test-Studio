@@ -167,6 +167,33 @@ describe('extractJavaSpringDependencyFacts', () => {
     expect(fact?.beanCandidateDeclarationIds).toContain('bean-method')
   })
 
+  it('recognizes positional @Bean names for qualifier matching', () => {
+    const configured = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'service-field'
+        ? { ...item, annotationSources: ['@Autowired', '@Qualifier("namedOrderService")'] } : item).concat([{
+        id: 'config', kind: 'classDeclaration' as const, name: 'OrderConfiguration', ownerId: null,
+        qualifiedName: 'com.acme.OrderConfiguration', signature: null, type: null, modifiers: [],
+        annotations: ['Configuration'], annotationSources: ['@Configuration'],
+        isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 410, endOffset: 500, startLine: 31, endLine: 38 },
+      }, {
+        id: 'positional-bean', kind: 'methodDeclaration' as const, name: 'serviceFactory', ownerId: 'config',
+        qualifiedName: 'com.acme.OrderConfiguration.serviceFactory', signature: 'serviceFactory()',
+        type: 'OrderService', modifiers: [], annotations: ['Bean'],
+        annotationSources: ['@Bean("namedOrderService")'],
+        isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 430, endOffset: 480, startLine: 33, endLine: 36 },
+      }]),
+    }
+    const fact = extractJavaSpringDependencyFacts([configured]).find(item => item.dependencyName === 'orderService')
+    expect(fact).toMatchObject({
+      qualifierName: 'namedOrderService',
+      beanResolution: 'resolved',
+      selectedBeanDeclarationId: 'positional-bean',
+    })
+  })
+
   it('keeps multiple candidates ambiguous when no qualifier or unique primary exists', () => {
     const ambiguous = {
       ...source,
