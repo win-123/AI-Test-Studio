@@ -66,6 +66,12 @@ describe('ApiReplayExecutor', () => {
     const events = []
     for await (const event of executor.execute(prepared, new AbortController().signal)) events.push(event)
     expect(events.some(event => event.type === 'error' && event.message?.includes('Step 1 (auth-step)'))).toBe(true)
+    expect(events.find(event => event.type === 'error')?.data).toMatchObject({
+      requestId: 'auth-step', stepId: 'auth-step', stepIndex: 0, passed: false,
+    })
+    expect(events.find(event => event.type === 'finished')?.data).toMatchObject({
+      total: 1, executed: 1, passed: 0, failed: 1, skipped: 0,
+    })
     vi.unstubAllGlobals()
   })
 
