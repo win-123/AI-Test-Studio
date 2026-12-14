@@ -1858,8 +1858,9 @@ export async function apply(ctx: Context): Promise<void> {
           .filter(item => !projectId || item.projectId === projectId)
         const page = paginateApiExecutionHistory(records, { limit, ...(cursor ? { cursor } : {}) })
         if (!page) return jsonError('Execution history page size or cursor is invalid.')
-        const summaries = page.items.map(({ events: _events, apiWorkflowSnapshot: _workflowSnapshot,
-          apiWorkflowRequestSnapshots: _requestSnapshots, ...summary }) => summary)
+        const summaries = page.items.map(item => Object.fromEntries(
+          Object.entries(item).filter(([key]) => !['events', 'apiWorkflowSnapshot', 'apiWorkflowRequestSnapshots'].includes(key)),
+        ))
         return Response.json({
           runs: await redactStoredValue(summaries),
           page: { limit, total: records.length, hasMore: page.hasMore, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) },
