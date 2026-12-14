@@ -415,7 +415,6 @@ export async function apply(ctx: Context): Promise<void> {
             .filter(item => item.projectId === projectId && (!collectionId || item.collectionId === collectionId))
             .sort((a, b) => a.name.localeCompare(b.name))
           return Response.json({ assets }, { headers: { 'cache-control': 'no-store' } })
-      }
         })
       }
       const value = await readJson(request)
