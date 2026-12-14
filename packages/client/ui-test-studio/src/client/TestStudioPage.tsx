@@ -300,6 +300,9 @@ function ApiWorkspace(props: {
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string; baseUrl: string; variables: Record<string, unknown> }>>([])
   const [secrets, setSecrets] = useState<Array<{ id: string; name: string }>>([])
   const [history, setHistory] = useState<Array<{ id: string; projectId?: string; scenarioId?: string; apiAssetId?: string; apiAssetVersion?: number; apiWorkflowAssetId?: string; apiWorkflowAssetVersion?: number; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
+  const [historyCursor, setHistoryCursor] = useState('')
+  const [historyHasMore, setHistoryHasMore] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [environmentId, setEnvironmentId] = useState('')
@@ -341,7 +344,7 @@ function ApiWorkspace(props: {
       if (!alive) return
       setEnvironments(state.environments ?? [])
       setSecrets(state.secrets ?? [])
-      setHistory(state.history ?? [])
+      // Execution history is loaded from the dedicated paginated endpoint.
       setProjects(state.projects ?? [])
       const first = state.environments?.[0]
       if (first) {
@@ -352,6 +355,34 @@ function ApiWorkspace(props: {
     return () => { alive = false }
   }, [])
 
+
+  const loadExecutionHistoryPage = async (cursor?: string, append = false) => {
+    setHistoryLoading(true)
+    try {
+      const query = new URLSearchParams({ limit: '20' })
+      if (projectId) query.set('projectId', projectId)
+      if (cursor) query.set('cursor', cursor)
+      const response = await fetch('/api/test-studio/history?' + query.toString())
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取执行历史失败')
+      const items = Array.isArray(result.runs) ? result.runs : []
+      setHistory(previous => append ? [...previous, ...items.filter((item: { id: string }) => !previous.some(existing => existing.id === item.id))] : items)
+      setHistoryCursor(typeof result.page?.nextCursor === 'string' ? result.page.nextCursor : '')
+      setHistoryHasMore(result.page?.hasMore === true)
+    } catch (error) {
+      setSettingsMessage(error instanceof Error ? error.message : String(error))
+      if (!append) { setHistory([]); setHistoryCursor(''); setHistoryHasMore(false) }
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    setHistory([])
+    setHistoryCursor('')
+    setHistoryHasMore(false)
+    void loadExecutionHistoryPage()
+  }, [projectId])
 
   useEffect(() => {
     if (!projectId) { setApiFindings([]); return }
@@ -416,8 +447,7 @@ function ApiWorkspace(props: {
       setWorkflowOutput(JSON.stringify(rerunResult, null, 2))
       setApiRunComparison({ before: sourceExecutionResult.run, after: rerunResult.run,
         stepDiff: buildApiExecutionStepDiff(sourceExecutionResult.events ?? [], rerunResult.events ?? [], finding.stepIndex, finding.stepId) })
-      const refreshed = await fetch('/api/test-studio/state').then(response => response.json()) as { history?: typeof history }
-      setHistory(refreshed.history ?? [])
+      await loadExecutionHistoryPage()
       setSettingsMessage('已创建独立修正草稿并完成重新执行；原始请求资产和问题来源版本保持不变。')
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
@@ -925,8 +955,9 @@ function ApiWorkspace(props: {
       </article>)}</div>}
     </section>
     <section className={css.panelCard}>
-      <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
-      {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
+      <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS{historyLoading ? ' · LOADING' : ''}</span></div>
+      {history.length === 0 ? <p>{historyLoading ? '正在读取执行历史…' : '暂无工作流执行记录。'}</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message ?? '执行记录'}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed ?? 0}/{item.total ?? 0} 通过 · {item.durationMs ?? 0} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
+      {historyHasMore && <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={historyLoading || !historyCursor} onClick={() => void loadExecutionHistoryPage(historyCursor, true)}>{historyLoading ? '读取中…' : '加载更多历史记录'}</button></div>}
       {historyRunDiff && <div className={css.editorField}>
         <label>两次完整执行逐步骤差异</label>
         <p className={css.apiStatus}>原执行 {historyRunDiff.beforeExecutionId} → 当前执行 {historyRunDiff.afterExecutionId}</p>
