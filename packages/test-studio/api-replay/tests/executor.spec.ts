@@ -68,7 +68,10 @@ describe('ApiReplayExecutor', () => {
     expect(events.some(event => event.type === 'error' && event.message?.includes('Step 1 (auth-step)'))).toBe(true)
     expect(events.find(event => event.type === 'error')?.data).toMatchObject({
       requestId: 'auth-step', stepId: 'auth-step', stepIndex: 0, passed: false,
+      failureKind: 'transport-or-evaluation', durationMs: expect.any(Number),
     })
+    expect(events.find(event => event.type === 'error')?.data?.startedAt).toEqual(expect.any(String))
+    expect(events.find(event => event.type === 'error')?.data?.completedAt).toEqual(expect.any(String))
     expect(events.find(event => event.type === 'finished')?.data).toMatchObject({
       total: 1, executed: 1, passed: 0, failed: 1, skipped: 0,
     })
@@ -202,6 +205,14 @@ describe('ApiReplayExecutor', () => {
     expect(events.filter(event => event.type === 'assertion').map(event => event.data?.stepId)).toEqual(['health-check'])
     expect(events.find(event => event.type === 'finished')?.data).toMatchObject({
       total: 3, executed: 1, passed: 0, failed: 1, skipped: 2,
+      skippedStepIds: [
+        { stepId: 'create-payment', requestId: 'payment-request', stepIndex: 1 },
+        { stepId: 'read-receipt', requestId: 'receipt-request', stepIndex: 2 },
+      ],
+    })
+    expect(events.find(event => event.type === 'assertion')?.data).toMatchObject({
+      stepIndex: 0, startedAt: expect.any(String), completedAt: expect.any(String),
+      durationMs: expect.any(Number), transportDurationMs: 1, failureKind: 'assertion',
     })
     expect(events.find(event => event.type === 'finished')?.status).toBe('failed')
     replayHttpStub.mockReset()
