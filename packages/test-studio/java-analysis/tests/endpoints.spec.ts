@@ -74,8 +74,6 @@ describe('extractJavaSpringEndpoints', () => {
     expect(extractJavaSpringEndpoints(source([controller, method])).map(item => [item.httpMethod, item.path]))
       .toEqual([['ANY', '/health']])
   })
-})
-
 
   it('intersects class-level and method-level HTTP method constraints', () => {
     const controller = declaration('type-1', 'classDeclaration', 'ReadController', null,
@@ -88,3 +86,5 @@ describe('extractJavaSpringEndpoints', () => {
     expect(endpoints.map(item => [item.qualifiedName, item.httpMethod, item.path]))
       .toEqual([['com.acme.ReadController.read', 'GET', '/items']])
   })
+
+})
