@@ -215,6 +215,17 @@ function mapChildren(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyn
   return result;
 }
 
+function mapChildrenExcept(
+  node: TreeSitterJavaNode,
+  utf8Offsets: Int32Array,
+  excluded: TreeSitterJavaNode | null,
+): JavaSyntaxNode[] {
+  return mapChildren(node, utf8Offsets).filter(child =>
+    !excluded
+    || child.range.startOffset !== rangeOf(excluded, utf8Offsets).startOffset
+    || child.range.endOffset !== rangeOf(excluded, utf8Offsets).endOffset)
+}
+
 function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxNode[] {
   const base = { range: rangeOf(node, utf8Offsets) };
   if (node.type === 'package_declaration') {
@@ -261,7 +272,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       isStatic: flags.modifiers.includes('static'),
       isAbstract: flags.modifiers.includes('abstract'),
       isDefault: flags.modifiers.includes('default'),
-      children: mapChildren(node, utf8Offsets),
+      children: mapChildrenExcept(node, utf8Offsets, field(node, 'name')),
     }];
   }
 
