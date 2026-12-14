@@ -56,7 +56,7 @@ export function extractJavaFieldAccessFacts(
         const localDeclaration = facts.some(item => {
           if (item.declarationId !== fact.declarationId || item.kind !== 'variable-declaration') return false
           const leftHandSide = item.expression.split('=', 1)[0]?.trim() ?? ''
-          return leftHandSide.match(/[A-Za-z_$][\\w$]*$/)?.[0] === fieldName
+          return leftHandSide.match(/[A-Za-z_$][\w$]*$/)?.[0] === fieldName
         })
         if (localDeclaration) continue
 
