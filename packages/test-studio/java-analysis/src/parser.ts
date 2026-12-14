@@ -132,7 +132,7 @@ export interface JavaParsedSource {
   imports: JavaImport[];
   declarations: JavaDeclaration[];
   callSites: JavaCallSite[];
-  dataFlowFacts: JavaDataFlowFact[];
+  dataFlowFacts?: JavaDataFlowFact[];
   diagnostics: JavaParseDiagnostic[];
 }
 
