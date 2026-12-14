@@ -843,6 +843,9 @@ export async function apply(ctx: Context): Promise<void> {
         return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
       }
       return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
+      if (!Number.isInteger(value.expectedVersion) || Number(value.expectedVersion) < 0) {
+        return jsonError('A non-negative expectedVersion is required to save an API workflow.')
+      }
       if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
         || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 100 || !value.steps.every(validStep)) {
         return jsonError('A workflow name and 1–100 valid API steps are required.')
@@ -857,7 +860,11 @@ export async function apply(ctx: Context): Promise<void> {
         workflowHistory,
         value.projectId,
         id,
+        Number(value.expectedVersion),
       )
+      if (nextRevision.status === 'conflict') {
+        return jsonError('The API workflow changed since it was loaded. Reload the workflow before saving.', 409)
+      }
       if (nextRevision.status !== 'available') {
         return jsonError('The API workflow history is missing, ambiguous, or inconsistent; save was rejected to protect revision identity.', 409)
       }
