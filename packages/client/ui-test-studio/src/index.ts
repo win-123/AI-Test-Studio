@@ -480,7 +480,8 @@ export async function apply(ctx: Context): Promise<void> {
         const id = candidate.id
         const current = api_request_assets.get(id)
         if (current && (current.projectId !== value.projectId || current.collectionId !== value.collectionId)) return jsonError('An API request asset cannot move between projects or collections.', 409)
-        if (candidate.expectedVersion !== undefined && typeof candidate.expectedVersion !== 'number') {
+        if (candidate.expectedVersion !== undefined
+          && (typeof candidate.expectedVersion !== 'number' || !Number.isInteger(candidate.expectedVersion) || candidate.expectedVersion < 0)) {
           return jsonError('The expected API request asset version must be a non-negative integer.')
         }
         const nextRevision = resolveNextApiRequestAssetRevision(
