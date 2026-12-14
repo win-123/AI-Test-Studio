@@ -1,4 +1,5 @@
 import type { JavaParsedSource } from './parser.js'
+import type { JavaObjectInstanceFact } from './object-instance-flow.js'
 
 export interface JavaFieldAccessFact {
   id: string
@@ -7,24 +8,28 @@ export interface JavaFieldAccessFact {
   methodQualifiedName: string
   ownerQualifiedName: string | null
   receiverExpression: string
+  receiverType?: string
+  objectInstanceId?: string
   fieldName: string
   access: 'read' | 'write' | 'read-write'
   sourcePath: string
   startLine: number
   endLine: number
-  confidence: 'syntax-only' | 'declared-on-current-class'
-  evidence: 'tree-sitter-field-access' | 'tree-sitter-implicit-field-identifier'
+  confidence: 'syntax-only' | 'declared-on-current-class' | 'resolved-local-object-instance'
+  evidence: 'tree-sitter-field-access' | 'tree-sitter-implicit-field-identifier' | 'local-allocation-site-and-field-declaration'
 }
 
 /**
- * Extract explicit field_access nodes and conservative implicit field identifiers.
- * Implicit identifiers are accepted only when the current class declares that field
- * and the method has no parameter/local declaration shadowing the same name.
+ * Extract field accesses and resolve simple local receivers only when a unique
+ * constructor allocation site and a unique matching source type/field exist.
+ * Aliases, reassignment, inheritance dispatch and runtime control flow remain unresolved.
  */
 export function extractJavaFieldAccessFacts(
   sources: readonly JavaParsedSource[],
+  instances: readonly JavaObjectInstanceFact[] = [],
 ): JavaFieldAccessFact[] {
   const output: JavaFieldAccessFact[] = []
+  const allDeclarations = sources.flatMap(source => source.declarations)
   for (const source of sources) {
     const declarations = new Map(source.declarations.map(item => [item.id, item]))
     const facts = source.dataFlowFacts ?? []
@@ -87,23 +92,59 @@ export function extractJavaFieldAccessFacts(
         }
       }
 
-      const declaredHere = implicit
+      const declaredOnCurrentClass = implicit
         || (receiverExpression === 'this' && source.declarations.some(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName))
+      let resolvedOwner = owner.qualifiedName
+      let receiverType: string | undefined
+      let objectInstanceId: string | undefined
+      let resolvedLocalObject = false
+
+      if (!implicit && receiverExpression && receiverExpression !== 'this' && receiverExpression !== 'super') {
+        const matchingInstances = instances.filter(item =>
+          item.sourcePath === source.path
+          && item.declarationId === fact.declarationId
+          && item.variableName === receiverExpression)
+        if (matchingInstances.length === 1) {
+          const instance = matchingInstances[0]!
+          const simpleType = instance.allocatedType.split('<', 1)[0]!.split('.').pop()!
+          const matchingTypes = allDeclarations.filter(item =>
+            ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(item.kind)
+            && (item.qualifiedName === instance.allocatedType
+              || item.name === simpleType
+              || item.qualifiedName.endsWith('.' + simpleType)))
+          if (matchingTypes.length === 1) {
+            const targetType = matchingTypes[0]!
+            const targetField = allDeclarations.find(item =>
+              item.kind === 'fieldDeclaration' && item.ownerId === targetType.id && item.name === fieldName)
+            if (targetField) {
+              receiverType = targetType.qualifiedName
+              resolvedOwner = targetType.qualifiedName
+              objectInstanceId = instance.id
+              resolvedLocalObject = true
+            }
+          }
+        }
+      }
+
       output.push({
         id: fact.id,
         declarationId: fact.declarationId,
         methodName: method.name,
         methodQualifiedName: method.qualifiedName,
-        ownerQualifiedName: owner.qualifiedName,
+        ownerQualifiedName: resolvedLocalObject ? resolvedOwner : owner.qualifiedName,
         receiverExpression: implicit ? 'this (implicit)' : receiverExpression,
+        ...(receiverType === undefined ? {} : { receiverType }),
+        ...(objectInstanceId === undefined ? {} : { objectInstanceId }),
         fieldName,
         access,
         sourcePath: source.path,
         startLine: fact.range.startLine,
         endLine: fact.range.endLine,
-        confidence: declaredHere ? 'declared-on-current-class' : 'syntax-only',
-        evidence: implicit ? 'tree-sitter-implicit-field-identifier' : 'tree-sitter-field-access',
+        confidence: resolvedLocalObject ? 'resolved-local-object-instance'
+          : declaredOnCurrentClass ? 'declared-on-current-class' : 'syntax-only',
+        evidence: resolvedLocalObject ? 'local-allocation-site-and-field-declaration'
+          : implicit ? 'tree-sitter-implicit-field-identifier' : 'tree-sitter-field-access',
       })
     }
   }
