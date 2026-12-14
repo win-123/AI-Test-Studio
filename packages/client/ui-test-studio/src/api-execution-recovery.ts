@@ -38,7 +38,8 @@ export function recoverAbandonedApiExecutions<T extends RecoverableApiExecutionR
       status: 'interrupted',
       finishedAt,
       durationMs,
-      failed: Math.max(1, record.total - Math.min(record.total, record.passed)),
+      passed: Math.min(record.total, Math.max(0, record.passed)),
+      failed: Math.max(1, record.total - Math.min(record.total, Math.max(0, record.passed))),
       message: marker,
       events: alreadyMarked ? record.events : [...record.events.slice(0, 149), { type: 'error', message: marker, at: finishedAt }],
     } as T
