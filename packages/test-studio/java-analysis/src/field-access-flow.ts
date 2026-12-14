@@ -53,10 +53,11 @@ export function extractJavaFieldAccessFacts(
 
         // A name declared as a parameter or any local in this method is shadowed.
         if ((method.parameterNames ?? []).includes(fieldName)) continue
-        const localDeclaration = facts.some(item =>
-          item.declarationId === fact.declarationId
-          && item.kind === 'variable-declaration'
-          && new RegExp('(?:^|[,;]\\s*)' + fieldName.replace(/[.*+?^\u0024{}()|[\]\\]/g, '\\$&') + '\\s*=').test(item.expression))
+        const localDeclaration = facts.some(item => {
+          if (item.declarationId !== fact.declarationId || item.kind !== 'variable-declaration') return false
+          const leftHandSide = item.expression.split('=', 1)[0]?.trim() ?? ''
+          return leftHandSide.match(/[A-Za-z_$][\\w$]*$/)?.[0] === fieldName
+        })
         if (localDeclaration) continue
 
         // Avoid treating an invocation's method-name identifier as a field read.
