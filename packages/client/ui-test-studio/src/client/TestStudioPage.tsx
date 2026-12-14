@@ -599,7 +599,7 @@ function ApiWorkspace(props: {
   const deleteSelectedRequestAsset = async () => {
     if (!request || !projectId) return
     try {
-      const response = await fetch('/api/test-studio/api-request-assets', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, id: request.id }) })
+      const response = await fetch('/api/test-studio/api-request-assets', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, id: request.id, expectedVersion: requestAssets.find(asset => asset.id === request.id)?.version }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '删除 API 请求资产失败')
       setRequestAssets(previous => previous.filter(item => item.id !== request.id))
