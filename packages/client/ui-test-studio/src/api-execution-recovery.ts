@@ -45,3 +45,16 @@ export function recoverAbandonedApiExecutions<T extends RecoverableApiExecutionR
   })
   return { records: recovered, recoveredIds }
 }
+
+/** Keep partial evidence without retaining a terminal success event on an interrupted run. */
+export function createInterruptedApiExecutionEvents(
+  events: readonly unknown[],
+  message: string,
+  at: string,
+): unknown[] {
+  const partial = events.filter(event => !!event && typeof event === 'object'
+    && !Array.isArray(event)
+    && ['status', 'assertion', 'error'].includes(String((event as Record<string, unknown>).type)))
+    .slice(0, 149)
+  return [...partial, { type: 'error', message: message.slice(0, 2000), at }]
+}
