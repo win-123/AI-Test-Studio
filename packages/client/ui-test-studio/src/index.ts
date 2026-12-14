@@ -1914,6 +1914,9 @@ export async function apply(ctx: Context): Promise<void> {
       apiWorkflowAssetId?: string
       apiWorkflowAssetVersion?: number
       comparisonOfExecutionId?: string
+      derivedFromFindingId?: string
+      derivedFromRequestAssetId?: string
+      derivedFromRequestAssetVersion?: number
       apiWorkflowSnapshot?: StoredRun['apiWorkflowSnapshot']
       apiWorkflowRequestSnapshots?: StoredRun['apiWorkflowRequestSnapshots']
     } | undefined
@@ -2012,6 +2015,7 @@ export async function apply(ctx: Context): Promise<void> {
         ...(selectedApiAsset ? { apiAssetId: selectedApiAsset.id, apiAssetVersion: selectedApiAsset.version } : {}),
         ...(selectedApiWorkflow ? { apiWorkflowAssetId: selectedApiWorkflow.id, apiWorkflowAssetVersion: selectedApiWorkflow.version } : {}),
         ...(comparisonRun ? { comparisonOfExecutionId: comparisonRun.id } : {}),
+        ...(correctionProvenance ?? {}),
         ...(selectedApiWorkflowSnapshot ? {
           apiWorkflowSnapshot: selectedApiWorkflowSnapshot,
           apiWorkflowRequestSnapshots: selectedWorkflowRequestSnapshots,
