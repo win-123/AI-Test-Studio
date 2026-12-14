@@ -242,6 +242,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               sourcePath: 'src/main/java/PaymentService.java', startLine: 22, endLine: 22,
               bindingKind: 'allocation',
               confidence: 'resolved-local-constructor-binding',
+            }, {
+              id: 'object-alias-service', variableName: 'serviceAlias', declaredType: 'OrderService',
+              allocatedType: 'OrderService', methodName: 'com.example.PaymentService.refund',
+              sourcePath: 'src/main/java/PaymentService.java', startLine: 24, endLine: 24,
+              bindingKind: 'alias', confidence: 'resolved-local-alias-binding',
             }],
           },
         }],
@@ -278,6 +283,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText(/字段写入：com\\.example\\.PaymentService\\.this\\.status · 当前类声明已匹配 · src\\/main\\/java\\/PaymentService\\.java:20-20/)).toBeTruthy()
   expect(screen.getByText(/候选字段状态关联：com\\.example\\.PaymentService\.status · com\\.example\\.PaymentService\.setStatus/)).toBeTruthy()
   expect(screen.getByText(/对象变量绑定：com\\.example\\.PaymentService\.refund · service : OrderService = new OrderService/)).toBeTruthy()
+  expect(screen.getByText(/对象变量绑定：com\\.example\\.PaymentService\\.refund · serviceAlias : OrderService = 别名引用 OrderService/)).toBeTruthy()
   expect(screen.getByText(/候选参数映射（实参类型证据不足）：com\.example\.PaymentService\.refund → com\.example\.AuditService\.record · request\.event\(\) → event/)).toBeTruthy()
   expect(screen.getByText(/数据依赖（变量初始化）：normalized ← orderId · src\/main\/java\/PaymentService\.java:18-18/)).toBeTruthy()
   expect(screen.getByText(/跨方法数据依赖：com\\.example\\.PaymentService\\.refund 实参 request\\.id\\(\\) → com\\.example\\.PaymentService\\.save\\.orderId → normalized ← orderId/)).toBeTruthy()
