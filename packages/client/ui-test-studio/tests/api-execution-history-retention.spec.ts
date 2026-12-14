@@ -49,6 +49,8 @@ describe('paginateApiExecutionHistory', () => {
     expect(paginateApiExecutionHistory(records, { limit: 0 })).toBeUndefined()
     expect(paginateApiExecutionHistory(records, { limit: 101 })).toBeUndefined()
     expect(paginateApiExecutionHistory(records, { limit: 2, cursor: 'missing' })).toBeUndefined()
+    expect(paginateApiExecutionHistory(records, { limit: 2, cursor: '%7Bbad-json' })).toBeUndefined()
+    expect(paginateApiExecutionHistory(records, { limit: 2, cursor: encodeURIComponent(JSON.stringify({ id: 'run-a' })) })).toBeUndefined()
   })
 
   it('continues after the cursor when newer history is inserted or the cursor row is deleted', () => {
