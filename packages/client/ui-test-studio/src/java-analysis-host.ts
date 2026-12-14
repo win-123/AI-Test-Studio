@@ -5,6 +5,7 @@ import {
   loadJavaSourceWorkspace,
   parseJavaSource,
   extractJavaSpringEndpoints,
+  traceJavaEndpointCallChains,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -107,6 +108,8 @@ export async function handleJavaAnalysisRequest(
       maxDepth: 128,
     }))
     const callGraph = buildJavaCallGraph(parsedSources)
+    const endpoints = parsedSources.flatMap(source => extractJavaSpringEndpoints(source))
+    const endpointCallChains = traceJavaEndpointCallChains(endpoints, callGraph)
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
@@ -114,7 +117,7 @@ export async function handleJavaAnalysisRequest(
       diagnostics: workspace.diagnostics,
       totalBytes: workspace.totalBytes,
       callGraph,
-      endpoints: parsedSources.flatMap(source => extractJavaSpringEndpoints(source)),
+      endpoints: endpoints.map((endpoint, index) => ({ ...endpoint, callChain: endpointCallChains[index] })),
     }
     const serialized = JSON.stringify(result)
     if (Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) {
