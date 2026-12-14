@@ -13,9 +13,9 @@ export interface JavaObjectInstanceFact {
   endOffset: number
   startLine: number
   endLine: number
-  bindingKind: 'allocation' | 'alias'
-  confidence: 'resolved-local-constructor-binding' | 'resolved-local-alias-binding'
-  evidence: 'typed-variable-declarator-contains-object-creation' | 'same-method-simple-identifier-assignment'
+  bindingKind: 'allocation' | 'alias' | 'parameter'
+  confidence: 'resolved-local-constructor-binding' | 'resolved-local-alias-binding' | 'resolved-cross-method-parameter-binding'
+  evidence: 'typed-variable-declarator-contains-object-creation' | 'same-method-simple-identifier-assignment' | 'resolved-call-argument-and-formal-parameter-type'
 }
 
 /**
