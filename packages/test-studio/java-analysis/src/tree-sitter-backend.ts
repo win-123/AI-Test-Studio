@@ -283,6 +283,10 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     })).filter(declaration => Boolean(declaration.name));
   }
 
+  if (node.type === 'identifier') {
+    return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
+  }
+
   if (node.type === 'field_access') {
     return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
   }
