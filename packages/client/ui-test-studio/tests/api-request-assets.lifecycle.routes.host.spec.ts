@@ -408,7 +408,7 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(runResponse.status).toBe(200)
     const runBody = await runResponse.json() as {
       run: { id: string; status: string; apiWorkflowAssetId: string; apiWorkflowAssetVersion: number }
-      events: Array<{ type: string; data?: { requestId?: string; stepId?: string; passed?: boolean; assertions?: Array<{ id: string; passed: boolean }> } }>
+      events: Array<{ type: string; data?: { requestId?: string; stepId?: string; stepIndex?: number; passed?: boolean; startedAt?: string; completedAt?: string; durationMs?: number; transportDurationMs?: number; failureKind?: string; assertions?: Array<{ id: string; passed: boolean }>; total?: number; skipped?: number } }>
     }
     expect(replayHttpStub).toHaveBeenCalledTimes(1)
     expect(replayHttpStub.mock.calls[0]?.[0]).toMatchObject({ url: urlV1, id: assetId })
@@ -421,7 +421,13 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(assertionEvent?.data).toMatchObject({
       requestId: assetId,
       stepId: 'read-order-step',
+      stepIndex: 0,
       passed: false,
+      failureKind: 'assertion',
+      startedAt: expect.any(String),
+      completedAt: expect.any(String),
+      durationMs: expect.any(Number),
+      transportDurationMs: 3,
       assertions: [{ id: 'order-id-matches', passed: false }],
     })
 
@@ -429,7 +435,7 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(historyResponse.status).toBe(200)
     const history = await historyResponse.json() as {
       run: { apiWorkflowAssetVersion: number; apiWorkflowSnapshot: { version: number }; apiWorkflowRequestSnapshots: Array<{ version: number }> }
-      events: Array<{ type: string }>
+      events: Array<{ type: string; data?: { total?: number; passed?: number; failed?: number; skipped?: number; executed?: number } }>
       workflowSnapshot: { version: number }
       requestAssetSnapshots: Array<{ version: number; snapshot: { request: { url: string } } }>
     }
@@ -441,6 +447,9 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(history.workflowSnapshot.version).toBe(1)
     expect(history.requestAssetSnapshots).toMatchObject([{ version: 1, snapshot: { request: { url: urlV1 } } }])
     expect(history.events.some(event => event.type === 'assertion')).toBe(true)
+    expect(history.events.find(event => event.type === 'finished')?.data).toMatchObject({
+      total: 1, executed: 1, passed: 0, failed: 1, skipped: 0,
+    })
 
     const findingResponse = await call('/api/test-studio/api-findings', {
       projectId,
