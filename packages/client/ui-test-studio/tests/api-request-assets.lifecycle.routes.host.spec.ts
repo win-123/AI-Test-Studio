@@ -6,14 +6,30 @@ import Storage, { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const replayHttpStub = vi.hoisted(() => vi.fn())
+
+vi.mock('@ai-test-studio/api-replay', async importOriginal => {
+  const actual = await importOriginal<typeof import('@ai-test-studio/api-replay')>()
+  return { ...actual, replayHttpRequest: replayHttpStub }
+})
+
 import { apply as applyTestStudio } from '../src/index.js'
 
 const contexts: Context[] = []
 const roots: string[] = []
 const cleanups: Array<() => Promise<void> | void> = []
 
+const originalAllowedOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+const originalAllowHttp = process.env.AI_TEST_STUDIO_ALLOW_HTTP
+
 afterEach(async () => {
+  replayHttpStub.mockReset()
+  if (originalAllowedOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+  else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = originalAllowedOrigins
+  if (originalAllowHttp === undefined) delete process.env.AI_TEST_STUDIO_ALLOW_HTTP
+  else process.env.AI_TEST_STUDIO_ALLOW_HTTP = originalAllowHttp
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -321,6 +337,124 @@ describe('API request asset lifecycle HTTP routes', () => {
       apiWorkflowAssetVersion: 1, steps: stepsV2,
     })
     expect(staleSteps.status).toBe(409)
+  })
+
+
+  it('executes the pinned historical request through a controlled replay stub and traces failed assertions into findings', async () => {
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://example.test'
+    delete process.env.AI_TEST_STUDIO_ALLOW_HTTP
+    replayHttpStub.mockImplementation(async request => ({
+      requestId: request.id,
+      url: request.url,
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      bodyText: JSON.stringify({ data: { id: 1, revision: 'v1' } }),
+      durationMs: 3,
+      passed: true,
+    }))
+
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'API execution provenance' })).status).toBe(200)
+    const urlV1 = 'https://example.test/orders?v=1'
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, urlV1)],
+    })).status).toBe(200)
+
+    const step = {
+      id: assetId,
+      stepId: 'read-order-step',
+      method: 'GET',
+      url: urlV1,
+      headers: {},
+      assertions: [{
+        id: 'order-id-matches',
+        source: 'json',
+        path: '$.data.id',
+        operator: 'equals',
+        expected: 2,
+        message: 'Order id should match the expected value.',
+      }],
+    }
+    const workflowResponse = await call('/api/test-studio/api-workflows', {
+      projectId, name: 'Read order v1', steps: [step], expectedVersion: 0,
+    })
+    expect(workflowResponse.status).toBe(200)
+    const workflow = (await workflowResponse.json() as {
+      workflow: { id: string; version: number }
+    }).workflow
+
+    const runResponse = await call('/api/test-studio/workflow', {
+      projectId,
+      apiWorkflowAssetId: workflow.id,
+      apiWorkflowAssetVersion: 1,
+      steps: [step],
+    })
+    expect(runResponse.status).toBe(200)
+    const runBody = await runResponse.json() as {
+      run: { id: string; status: string; apiWorkflowAssetId: string; apiWorkflowAssetVersion: number }
+      events: Array<{ type: string; data?: { requestId?: string; stepId?: string; passed?: boolean; assertions?: Array<{ id: string; passed: boolean }> } }>
+    }
+    expect(replayHttpStub).toHaveBeenCalledTimes(1)
+    expect(replayHttpStub.mock.calls[0]?.[0]).toMatchObject({ url: urlV1, id: assetId })
+    expect(runBody.run).toMatchObject({
+      status: 'failed',
+      apiWorkflowAssetId: workflow.id,
+      apiWorkflowAssetVersion: 1,
+    })
+    const assertionEvent = runBody.events.find(event => event.type === 'assertion')
+    expect(assertionEvent?.data).toMatchObject({
+      requestId: assetId,
+      stepId: 'read-order-step',
+      passed: false,
+      assertions: [{ id: 'order-id-matches', passed: false }],
+    })
+
+    const historyResponse = await call(`/api/test-studio/history?id=${runBody.run.id}`, undefined, 'GET')
+    expect(historyResponse.status).toBe(200)
+    const history = await historyResponse.json() as {
+      run: { apiWorkflowAssetVersion: number; apiWorkflowSnapshot: { version: number }; apiWorkflowRequestSnapshots: Array<{ version: number }> }
+      events: Array<{ type: string }>
+      workflowSnapshot: { version: number }
+      requestAssetSnapshots: Array<{ version: number; snapshot: { request: { url: string } } }>
+    }
+    expect(history.run).toMatchObject({
+      apiWorkflowAssetVersion: 1,
+      apiWorkflowSnapshot: { version: 1 },
+      apiWorkflowRequestSnapshots: [{ version: 1 }],
+    })
+    expect(history.workflowSnapshot.version).toBe(1)
+    expect(history.requestAssetSnapshots).toMatchObject([{ version: 1, snapshot: { request: { url: urlV1 } } }])
+    expect(history.events.some(event => event.type === 'assertion')).toBe(true)
+
+    const findingResponse = await call('/api/test-studio/api-findings', {
+      projectId,
+      executionId: runBody.run.id,
+      requestId: assetId,
+      stepId: 'read-order-step',
+      assertionId: 'order-id-matches',
+      title: 'Order ID assertion failed',
+    })
+    expect(findingResponse.status).toBe(201)
+    const finding = (await findingResponse.json() as {
+      finding: { executionId: string; apiWorkflowAssetId: string; apiWorkflowAssetVersion: number; requestAssetId: string; requestAssetVersion: number; stepId: string; assertionId: string; expected: unknown; actual: unknown }
+    }).finding
+    expect(finding).toMatchObject({
+      executionId: runBody.run.id,
+      apiWorkflowAssetId: workflow.id,
+      apiWorkflowAssetVersion: 1,
+      requestAssetId: assetId,
+      requestAssetVersion: 1,
+      stepId: 'read-order-step',
+      assertionId: 'order-id-matches',
+      expected: 2,
+      actual: 1,
+    })
+
+    const findingsResponse = await call(`/api/test-studio/api-findings?projectId=${projectId}`, undefined, 'GET')
+    expect(findingsResponse.status).toBe(200)
+    expect((await findingsResponse.json() as { findings: Array<{ id: string }> }).findings).toBeUndefined()
+    expect((await findingsResponse.json().catch(() => ({ findings: [] })) as { findings: unknown[] }).findings).toHaveLength(0)
   })
 
 })
