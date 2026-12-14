@@ -26,6 +26,52 @@ function parser(rootNode: TreeSitterJavaNode): TreeSitterJavaParser {
 }
 
 describe('Tree-sitter Java backend mapping', () => {
+  it('carries the enclosing local declaration type onto its variable declarator fact', () => {
+    const sourceText = 'class Sample { void run() { OrderService service = new OrderService(); } }'
+    const at = (value: string): number => {
+      const index = sourceText.indexOf(value)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const methodStart = at('void run()')
+    const bodyStart = at('{', methodStart)
+    const declaratorStart = at('service =')
+    const creationStart = at('new OrderService()')
+    const typeStart = at('OrderService')
+    const localType = node('type_identifier', 'OrderService', typeStart, typeStart + 12)
+    const variableName = node('identifier', 'service', declaratorStart, declaratorStart + 7)
+    const createdTypeStart = creationStart + 4
+    const createdType = node('type_identifier', 'OrderService', createdTypeStart, createdTypeStart + 12)
+    const creation = node('object_creation_expression', 'new OrderService()', creationStart,
+      creationStart + 'new OrderService()'.length, [createdType], { type: createdType })
+    const declaratorText = 'service = new OrderService()'
+    const declarator = node('variable_declarator', declaratorText, declaratorStart,
+      declaratorStart + declaratorText.length, [variableName, creation], { name: variableName })
+    const localEnd = declaratorStart + declaratorText.length
+    const local = node('local_variable_declaration', sourceText.slice(typeStart, localEnd),
+      typeStart, localEnd, [localType, declarator], { type: localType })
+    const body = node('block', sourceText.slice(bodyStart, sourceText.lastIndexOf('}')),
+      bodyStart, sourceText.lastIndexOf('}'), [local])
+    const methodNameStart = at('run')
+    const methodName = node('identifier', 'run', methodNameStart, methodNameStart + 3)
+    const returnType = node('void_type', 'void', methodStart, methodStart + 4)
+    const method = node('method_declaration', sourceText.slice(methodStart, sourceText.lastIndexOf('}')),
+      methodStart, sourceText.lastIndexOf('}'), [returnType, methodName, body],
+      { name: methodName, type: returnType, body })
+    const root = node('program', sourceText, 0, sourceText.length, [method])
+    const parsed = parseJavaSource({
+      path: 'Sample.java', content: sourceText, byteLength: new TextEncoder().encode(sourceText).length,
+    }, createTreeSitterJavaBackend(parser(root)))
+    expect(parsed.dataFlowFacts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'variable-declaration', expression: declaratorText, declaredType: 'OrderService',
+      }),
+    ]))
+    expect(parsed.callSites).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'objectCreationExpression', name: 'OrderService' }),
+    ]))
+  })
+
   it('maps package, imports, declarations and call sites', () => {
     const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { void run() { svc.charge(/* note */ id); new Request(id); } }';
     const at = (fragment: string, from = 0): number => {
