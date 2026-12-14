@@ -2190,6 +2190,12 @@ type JavaAnalysisResult = {
         targetIdentifier: string | null; sourceIdentifiers: string[]; expression: string
         sourcePath: string; startLine: number; endLine: number; evidence: 'tree-sitter-syntax'
       }>
+      crossMethodDataFlows?: Array<{
+        id: string; confidence: 'resolved' | 'candidate'
+        caller: string; callee: string; parameterName: string; argumentExpression: string | null
+        targetIdentifier: string | null; sourceIdentifiers: string[]; sourcePath: string
+        startLine: number; endLine: number
+      }>
     }
   }>
 }
