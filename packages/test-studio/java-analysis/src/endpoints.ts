@@ -72,10 +72,10 @@ export function extractJavaSpringEndpoints(source: JavaParsedSource): JavaEndpoi
   const types = new Map(source.declarations
     .filter(item => ['classDeclaration', 'recordDeclaration'].includes(item.kind))
     .map(item => [item.id, item]))
-  const classPrefixes = new Map<string, string[]>()
+  const classMappings = new Map<string, MappingAnnotation[]>()
   for (const type of types.values()) {
-    const paths = mappings(type).flatMap(item => item.paths)
-    classPrefixes.set(type.id, paths.length ? paths : [''])
+    const declared = mappings(type)
+    classMappings.set(type.id, declared.length ? declared : [{ methods: ['ANY'], paths: [''], source: '' }])
   }
 
   const endpoints: JavaEndpointMapping[] = []
@@ -83,23 +83,27 @@ export function extractJavaSpringEndpoints(source: JavaParsedSource): JavaEndpoi
     const owner = method.ownerId ? types.get(method.ownerId) : undefined
     if (!owner) continue
     const methodMappings = mappings(method)
-    for (const mapping of methodMappings) {
-      for (const prefix of classPrefixes.get(owner.id) ?? ['']) {
-        for (const suffix of mapping.paths) {
-          for (const httpMethod of mapping.methods) {
-            const path = joinPath(prefix, suffix)
-            endpoints.push({
-              id: `spring-endpoint:${method.id}:${httpMethod}:${path}`,
-              httpMethod,
-              path,
-              qualifiedName: method.qualifiedName,
-              declarationId: method.id,
-              sourcePath: source.path,
-              startLine: method.range.startLine,
-              endLine: method.range.endLine,
-              evidence: [...(owner.annotationSources ?? []).filter(value => mappings(owner).some(item => item.source === value)),
-                mapping.source],
-            })
+    for (const classMapping of classMappings.get(owner.id) ?? []) {
+      for (const mapping of methodMappings) {
+        const httpMethods = classMapping.methods.includes('ANY') ? mapping.methods
+          : mapping.methods.includes('ANY') ? classMapping.methods
+            : classMapping.methods.filter(value => mapping.methods.includes(value))
+        for (const prefix of classMapping.paths) {
+          for (const suffix of mapping.paths) {
+            for (const httpMethod of httpMethods) {
+              const path = joinPath(prefix, suffix)
+              endpoints.push({
+                id: `spring-endpoint:${method.id}:${httpMethod}:${path}`,
+                httpMethod,
+                path,
+                qualifiedName: method.qualifiedName,
+                declarationId: method.id,
+                sourcePath: source.path,
+                startLine: method.range.startLine,
+                endLine: method.range.endLine,
+                evidence: [...(classMapping.source ? [classMapping.source] : []), mapping.source],
+              })
+            }
           }
         }
       }
