@@ -9,3 +9,5 @@ export * from './endpoints.js';
 export * from './endpoint-call-chain.js';
 
 export * from './parameter-flow.js';
+
+export * from './data-flow.js';
