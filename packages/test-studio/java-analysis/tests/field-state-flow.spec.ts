@@ -67,6 +67,24 @@ describe('traceJavaFieldStateFlows', () => {
     })
   })
 
+  it('does not connect field accesses across distinct local allocation sites', () => {
+    const links = traceJavaFieldStateFlows([
+      access({ id: 'first-write', declarationId: 'caller', methodQualifiedName: 'Controller.update',
+        access: 'write', confidence: 'resolved-local-object-instance', objectInstanceId: 'allocation-a' }),
+      access({ id: 'second-read', declarationId: 'caller', methodQualifiedName: 'Controller.update',
+        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'allocation-b' }),
+      access({ id: 'first-read', declarationId: 'reader', methodQualifiedName: 'Controller.inspect',
+        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'allocation-a' }),
+    ])
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({
+      id: 'first-write->first-read',
+      objectInstanceId: 'allocation-a',
+      evidence: 'same-local-allocation-site-and-field',
+      limitation: 'aliasing-and-control-flow-unresolved',
+    })
+  })
+
   it('does not treat a read as a writer', () => {
     expect(traceJavaFieldStateFlows([
       access({ id: 'read-a', declarationId: 'a', methodQualifiedName: 'A.get', access: 'read' }),
