@@ -200,6 +200,11 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
               edgeId: 'edge-refund-save', sourceQualifiedName: 'com.example.PaymentService.refund',
               targetQualifiedName: 'com.example.PaymentService.save',
               bindings: [{ index: 0, parameterName: 'orderId', parameterType: 'String', argumentExpression: 'request.id()', argumentType: 'String', evidence: 'source-expression' }],
+            }, {
+              confidence: 'candidate', edgeId: 'edge-refund-audit',
+              sourceQualifiedName: 'com.example.PaymentService.refund',
+              targetQualifiedName: 'com.example.AuditService.record',
+              bindings: [{ index: 0, parameterName: 'event', parameterType: 'String', argumentExpression: 'request.event()', argumentType: null, evidence: 'source-expression' }],
             }],
           },
         }],
@@ -233,6 +238,7 @@ it('authorizes a Desktop workspace and displays Java call-site source locations 
   expect(screen.getByText(/com\.example\.PaymentService\.refund · src\/main\/java\/PaymentService\.java:28-32/)).toBeTruthy()
   expect(screen.getByText('可达调用链：com.example.PaymentService.refund → com.example.PaymentService.save')).toBeTruthy()
   expect(screen.getByText(/参数传递：com\.example\.PaymentService\.refund → com\.example\.PaymentService\.save · request\.id\(\) → orderId/)).toBeTruthy()
+  expect(screen.getByText(/候选参数映射（实参类型证据不足）：com\.example\.PaymentService\.refund → com\.example\.AuditService\.record · request\.event\(\) → event/)).toBeTruthy()
   expect(screen.getByText(/src\/main\/java\/PaymentService\.java:13/)).toBeTruthy()
   expect(screen.getByText(/external-or-dynamic-receiver/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/test-studio/projects/java-analysis', expect.any(Object))
