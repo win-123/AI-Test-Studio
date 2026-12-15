@@ -36,7 +36,7 @@ export function traceJavaFieldStateFlows(
   for (const item of accesses) {
     if (!item.ownerQualifiedName) continue
     if (item.confidence !== 'declared-on-current-class'
-      && item.confidence !== 'resolved-local-object-instance') continue
+      && item.confidence !== 'resolved-local-allocation-site') continue
     const key = JSON.stringify([
       item.ownerQualifiedName,
       item.fieldName,
