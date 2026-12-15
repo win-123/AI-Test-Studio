@@ -14,6 +14,10 @@ export interface JavaFieldReferenceWrite {
   sourceAllocationSiteId: string
   objectIdentity: 'allocation-site-only'
   writeLine: number
+  writeStartOffset: number
+  writeEndOffset: number
+  /** Later same-method writes may supersede this assignment; source order is not execution order. */
+  supersession: 'none-observed' | 'possible-later-overwrite'
   confidence: 'candidate'
   evidence: 'simple-local-reference-assignment-and-live-allocation-binding'
   limitations: readonly ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved']
@@ -81,6 +85,16 @@ export function traceJavaFieldReferenceWrites(
         sourceAllocationSiteId: instance.creationCallSiteId,
         objectIdentity: 'allocation-site-only',
         writeLine: assignment.range.startLine,
+        writeStartOffset: assignment.range.startOffset,
+        writeEndOffset: assignment.range.endOffset,
+        supersession: (source.dataFlowFacts ?? []).some(later => {
+          if (later.kind !== 'assignment' || later.declarationId !== assignment.declarationId
+            || later.range.startOffset <= assignment.range.startOffset) return false
+          const laterMatch = later.expression.trim().replace(/;$/, '').match(/^(.+?)\\s*(?:\\+=|-=|\\*=|\\/=|%=|&=|\\|=|\\^=|=)/)
+          if (!laterMatch) return false
+          const laterLeft = laterMatch[1]!.trim()
+          return laterLeft === left
+        }) ? 'possible-later-overwrite' : 'none-observed',
         confidence: 'candidate',
         evidence: 'simple-local-reference-assignment-and-live-allocation-binding',
         limitations: ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved'],
