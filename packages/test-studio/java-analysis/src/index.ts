@@ -16,7 +16,8 @@ export * from './cross-method-data-flow.js';
 
 export * from './cross-method-return-flow.js';
 
-export * from './field-access-flow.js';
+export * from './field-access-flow.js'
+export * from './field-visibility.js';
 export { analyzeJavaFieldAccessResolutionDiagnostics } from './field-access-flow.js'
 
 export * from './field-state-flow.js';
