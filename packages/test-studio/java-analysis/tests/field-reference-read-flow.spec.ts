@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { JavaFieldAccessFact } from '../src/field-access-flow.js'
 import type { JavaFieldReferenceWrite } from '../src/field-reference-flow.js'
 import type { JavaParsedSource } from '../src/parser.js'
-import { traceJavaFieldReferenceReads } from '../src/field-reference-read-flow.js'
+import { analyzeJavaFieldReferenceReads, traceJavaFieldReferenceReads } from '../src/field-reference-read-flow.js'
 
 const source = (modifiers: string[] = []): JavaParsedSource => ({
   path: 'src/OrderService.java',
@@ -139,5 +139,57 @@ describe('traceJavaFieldReferenceReads', () => {
       read({ access: 'write' }),
       read({ id: 'compound', access: 'read-write' }),
     ])).toEqual([])
+  })
+})
+
+
+describe('analyzeJavaFieldReferenceReads', () => {
+  it('retains multiple writer candidates with an explicit ambiguity reason', () => {
+    const result = analyzeJavaFieldReferenceReads([source()], [
+      write(),
+      write({ id: 'write-second', declarationId: 'replace', sourceAllocationSiteId: 'second-allocation' }),
+    ], [read()])
+    expect(result.links).toEqual([])
+    expect(result.unresolved).toMatchObject([{
+      readId: 'read-audit-field',
+      candidateWriteIds: ['write-audit-field', 'write-second'],
+      reason: 'multiple-candidate-writers',
+      confidence: 'unresolved',
+    }])
+  })
+
+  it('distinguishes writes that were all possibly superseded', () => {
+    const result = analyzeJavaFieldReferenceReads([source()], [
+      write({ supersession: 'possible-later-overwrite' }),
+    ], [read()])
+    expect(result.unresolved).toMatchObject([{
+      candidateWriteIds: ['write-audit-field'],
+      reason: 'only-superseded-writers',
+    }])
+  })
+
+  it('reports when no candidate writer exists', () => {
+    const result = analyzeJavaFieldReferenceReads([source()], [], [read()])
+    expect(result.unresolved).toMatchObject([{
+      candidateWriteIds: [],
+      reason: 'no-candidate-writer',
+    }])
+  })
+
+  it('retains unsupported receiver reads instead of silently dropping them', () => {
+    const result = analyzeJavaFieldReferenceReads([source()], [write()], [
+      read({ receiverExpression: 'other' }),
+    ])
+    expect(result.unresolved).toMatchObject([{
+      reason: 'unsupported-receiver',
+      confidence: 'unresolved',
+    }])
+  })
+
+  it('reports static field reads as unsupported', () => {
+    const result = analyzeJavaFieldReferenceReads([source(['static'])], [write()], [read()])
+    expect(result.unresolved).toMatchObject([{
+      reason: 'static-field-not-supported',
+    }])
   })
 })
