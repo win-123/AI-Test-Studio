@@ -385,19 +385,29 @@ function resolveReceiverType(source: JavaParsedSource, receiver: string, sources
   const simpleName = normalized.split('.').at(-1) ?? normalized;
   const explicitImports = source.imports.filter(item => !item.isStatic && !item.isWildcard && item.name.endsWith('.' + simpleName));
   const wildcardImports = source.imports.filter(item => !item.isStatic && item.isWildcard);
-  const candidates = sources.flatMap(candidateSource => candidateSource.declarations
+  const typeDeclarations = sources.flatMap(candidateSource => candidateSource.declarations
     .filter(declaration => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(declaration.kind))
-    .filter(declaration => {
-      if (normalized.includes('.')) return declaration.qualifiedName === normalized
-        || declaration.qualifiedName === (source.packageName ? source.packageName + '.' : '') + normalized;
-      if (declaration.name !== simpleName) return false;
-      if (candidateSource.packageName === source.packageName) return true;
-      if (explicitImports.some(item => item.name === declaration.qualifiedName)) return true;
-      return wildcardImports.some(item => {
-        const packageName = item.name.slice(0, -2);
-        return declaration.qualifiedName.startsWith(packageName + '.');
-      });
-    }));
+    .filter(declaration => normalized.includes('.')
+      ? declaration.qualifiedName === normalized
+        || declaration.qualifiedName === (source.packageName ? source.packageName + '.' : '') + normalized
+      : declaration.name === simpleName));
+  let candidates: JavaDeclaration[];
+  if (normalized.includes('.')) {
+    candidates = typeDeclarations;
+  } else {
+    const samePackage = typeDeclarations.filter(declaration =>
+      sourceForDeclaration(declaration, sources)?.packageName === source.packageName);
+    const explicitlyImported = typeDeclarations.filter(declaration =>
+      explicitImports.some(item => item.name === declaration.qualifiedName));
+    const onDemandImported = typeDeclarations.filter(declaration =>
+      wildcardImports.some(item => declaration.qualifiedName.startsWith(item.name.slice(0, -2) + '.')));
+    // Java single-type imports and same-package types are more specific than
+    // on-demand imports. Do not let an unrelated wildcard package create a
+    // false ambiguity when a stronger binding is present.
+    candidates = samePackage.length ? samePackage
+      : explicitlyImported.length ? explicitlyImported
+        : onDemandImported;
+  }
   const unique = new Map(candidates.map(type => [type.id, type]));
   if (unique.size === 1) return { type: [...unique.values()][0] ?? null, ambiguous: false };
   return { type: null, ambiguous: unique.size > 1 };
