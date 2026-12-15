@@ -9,6 +9,7 @@ export interface JavaFieldAccessFact {
   ownerQualifiedName: string | null
   receiverExpression: string
   receiverType?: string
+  /** Static allocation-site key; this does not prove runtime object identity. */
   objectInstanceId?: string
   fieldName: string
   access: 'read' | 'write' | 'read-write'
