@@ -482,4 +482,58 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(findings[0]).toMatchObject({ id: finding.id, executionId: runBody.run.id })
   })
 
+
+  it('rejects a mixed batch before publishing any item when a later asset has a stale expected version', async () => {
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Atomic API import project' })).status).toBe(200)
+
+    const secondAssetId = 'api-history-request-second'
+    const initial = await call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [
+        requestAsset(0, 'https://example.test/orders?v=1'),
+        { ...requestAsset(0, 'https://example.test/customers?v=1'), id: secondAssetId, name: 'Read customers' },
+      ],
+    })
+    expect(initial.status).toBe(200)
+    const initialBody = await initial.json() as { assets: Array<{ id: string; version: number }> }
+    expect(initialBody.assets.map(asset => [asset.id, asset.version])).toEqual([
+      [assetId, 1],
+      [secondAssetId, 1],
+    ])
+
+    const rejectedBatch = await call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [
+        requestAsset(1, 'https://example.test/orders?v=2'),
+        { ...requestAsset(0, 'https://example.test/customers?v=2'), id: secondAssetId, name: 'Read customers' },
+      ],
+    })
+    expect(rejectedBatch.status).toBe(409)
+
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    const currentAssets = (await current.json() as {
+      assets: Array<{ id: string; version: number; request: { url: string } }>
+    }).assets
+    expect(currentAssets).toHaveLength(2)
+    expect(currentAssets.map(asset => [asset.id, asset.version, asset.request.url])).toEqual([
+      [assetId, 1, 'https://example.test/orders?v=1'],
+      [secondAssetId, 1, 'https://example.test/customers?v=1'],
+    ])
+
+    for (const id of [assetId, secondAssetId]) {
+      const history = await call(
+        `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${id}`, undefined, 'GET',
+      )
+      expect(history.status).toBe(200)
+      const revisions = (await history.json() as { revisions: Array<{ version: number }> }).revisions
+      expect(revisions.map(revision => revision.version)).toEqual([1])
+    }
+  })
+
 })
