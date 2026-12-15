@@ -352,6 +352,10 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
             && argumentTypesAreCompatible(call, declaration.signature)));
           if (candidates.length === 0 && invocationKind !== 'this-delegation'
             && targetType.kind === 'classDeclaration'
+            && targetType.ownerId === null
+            && (source.packageName === sources.find(candidateSource =>
+              candidateSource.declarations.some(declaration => declaration.id === targetType.id))?.packageName
+              || targetType.modifiers.includes('public'))
             && call.argumentCount === 0 && call.argumentTypes?.length === 0
             && hasCompleteArgumentTypeEvidence(call)) {
             const implicit = implicitConstructors.find(item => item.ownerId === targetType.id);
