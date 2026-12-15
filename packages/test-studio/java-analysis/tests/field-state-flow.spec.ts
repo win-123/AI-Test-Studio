@@ -16,7 +16,8 @@ const access = (overrides: Partial<JavaFieldAccessFact> & Pick<JavaFieldAccessFa
   startLine: overrides.startLine ?? 10,
   endLine: overrides.endLine ?? overrides.startLine ?? 10,
   confidence: overrides.confidence ?? 'declared-on-current-class',
-  evidence: overrides.confidence === 'resolved-local-object-instance'
+  ...(overrides.objectIdentity === undefined ? {} : { objectIdentity: overrides.objectIdentity }),
+  evidence: overrides.confidence === 'resolved-local-allocation-site'
     ? 'local-allocation-site-and-field-declaration' : 'tree-sitter-field-access',
 })
 
@@ -73,11 +74,11 @@ describe('traceJavaFieldStateFlows', () => {
   it('does not connect field accesses across distinct local allocation sites', () => {
     const links = traceJavaFieldStateFlows([
       access({ id: 'first-write', declarationId: 'caller', methodQualifiedName: 'Controller.update',
-        access: 'write', confidence: 'resolved-local-object-instance', objectInstanceId: 'allocation-a' }),
+        access: 'write', confidence: 'resolved-local-allocation-site', objectInstanceId: 'allocation-a' }),
       access({ id: 'second-read', declarationId: 'caller', methodQualifiedName: 'Controller.update',
-        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'allocation-b' }),
+        access: 'read', confidence: 'resolved-local-allocation-site', objectInstanceId: 'allocation-b' }),
       access({ id: 'first-read', declarationId: 'reader', methodQualifiedName: 'Controller.inspect',
-        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'allocation-a' }),
+        access: 'read', confidence: 'resolved-local-allocation-site', objectInstanceId: 'allocation-a' }),
     ])
     expect(links).toHaveLength(1)
     expect(links[0]).toMatchObject({
@@ -92,9 +93,9 @@ describe('traceJavaFieldStateFlows', () => {
   it('connects accesses through different aliases of the same allocation identity', () => {
     const links = traceJavaFieldStateFlows([
       access({ id: 'write-through-a', declarationId: 'writer', methodQualifiedName: 'Controller.update',
-        access: 'write', confidence: 'resolved-local-object-instance', objectInstanceId: 'new-service' }),
+        access: 'write', confidence: 'resolved-local-allocation-site', objectInstanceId: 'new-service' }),
       access({ id: 'read-through-b', declarationId: 'reader', methodQualifiedName: 'Controller.inspect',
-        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'new-service' }),
+        access: 'read', confidence: 'resolved-local-allocation-site', objectInstanceId: 'new-service' }),
     ])
     expect(links).toHaveLength(1)
     expect(links[0]).toMatchObject({
@@ -109,9 +110,9 @@ describe('traceJavaFieldStateFlows', () => {
   it('labels one allocation site as potentially representing multiple runtime objects', () => {
     const links = traceJavaFieldStateFlows([
       access({ id: 'loop-write', declarationId: 'writer', methodQualifiedName: 'Factory.buildMany',
-        access: 'write', confidence: 'resolved-local-object-instance', objectInstanceId: 'loop-allocation' }),
+        access: 'write', confidence: 'resolved-local-allocation-site', objectInstanceId: 'loop-allocation' }),
       access({ id: 'loop-read', declarationId: 'reader', methodQualifiedName: 'Factory.inspect',
-        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'loop-allocation' }),
+        access: 'read', confidence: 'resolved-local-allocation-site', objectInstanceId: 'loop-allocation' }),
     ])
     expect(links).toHaveLength(1)
     expect(links[0]).toMatchObject({
