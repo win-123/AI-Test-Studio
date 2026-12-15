@@ -545,7 +545,7 @@ describe('API request asset lifecycle HTTP routes', () => {
     // The batch writes two immutable history rows first, then current assets.
     // Let both history rows and the first current asset persist; fail the second
     // current-asset write so Host must compensate across both domain tables.
-    pool.failNextWrites = 3
+    pool.failOnMutationNumbers.add(pool.mutationCount + 4)
     const failedImport = await call('/api/test-studio/api-request-assets', {
       projectId,
       collectionId,
@@ -590,6 +590,67 @@ describe('API request asset lifecycle HTTP routes', () => {
       expect(historyAfterRestart.status).toBe(200)
       expect((await historyAfterRestart.json() as { revisions: unknown[] }).revisions).toEqual([])
     }
+  })
+
+
+  it('reports an incomplete rollback from a real Host batch import and preserves a consistent surviving revision after restart', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Rollback failure import project' })).status).toBe(200)
+
+    // History A, history B, and asset A are written; asset B then fails.
+    // Fail compensation for asset A and its matching history A as well. The
+    // remaining pair must stay mutually consistent and the route must not
+    // report the failed batch as a successful import.
+    const firstMutation = pool.mutationCount
+    pool.failOnMutationNumbers.add(firstMutation + 4)
+    pool.failOnMutationNumbers.add(firstMutation + 5)
+    pool.failOnMutationNumbers.add(firstMutation + 7)
+    const failedImport = await call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [
+        requestAsset(0, 'https://example.test/orders?v=1'),
+        { ...requestAsset(0, 'https://example.test/customers?v=1'), id: 'api-history-request-second', name: 'Read customers' },
+      ],
+    })
+    expect(failedImport.status).not.toBe(200)
+    expect(await failedImport.json()).toMatchObject({
+      error: expect.stringContaining('rollback was incomplete'),
+    })
+
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual([
+      expect.objectContaining({ id: assetId, version: 1 }),
+    ])
+    const survivingHistory = await call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    expect(survivingHistory.status).toBe(200)
+    expect((await survivingHistory.json() as { revisions: Array<{ version: number }> }).revisions)
+      .toEqual([expect.objectContaining({ version: 1 })])
+
+    const secondAssetHistory = await call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=api-history-request-second`, undefined, 'GET',
+    )
+    expect(secondAssetHistory.status).toBe(404)
+
+    await close()
+    const reopened = await mountedRoutes(pool)
+    const currentAfterRestart = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
+    )
+    expect(currentAfterRestart.status).toBe(200)
+    expect((await currentAfterRestart.json() as { assets: Array<{ id: string; version: number }> }).assets)
+      .toEqual([expect.objectContaining({ id: assetId, version: 1 })])
+    const historyAfterRestart = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    expect(historyAfterRestart.status).toBe(200)
+    expect((await historyAfterRestart.json() as { revisions: Array<{ version: number }> }).revisions)
+      .toEqual([expect.objectContaining({ version: 1 })])
   })
 
 
