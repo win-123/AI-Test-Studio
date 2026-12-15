@@ -154,6 +154,23 @@ export const apiRequestAssetHistoryRecordSchema = z.object({
 }).strict()
 export type StoredApiRequestAssetHistory = z.infer<typeof apiRequestAssetHistoryRecordSchema>
 
+
+export const apiAssetRepairJournalRecordSchema = z.object({
+  id: z.string().regex(/^api-repair-[a-f0-9-]{36}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  status: z.enum(['needs_repair', 'repaired']),
+  operations: z.array(z.object({
+    table: z.enum(['assets', 'history']),
+    id: z.string().regex(/^[a-z0-9-]{1,120}$/),
+    existed: z.boolean(),
+    previous: z.json().optional(),
+  }).strict()).min(1).max(400),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastError: z.string().max(2000).optional(),
+}).strict()
+export type StoredApiAssetRepairJournal = z.infer<typeof apiAssetRepairJournalRecordSchema>
+
 export const apiWorkflowAssetRecordSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,100}$/),
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
@@ -269,7 +286,7 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
-  * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
+  * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.\n * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
  * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
@@ -277,8 +294,8 @@ export type StoredRun = z.infer<typeof executionRecordSchema>
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 13,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  version: 14,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
@@ -298,7 +315,7 @@ export const apiTestStudioDomain = defineDomain({
     executions: domainTable<string, StoredRun>(executionRecordSchema),
     java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
-    api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
+    api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),\n    api_asset_repair_journal: domainTable<string, StoredApiAssetRepairJournal>(apiAssetRepairJournalRecordSchema),
     api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
     api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
     api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
