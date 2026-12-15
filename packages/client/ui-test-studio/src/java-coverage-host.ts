@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { importJaCoCoXml } from '@ai-test-studio/java-coverage'
 import type { JavaCoverageReport } from '@ai-test-studio/java-coverage'
 
@@ -11,6 +11,7 @@ export type StoredJavaCoverageReport = {
   projectId: string
   reportName: string
   importedAt: string
+  reportFingerprint: string
   provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
   report: JavaCoverageReport
 }
@@ -105,6 +106,7 @@ export async function handleJavaCoverageRequest(request: Request, dependencies: 
       projectId: input.projectId,
       reportName: report.reportName || 'JaCoCo report',
       importedAt: new Date().toISOString(),
+      reportFingerprint: createHash('sha256').update(input.xml, 'utf8').digest('hex'),
       provenance: { format: 'jacoco-xml', buildIdentity: 'unverified', sourceIdentity: 'unverified' },
       report,
     }
