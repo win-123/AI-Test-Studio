@@ -223,12 +223,17 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
 type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'api' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; total?: number; message?: string; scenarioId?: string; scenarioVersion?: number }
 
 function ReportsWorkspace(): ReactNode {
+  const pageSize = 20
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [reports, setReports] = useState<UnifiedReportView[]>([])
   const [omitted, setOmitted] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [loading, setLoading] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [corruptCounts, setCorruptCounts] = useState({ ui: 0, api: 0, performance: 0 })
   useEffect(() => {
     let alive = true
     void fetch('/api/test-studio/projects').then(async response => {
@@ -243,41 +248,55 @@ function ReportsWorkspace(): ReactNode {
     return () => { alive = false }
   }, [])
   useEffect(() => {
-    if (!projectId) { setReports([]); return }
+    if (!projectId) {
+      setReports([]); setTotal(0); setHasMore(false); setCorruptCounts({ ui: 0, api: 0, performance: 0 })
+      return
+    }
     let alive = true
     setLoading(true)
-    void fetch(`/api/test-studio/reports?projectId=${encodeURIComponent(projectId)}`).then(async response => {
+    void fetch(`/api/test-studio/reports?projectId=${encodeURIComponent(projectId)}&offset=${offset}&limit=${pageSize}`).then(async response => {
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error ?? '无法读取统一测试报告')
-      return payload as { reports?: UnifiedReportView[]; omittedCategories?: string[]; note?: string }
+      return payload as { reports?: UnifiedReportView[]; total?: number; hasMore?: boolean; omittedCategories?: string[]; note?: string; skippedCorruptUiRuns?: number; skippedCorruptApiRuns?: number; skippedCorruptPerformanceReports?: number }
     }).then(payload => {
       if (!alive) return
       setReports(payload.reports ?? [])
+      setTotal(payload.total ?? 0)
+      setHasMore(payload.hasMore ?? false)
       setOmitted(payload.omittedCategories ?? [])
       setNote(payload.note ?? '')
+      setCorruptCounts({ ui: payload.skippedCorruptUiRuns ?? 0, api: payload.skippedCorruptApiRuns ?? 0, performance: payload.skippedCorruptPerformanceReports ?? 0 })
     }).catch(error => { if (alive) setNote(error instanceof Error ? error.message : String(error)) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [projectId])
+  }, [projectId, offset])
   const passed = reports.filter(report => report.status === 'passed' || report.status === 'success').length
   const failed = reports.filter(report => report.status === 'failed' || report.status === 'error').length
+  const corruptTotal = corruptCounts.ui + corruptCounts.api + corruptCounts.performance
+  const pageStart = total === 0 ? 0 : offset + 1
+  const pageEnd = Math.min(offset + reports.length, total)
   return <div className={css.content}>
     <section className={css.panelCard}>
-      <div className={css.panelTitle}><h2>统一测试报告中心</h2><span>{loading ? 'LOADING…' : `${reports.length} REPORTS`}</span></div>
-      <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+      <div className={css.panelTitle}><h2>统一测试报告中心</h2><span>{loading ? 'LOADING…' : `${total} REPORTS`}</span></div>
+      <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => { setProjectId(event.target.value); setOffset(0) }}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
       <div className={css.performanceMetricGrid}>
-        <article><small>报告总数</small><strong>{reports.length}</strong></article>
-        <article><small>通过</small><strong>{passed}</strong></article>
-        <article><small>失败</small><strong>{failed}</strong></article>
-        <article><small>来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
+        <article><small>报告总数</small><strong>{total}</strong></article>
+        <article><small>本页通过</small><strong>{passed}</strong></article>
+        <article><small>本页失败</small><strong>{failed}</strong></article>
+        <article><small>本页来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
       </div>
-      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化、API 或性能测试报告。</p> : <div className={css.performanceHistoryList}>
+      {reports.length === 0 ? <p className={css.apiStatus}>{total === 0 ? '当前项目暂无已保存的 UI 自动化、API 或性能测试报告。' : '当前页没有报告，请返回上一页。'}</p> : <div className={css.performanceHistoryList}>
         {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
           <span className={css.capabilityDot} />
           <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}</small></span>
         </article>)}
       </div>}
-      {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}
+      {total > 0 && <div className={css.reportPagination} aria-label="报告分页">
+        <span>显示 {pageStart}–{pageEnd} / {total}</span>
+        <div><button type="button" className={css.secondaryButton} disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>上一页</button><button type="button" className={css.secondaryButton} disabled={loading || !hasMore} onClick={() => setOffset(offset + pageSize)}>下一页</button></div>
+      </div>}
+      {corruptTotal > 0 && <p className={css.apiStatus}>已跳过 {corruptTotal} 条损坏记录（UI {corruptCounts.ui} · API {corruptCounts.api} · 性能 {corruptCounts.performance}），未将无效数据计入报告。</p>}
+      {(omitted.length > 0 || note) && <p className={css.apiStatus}>{omitted.length > 0 ? `暂未纳入：${omitted.join('、')}。` : ''}{note}</p>}
     </section>
   </div>
 }
