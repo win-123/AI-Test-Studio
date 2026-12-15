@@ -143,6 +143,10 @@ async function mountedRoutes(storageRoot?: string) {
       const domain = await domains.open(apiTestStudioDomain)
       await domain.table('ui_automation_runs').put(id, value as never)
     },
+    async seedApiExecution(id: string, value: unknown) {
+      const domain = await domains.open(apiTestStudioDomain)
+      await domain.table('executions').put(id, value as never)
+    },
     failCredentialReads(value: boolean) { failCredentialReads = value },
   }
 }
@@ -193,6 +197,41 @@ describe('Secret-reference mutation HTTP routes', () => {
       skippedCorruptUiRuns: 1,
       availableCategories: ['ui', 'api', 'performance'],
     })
+  })
+
+  it('isolates corrupt API and performance records and paginates the unified report list', async () => {
+    const host = await mountedRoutes()
+    const { call, workspaceRoot, seedApiExecution } = host
+    const workspace = join(workspaceRoot, 'report-workspace')
+    await mkdir(workspace, { recursive: true })
+    expect((await call('/api/test-studio/projects', { id: 'report-mixed-project', name: 'Mixed report project' })).status).toBe(200)
+    expect((await call('/api/test-studio/projects/workspace', { projectId: 'report-mixed-project', workspacePath: workspace })).status).toBe(200)
+    await seedApiExecution('broken-api-report-run', {
+      id: 'broken-api-report-run',
+      projectId: 'report-mixed-project',
+      status: 'passed',
+    })
+    const performanceDirectory = join(workspace, '.ai-test-studio', 'artifacts', 'performance', 'report-run-00000001')
+    await mkdir(performanceDirectory, { recursive: true })
+    await writeFile(join(performanceDirectory, 'report.json'), JSON.stringify({
+      schemaVersion: 1,
+      projectId: 'report-mixed-project',
+      run: { id: 'broken-performance-run', status: 'passed', startedAt: new Date().toISOString() },
+    }), 'utf8')
+
+    const response = await call('/api/test-studio/reports?projectId=report-mixed-project&offset=0&limit=1', undefined, 'GET')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      reports: [],
+      total: 0,
+      offset: 0,
+      limit: 1,
+      hasMore: false,
+      skippedCorruptApiRuns: 1,
+      skippedCorruptPerformanceReports: 1,
+    })
+    expect((await call('/api/test-studio/reports?projectId=report-mixed-project&offset=-1', undefined, 'GET')).status).toBe(400)
+    expect((await call('/api/test-studio/reports?projectId=report-mixed-project&limit=101', undefined, 'GET')).status).toBe(400)
   })
 
   it('restores UI automation history, immutable snapshot and evidence after Host restart', async () => {
