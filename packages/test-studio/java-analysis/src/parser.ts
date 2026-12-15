@@ -267,7 +267,7 @@ export function parseJavaSource(
       || (node.children !== undefined && !Array.isArray(node.children))) {
       result.diagnostics.push({
         code: 'INVALID_SYNTAX_TREE', path: source.path,
-        message: 'Parser backend returned a node with invalid fields or source range',
+        message: `Parser backend returned invalid ${String(node?.kind ?? 'unknown')} node (range ${String(node?.range?.startOffset ?? '?')}-${String(node?.range?.endOffset ?? '?')}; parent ${parentRange ? `${parentRange.startOffset}-${parentRange.endOffset}` : 'root'})`,
       });
       stopped = true;
       return;
