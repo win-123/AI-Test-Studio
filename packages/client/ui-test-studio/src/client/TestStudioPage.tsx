@@ -321,6 +321,9 @@ function ReportsWorkspace(): ReactNode {
     .map(step => [String(step.id ?? ''), String(step.title ?? step.kind ?? step.id ?? '步骤')] as const))
   const performanceMetrics = detail?.category === 'performance' && detailRoot.metrics && typeof detailRoot.metrics === 'object'
     ? Object.entries(detailRoot.metrics as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])) : []
+  const qualityGateChecks = detail?.category === 'performance' && detailRoot.qualityGate && typeof detailRoot.qualityGate === 'object'
+    && Array.isArray((detailRoot.qualityGate as Record<string, unknown>).checks)
+    ? (detailRoot.qualityGate as { checks: unknown[] }).checks : []
   const detailAssertions = detailEvents.flatMap((event: unknown) => {
     if (!event || typeof event !== 'object') return []
     const data = (event as Record<string, unknown>).data
@@ -362,6 +365,10 @@ function ReportsWorkspace(): ReactNode {
         {detail?.category === 'api' && <p className={css.apiStatus}>API 执行摘要：{String(detailRun.message ?? '无摘要')} · {String(detailRun.passed ?? 0)} 通过 / {String(detailRun.failed ?? 0)} 失败 / {String(detailRun.total ?? 0)} 总计</p>}
         {detail?.category === 'performance' && <p className={css.apiStatus}>压测引擎：{String(detailRoot.engine ?? '未知')} · 场景：{String(detailRoot.scenarioName ?? '未命名')} · 门禁：{String((detailRoot.qualityGate as Record<string, unknown> | undefined)?.status ?? '未评估')}</p>}
         {performanceMetrics.length > 0 && <div className={css.reportMetricGrid}>{performanceMetrics.map(([key, value]) => <article key={key}><small>{key}</small><strong>{key.toLowerCase().includes('rate') ? `${(value * 100).toFixed(2)}%` : value.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></article>)}</div>}
+        {qualityGateChecks.length > 0 && <div className={css.reportEvidenceGroup}><h4>性能质量门禁检查</h4>{qualityGateChecks.map((check: unknown, index: number) => {
+          const item = check && typeof check === 'object' ? check as Record<string, unknown> : {}
+          return <div className={css.reportEvidenceRow} key={`gate-${index}`}><span>{item.passed === true ? '通过' : item.passed === false ? '未通过' : '未评估'}</span><strong>{String(item.metric ?? `检查 ${index + 1}`)}</strong><small>{String(item.actual ?? '—')} / {String(item.operator ?? '')} / {String(item.expected ?? '—')}</small></div>
+        })}</div>}
         {detailAssertions.length > 0 && <div className={css.reportEvidenceGroup}><h4>断言结果</h4>{detailAssertions.map(({ assertion, index }, itemIndex) => {
           const item = assertion && typeof assertion === 'object' ? assertion as Record<string, unknown> : {}
           return <div className={css.reportEvidenceRow} key={`assertion-${itemIndex}`}><span>{item.passed === true ? '通过' : '失败'}</span><strong>{String(item.operator ?? item.name ?? `断言 ${index + 1}`)}</strong><small>{String(item.message ?? item.expected ?? '')}</small></div>
