@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JavaParsedSource } from '../src/parser.js'
-import { extractJavaFieldAccessFacts } from '../src/field-access-flow.js'
+import { analyzeJavaFieldAccessResolutionDiagnostics, extractJavaFieldAccessFacts } from '../src/field-access-flow.js'
 
 const source: JavaParsedSource = {
   path: 'src/OrderService.java',
@@ -34,6 +34,45 @@ const source: JavaParsedSource = {
   ],
   diagnostics: [],
 }
+
+describe('analyzeJavaFieldAccessResolutionDiagnostics', () => {
+  it('reports missing, ambiguous, and cyclic superclass chains without guessing', () => {
+    const type = (id: string, name: string, qualifiedName: string, superClass?: string) => ({
+      id, kind: 'classDeclaration' as const, name, ownerId: null, qualifiedName,
+      signature: null, type: null, modifiers: [], annotations: [], isStatic: false,
+      isAbstract: false, isDefault: false, isVarargs: false,
+      ...(superClass === undefined ? {} : { superClass }),
+      range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 },
+    })
+    const missing: JavaParsedSource = {
+      ...source, path: 'src/Missing.java',
+      declarations: [type('missing', 'Missing', 'com.acme.Missing', 'AbsentBase')],
+    }
+    const cycle: JavaParsedSource = {
+      ...source, path: 'src/Cycle.java',
+      declarations: [
+        type('cycle-a', 'CycleA', 'com.acme.CycleA', 'CycleB'),
+        type('cycle-b', 'CycleB', 'com.acme.CycleB', 'CycleA'),
+      ],
+    }
+    const ambiguous: JavaParsedSource = {
+      ...source, path: 'src/Ambiguous.java',
+      declarations: [type('ambiguous', 'Ambiguous', 'com.acme.Ambiguous', 'Base')],
+    }
+    const base = (id: string, pkg: string): JavaParsedSource => ({
+      ...source, path: pkg + '/Base.java', packageName: pkg,
+      declarations: [type(id, 'Base', pkg + '.Base')],
+    })
+    const diagnostics = analyzeJavaFieldAccessResolutionDiagnostics([
+      missing, cycle, ambiguous, base('base-one', 'com.one'), base('base-two', 'com.two'),
+    ])
+    expect(diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ typeQualifiedName: 'com.acme.Missing', reason: 'missing-superclass' }),
+      expect.objectContaining({ typeQualifiedName: 'com.acme.CycleA', reason: 'cyclic-superclass' }),
+      expect.objectContaining({ typeQualifiedName: 'com.acme.Ambiguous', reason: 'ambiguous-superclass' }),
+    ]))
+  })
+})
 
 describe('extractJavaFieldAccessFacts', () => {
   it('distinguishes explicit field writes and reads and resolves this.field against the current class', () => {
