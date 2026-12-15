@@ -101,7 +101,7 @@ export interface JavaDeclaration {
   range: JavaSourceRange;
 }
 
-export type JavaParseDiagnosticCode = 'PARSE_FAILED' | 'INVALID_SYNTAX_TREE' | 'NODE_LIMIT' | 'DEPTH_LIMIT';
+export type JavaParseDiagnosticCode = 'PARSE_FAILED' | 'INVALID_SYNTAX_TREE' | 'INVALID_CONSTRUCTOR_INVOCATION_POSITION' | 'NODE_LIMIT' | 'DEPTH_LIMIT';
 
 export interface JavaParseDiagnostic {
   code: JavaParseDiagnosticCode;
@@ -121,6 +121,8 @@ export interface JavaCallSite {
   argumentTypes?: (string | null)[];
   /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
   argumentExpressions?: string[];
+  /** Constructor-body placement evidence supplied by the concrete syntax tree. */
+  constructorInvocationPosition?: 'first' | 'not-first';
   /** Exact identifier range for the invoked/constructed name when exposed by the CST. */
   nameRange?: JavaSourceRange;
   range: JavaSourceRange;
@@ -267,6 +269,7 @@ export function parseJavaSource(
       || !validOptionalCount(node.argumentCount)
       || !validOptionalTypeHints(node.argumentTypes)
       || !validOptionalStringArray(node.argumentExpressions)
+      || (node.constructorInvocationPosition !== undefined && node.constructorInvocationPosition !== 'first' && node.constructorInvocationPosition !== 'not-first')
       || !validStringArray(node.parameterTypes)
       || !validOptionalBoolean(node.parameterTypesComplete)
       || !validStringArray(node.parameterNames)
@@ -363,6 +366,11 @@ export function parseJavaSource(
         range: node.range,
       });
     }
+    if (node.kind === 'explicitConstructorInvocation' && node.constructorInvocationPosition === 'not-first') {
+      result.diagnostics.push({ code: 'INVALID_CONSTRUCTOR_INVOCATION_POSITION', path: source.path,
+        message: 'Explicit constructor invocation is not the first statement in its constructor body', range: node.range });
+    }
+
     if (isCallSiteKind(node.kind)) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Call-site node ${node.kind} has no name`, range: node.range });
