@@ -11,6 +11,7 @@ export interface JavaFieldReferenceRead {
   readerDeclarationId: string
   ownerQualifiedName: string
   fieldName: string
+  fieldDeclarationId?: string
   sourceAllocationSiteId: string
   objectIdentity: 'allocation-site-only'
   confidence: 'candidate'
@@ -37,6 +38,7 @@ export interface JavaFieldReferenceReadUnresolved {
   readerDeclarationId: string
   ownerQualifiedName: string | null
   fieldName: string
+  fieldDeclarationId?: string
   candidateWriteIds: string[]
   candidateWriterDeclarationIds: string[]
   candidateWriterKinds: ('constructor' | 'method' | 'unknown')[]
@@ -77,6 +79,7 @@ export function analyzeJavaFieldReferenceReads(
       readerDeclarationId: read.declarationId,
       ownerQualifiedName: read.ownerQualifiedName ?? null,
       fieldName: read.fieldName,
+      ...(read.fieldDeclarationId === undefined ? {} : { fieldDeclarationId: read.fieldDeclarationId }),
     }
     const report = (
       reason: JavaFieldReferenceReadUnresolvedReason,
@@ -99,8 +102,10 @@ export function analyzeJavaFieldReferenceReads(
     }
     const fieldDeclarations = declarations.filter(item =>
       item.kind === 'fieldDeclaration'
-      && item.name === read.fieldName
-      && declarations.some(type => type.id === item.ownerId && type.qualifiedName === read.ownerQualifiedName))
+      && (read.fieldDeclarationId !== undefined
+        ? item.id === read.fieldDeclarationId
+        : item.name === read.fieldName
+          && declarations.some(type => type.id === item.ownerId && type.qualifiedName === read.ownerQualifiedName)))
     if (fieldDeclarations.length !== 1) {
       report('field-declaration-missing-or-ambiguous')
       continue
@@ -111,8 +116,9 @@ export function analyzeJavaFieldReferenceReads(
     }
 
     const sameFieldWrites = writes.filter(write =>
-      write.ownerQualifiedName === read.ownerQualifiedName
-      && write.fieldName === read.fieldName
+      (read.fieldDeclarationId !== undefined
+        ? write.fieldDeclarationId === read.fieldDeclarationId
+        : write.ownerQualifiedName === read.ownerQualifiedName && write.fieldName === read.fieldName)
       && write.declarationId !== read.declarationId
       && supportedReceiver(write.receiverExpression))
     const liveWrites = sameFieldWrites.filter(write => write.supersession === 'none-observed')
@@ -142,6 +148,7 @@ export function analyzeJavaFieldReferenceReads(
         readerDeclarationId: read.declarationId,
         ownerQualifiedName: read.ownerQualifiedName,
         fieldName: read.fieldName,
+        ...(read.fieldDeclarationId === undefined ? {} : { fieldDeclarationId: read.fieldDeclarationId }),
         candidateWriteIds: liveWrites.map(write => write.id).sort(),
         candidateWriterDeclarationIds: writerIds,
         candidateWriterKinds: writerKinds,
@@ -164,6 +171,7 @@ export function analyzeJavaFieldReferenceReads(
       readerDeclarationId: read.declarationId,
       ownerQualifiedName: read.ownerQualifiedName,
       fieldName: read.fieldName,
+      ...(read.fieldDeclarationId === undefined ? {} : { fieldDeclarationId: read.fieldDeclarationId }),
       sourceAllocationSiteId: write.sourceAllocationSiteId,
       objectIdentity: 'allocation-site-only',
       confidence: 'candidate',
