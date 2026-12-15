@@ -2682,7 +2682,7 @@ function JavaAnalysisWorkspace(): ReactNode {
 
   const generateAndExportJavaDraft = async (item: ReturnType<typeof buildJavaTestGapRecommendations>[number]) => {
     if (!selectedProject?.workspacePath || !result || exportingRecommendationId) return
-    const paths = pathsText.split(/\\r?\\n/).map(path => path.trim()).filter(Boolean)
+    const paths = pathsText.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
     setExportingRecommendationId(item.id)
     setDraftExportStatus(`正在为 ${item.target} 生成 JUnit 5 草稿…`)
     try {
