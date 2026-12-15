@@ -80,7 +80,7 @@ describe('traceJavaFieldReferenceReads', () => {
       sourceAllocationSiteId: 'new-audit-service',
       objectIdentity: 'allocation-site-only',
       confidence: 'candidate',
-      evidence: 'unique-same-class-this-field-write-and-read',
+      evidence: 'unique-instance-field-declaration-write-and-read',
       limitations: [
         'enclosing-this-instance-identity-unresolved',
         'field-write-read-order-and-control-flow-unresolved',
@@ -291,6 +291,50 @@ describe('analyzeJavaFieldReferenceReads', () => {
       ownerQualifiedName: 'com.acme.BaseOrderService',
       fieldName: 'auditService',
       confidence: 'candidate',
+    }])
+    expect(result.unresolved).toEqual([])
+  })
+
+  it('links a superclass writer to a subclass super.field read by declaration identity', () => {
+    const base = source()
+    const baseSource: JavaParsedSource = {
+      ...base,
+      path: 'src/BaseService.java',
+      declarations: [
+        { ...base.declarations[0]!, id: 'class-base', name: 'BaseService',
+          qualifiedName: 'com.acme.BaseService' },
+        { ...base.declarations[1]!, id: 'base-field-audit', ownerId: 'class-base',
+          qualifiedName: 'com.acme.BaseService.auditService' },
+        {
+          id: 'base-store', kind: 'methodDeclaration', name: 'store', ownerId: 'class-base',
+          qualifiedName: 'com.acme.BaseService.store', signature: '()', type: 'void',
+          modifiers: [], annotations: [], isStatic: false, isAbstract: false, isDefault: false,
+          isVarargs: false, range: { startOffset: 35, endOffset: 90, startLine: 4, endLine: 7 },
+        },
+      ],
+    }
+    const childSource: JavaParsedSource = {
+      ...source(),
+      declarations: source().declarations.map(item => item.id === 'class-order'
+        ? { ...item, superClass: 'BaseService' } : item),
+    }
+    const inheritedWriter = write({
+      id: 'base-writer', sourcePath: baseSource.path, declarationId: 'base-store',
+      ownerQualifiedName: 'com.acme.BaseService', fieldDeclarationId: 'base-field-audit',
+      receiverExpression: 'this (implicit)',
+    })
+    const superRead = read({
+      id: 'child-super-read', sourcePath: 'src/ChildService.java',
+      ownerQualifiedName: 'com.acme.BaseService', fieldDeclarationId: 'base-field-audit',
+      receiverExpression: 'super',
+    })
+    const result = analyzeJavaFieldReferenceReads([baseSource, childSource], [inheritedWriter], [superRead])
+    expect(result.links).toMatchObject([{
+      writeId: 'base-writer',
+      readId: 'child-super-read',
+      ownerQualifiedName: 'com.acme.BaseService',
+      fieldDeclarationId: 'base-field-audit',
+      evidence: 'unique-instance-field-declaration-write-and-read',
     }])
     expect(result.unresolved).toEqual([])
   })
