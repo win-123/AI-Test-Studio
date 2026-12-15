@@ -236,6 +236,7 @@ describe('Secret-reference mutation HTTP routes', () => {
       const historyText = await history.text()
       expect(historyText).not.toContain(secretValue)
       expect(historyText).toContain('[REDACTED]')
+      expect(JSON.parse(historyText).runs[0]).toMatchObject({ assetRevisionId: 'ui-secret-asset-v1', assetVersion: 1, assetSnapshot: { name: 'Secret sign in' } })
 
       const detail = await call(`/api/test-studio/ui-automation/runs/item?id=${runId}`, undefined, 'GET')
       expect(detail.status).toBe(200)
