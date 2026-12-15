@@ -221,10 +221,15 @@ function parseMethod(node: XmlNode): JavaCoverageMethod {
 function parseClass(node: XmlNode): JavaCoverageClass {
   const name = node.attributes.name;
   if (!name) throw new Error('JaCoCo class requires a name attribute');
+  const classId = node.attributes.id ?? null;
+  if (classId !== null && !/^[a-fA-F0-9]{16}$/.test(classId)) {
+    throw new Error(`Invalid JaCoCo class id for ${name}`);
+  }
   const methodNodes = children(node, 'method');
   const methods = methodNodes.map(parseMethod);
   assertUnique(methods, (method) => `${method.name}${method.descriptor}`, 'method signature');
   return {
+    classId,
     name,
     sourceFile: node.attributes.sourcefilename ?? null,
     methods,
