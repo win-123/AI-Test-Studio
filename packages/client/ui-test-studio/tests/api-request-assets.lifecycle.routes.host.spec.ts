@@ -981,7 +981,7 @@ describe('API request asset lifecycle HTTP routes', () => {
       batchId: payload.batchId,
       sourceType: payload.sourceType,
       requests: payload.requests.map(item => ({
-        url: item.url, method: item.method, headers: item.headers, id: item.id, name: item.name,
+        url: item.url, method: item.method, headers: item.headers, id: item.id, name: item.name, expectedVersion: item.expectedVersion,
       })),
       collectionId: payload.collectionId,
       projectId: payload.projectId,
