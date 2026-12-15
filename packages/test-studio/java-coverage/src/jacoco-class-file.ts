@@ -136,8 +136,9 @@ function parseConstantPool(reader: ClassFileReader): ConstantPoolEntry[] {
       case 6:
         reader.skip(8)
         pool[index] = { tag }
+        if (index + 1 >= count) throw new Error('Invalid long/double constant-pool slot')
         index += 1
-        if (index < count) pool[index] = { tag: 0 }
+        pool[index] = { tag: 0 }
         break
       case 7:
         pool[index] = { tag, nameIndex: reader.readU2() }
@@ -212,7 +213,8 @@ export function inspectJavaClassFile(bytes: Uint8Array): JavaClassFileIdentity {
   if (!thisClass || thisClass.tag !== 7) throw new Error('Invalid Java class this_class reference')
   const internalName = utf8(pool, thisClass.nameIndex)
   if (!internalName || internalName.startsWith('/') || internalName.endsWith('/')
-    || internalName.includes('//') || /[.\\;[\\u0000]/.test(internalName)) {
+    || internalName.includes('//') || internalName.includes('.') || internalName.includes(';')
+    || internalName.includes('[') || internalName.includes('\\u0000')) {
     throw new Error('Invalid JVM internal class name')
   }
   const interfaceCount = reader.readU2()
