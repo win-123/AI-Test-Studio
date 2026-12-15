@@ -152,7 +152,8 @@ export interface JavaParsedSource {
   imports: JavaImport[];
   declarations: JavaDeclaration[];
   callSites: JavaCallSite[];
-  methodReferences: JavaMethodReference[];
+  /** Deferred method/constructor references; absent on legacy externally-created parse snapshots. */
+  methodReferences?: JavaMethodReference[];
   dataFlowFacts?: JavaDataFlowFact[];
   diagnostics: JavaParseDiagnostic[];
 }
