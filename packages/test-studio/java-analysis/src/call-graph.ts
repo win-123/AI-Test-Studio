@@ -9,6 +9,8 @@ export interface JavaCallGraphNode {
   name: string;
   qualifiedName: string;
   signature: string | null;
+  /** True when this node represents a language-defined implicit default constructor. */
+  synthetic?: boolean;
 }
 
 export interface JavaCallGraphEdge {
@@ -21,7 +23,7 @@ export interface JavaCallGraphEdge {
   resolution: JavaCallResolution;
   /** Preserves the semantic direction of explicit Java constructor chaining. */
   constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'insufficient-argument-type-information';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'cyclic-constructor-delegation' | 'insufficient-argument-type-information';
 }
 
 export interface JavaCallGraph {
@@ -291,6 +293,33 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       kind: declaration.kind, name: declaration.name, qualifiedName: declaration.qualifiedName,
       signature: declaration.signature,
     }));
+  // Java supplies an implicit default constructor only for classes declaring no constructors.
+  // Keep it synthetic and source-linked; do not invent constructors for records/enums/interfaces.
+  const implicitConstructors = declarations
+    .filter(declaration => declaration.kind === 'classDeclaration'
+      && !declarations.some(candidate => candidate.kind === 'constructorDeclaration' && candidate.ownerId === declaration.id))
+    .map(type => ({
+      ...type,
+      id: `${type.id}#implicit-default-constructor`,
+      kind: 'constructorDeclaration' as const,
+      name: type.name,
+      qualifiedName: `${type.qualifiedName}.${type.name}`,
+      signature: `${type.name}()`,
+      ownerId: type.id,
+      parameterTypes: [],
+      parameterTypesComplete: true,
+      parameterNames: [],
+      modifiers: [...type.modifiers],
+    }));
+  nodes.push(...implicitConstructors.map(constructor => ({
+    id: constructor.id,
+    path: sourceByDeclarationId.get(constructor.ownerId ?? '') ?? '',
+    kind: 'constructorDeclaration' as const,
+    name: constructor.name,
+    qualifiedName: constructor.qualifiedName,
+    signature: constructor.signature,
+    synthetic: true,
+  })));
   const edges: JavaCallGraphEdge[] = [];
 
   for (const source of sources) {
@@ -307,11 +336,11 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         const invocationKind = call.constructorInvocationKind
           ?? (call.name === 'this' ? 'this-delegation'
             : call.receiver ? 'qualified-super-initialization' : 'super-initialization');
-        const targetType = invocationKind === 'this-delegation'
-          ? owner
-          : owner?.superClass ? resolveReceiverType(source, owner.superClass, sources).type : null;
+        const parentResolution = invocationKind === 'this-delegation' || !owner?.superClass
+          ? { type: null, ambiguous: false }
+          : resolveReceiverType(source, owner.superClass, sources);
+        const targetType = invocationKind === 'this-delegation' ? owner : parentResolution.type;
         if (invocationKind !== 'this-delegation' && owner?.superClass) {
-          const parentResolution = resolveReceiverType(source, owner.superClass, sources);
           if (parentResolution.ambiguous) reason = 'ambiguous-type-receiver';
         }
         if (!targetType && reason !== 'ambiguous-type-receiver') {
@@ -319,9 +348,15 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         } else if (targetType) {
           candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
-            && (invocationKind !== 'this-delegation' || declaration.id !== caller.id)
             && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
             && argumentTypesAreCompatible(call, declaration.signature)));
+          if (candidates.length === 0 && invocationKind !== 'this-delegation'
+            && targetType.kind === 'classDeclaration'
+            && call.argumentCount === 0 && call.argumentTypes?.length === 0
+            && hasCompleteArgumentTypeEvidence(call)) {
+            const implicit = implicitConstructors.find(item => item.ownerId === targetType.id);
+            if (implicit) candidates = [implicit];
+          }
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
             if (!hasCompleteArgumentTypeEvidence(call)) {
@@ -377,6 +412,40 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         ...(constructorInvocationKind === undefined ? {} : { constructorInvocationKind }),
       });
     }
+  }
+
+  // A cycle in resolved this(...) edges is a compile-time-invalid constructor delegation chain.
+  // Downgrade every participating edge rather than presenting the cycle as a valid call path.
+  const delegationEdges = new Map(edges
+    .filter(edge => edge.resolution === 'resolved' && edge.constructorInvocationKind === 'this-delegation' && edge.targetId)
+    .map(edge => [edge.sourceId, edge]));
+  const inspected = new Set<string>();
+  const cyclicEdges = new Set<JavaCallGraphEdge>();
+  for (const start of delegationEdges.keys()) {
+    if (inspected.has(start)) continue;
+    const pathNodes: string[] = [];
+    const pathEdges: JavaCallGraphEdge[] = [];
+    const positions = new Map<string, number>();
+    let current: string | undefined = start;
+    while (current && delegationEdges.has(current) && !inspected.has(current)) {
+      const cycleStart = positions.get(current);
+      if (cycleStart !== undefined) {
+        for (const edge of pathEdges.slice(cycleStart)) cyclicEdges.add(edge);
+        break;
+      }
+      positions.set(current, pathNodes.length);
+      pathNodes.push(current);
+      const edge = delegationEdges.get(current)!;
+      pathEdges.push(edge);
+      current = edge.targetId ?? undefined;
+    }
+    for (const nodeId of pathNodes) inspected.add(nodeId);
+  }
+  for (const edge of cyclicEdges) {
+    edge.candidateTargetId = edge.targetId;
+    edge.targetId = null;
+    edge.resolution = 'unresolved';
+    edge.reason = 'cyclic-constructor-delegation';
   }
 
   return {
