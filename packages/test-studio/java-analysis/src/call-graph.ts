@@ -573,8 +573,19 @@ function runtimeDispatchTargets(
       for (const method of candidateSource.declarations) {
         if (method.kind !== 'methodDeclaration' || method.ownerId !== type.id
           || method.name !== target.name || method.isStatic || method.modifiers.includes('private')) continue;
+        // Package-private methods are not overridden across package boundaries.
+        const basePackage = sources.find(item => item.declarations.some(declaration => declaration.id === baseOwner.id))?.packageName ?? '';
+        const candidatePackage = candidateSource.packageName ?? '';
+        const baseIsPackagePrivate = !target.modifiers.some(modifier =>
+          modifier === 'public' || modifier === 'protected' || modifier === 'private');
+        if (baseIsPackagePrivate && basePackage !== candidatePackage) continue;
         const parameters = signatureParameterTypes(method.signature);
-        if (parameters && erasedParameterKey(parameters) === baseKey) result.add(method.id);
+        if (!parameters || erasedParameterKey(parameters) !== baseKey) continue;
+        // A selected override must have the same return type or a provable covariant return.
+        if (target.type && method.type && normalizeTypeName(target.type) !== normalizeTypeName(method.type)
+          && referenceDistance(source, method.type, target.type, sources) === null) continue;
+        if ((target.type && !method.type) || (!target.type && method.type)) continue;
+        result.add(method.id);
       }
     }
   }
