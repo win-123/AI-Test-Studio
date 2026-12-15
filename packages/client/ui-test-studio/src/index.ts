@@ -66,6 +66,7 @@ let activeUiStepGenerations = 0
 const activeUiStepGenerationScenarioIds = new Set<string>()
 const activeUiRecordingProjects = new Map<string, string>()
 const activePerformanceRuns = new Map<string, AbortController>()
+const activeUiAutomationRuns = new Map<string, { projectId: string; controller: AbortController }>()
 const completedPerformanceRuns = new Map<string, Awaited<ReturnType<typeof runPerformanceProcess>>>()
 const performanceRunLogs = new Map<string, { nextId: number; events: Array<{ id: number; stream: 'stdout' | 'stderr' | 'system'; text: string; at: string }> }>()
 const MAX_PERFORMANCE_LOG_EVENTS = 500
@@ -1613,7 +1614,8 @@ export async function apply(ctx: Context): Promise<void> {
     const knownSecrets = new Set<string>()
     try {
       const value = await readJson(request)
-      if (!isRecord(value) || typeof value.assetRevisionId !== 'string' || value.captureTrace !== undefined && typeof value.captureTrace !== 'boolean') return jsonError('assetRevisionId and an optional captureTrace flag are required.')
+      if (!isRecord(value) || typeof value.assetRevisionId !== 'string' || value.captureTrace !== undefined && typeof value.captureTrace !== 'boolean'
+        || value.runId !== undefined && (typeof value.runId !== 'string' || !/^uir-[a-f0-9-]{36}$/.test(value.runId))) return jsonError('assetRevisionId, an optional valid runId, and an optional captureTrace flag are required.')
       const asset = ui_automation_assets.get(value.assetRevisionId)
       if (!asset) return jsonError('UI automation asset revision was not found.', 404)
       if (asset.reviewStatus !== 'approved') return jsonError('Only an approved UI automation revision can be executed.', 409)
@@ -1624,13 +1626,17 @@ export async function apply(ctx: Context): Promise<void> {
       if (!project.workspacePath) return jsonError('Select and authorize a workspace for this project before running UI automation.', 409)
       const policy = hostPolicy()
       if (!policy.allowedOrigins.length) return jsonError('UI automation is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.', 403)
+      const runId = typeof value.runId === 'string' ? value.runId : `uir-${randomUUID()}`
+      if (activeUiAutomationRuns.has(runId) || ui_automation_runs.get(runId)) return jsonError('UI automation run id already exists.', 409)
       const controller = new AbortController()
+      activeUiAutomationRuns.set(runId, { projectId: asset.projectId, controller })
       abort = () => controller.abort(request.signal.reason)
       request.signal.addEventListener('abort', abort, { once: true })
       if (request.signal.aborted) abort()
       let result: Awaited<ReturnType<typeof executeUiAutomationAsset>>
       try {
         result = await executeUiAutomationAsset(asset, {
+          runId,
           workspaceRoot: project.workspacePath,
           allowedOrigins: policy.allowedOrigins,
           allowHttp: policy.allowHttp ?? false,
@@ -1647,6 +1653,7 @@ export async function apply(ctx: Context): Promise<void> {
         })
       } finally {
         if (abort) request.signal.removeEventListener('abort', abort)
+        activeUiAutomationRuns.delete(runId)
       }
       const safeResult = JSON.parse(redactKnownSecretValues(JSON.stringify(result), knownSecrets)) as typeof result
       const run = uiAutomationRunSchema.parse({
@@ -1663,6 +1670,23 @@ export async function apply(ctx: Context): Promise<void> {
       if (abort) request.signal.removeEventListener('abort', abort)
     }
   }), 'ai-test-studio: local Playwright execution')
+
+  ctx.effect(() => register('/api/test-studio/ui-automation/runs/cancel', ['POST'], async request => {
+    try {
+      const value = await readJson(request)
+      if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.runId !== 'string'
+        || !/^uir-[a-f0-9-]{36}$/.test(value.runId)) return jsonError('projectId and a valid UI automation runId are required.')
+      const project = projects.get(value.projectId)
+      if (!project) return jsonError('Project was not found.', 404)
+      const active = activeUiAutomationRuns.get(value.runId)
+      if (!active || active.projectId !== value.projectId) return jsonError('Active UI automation run was not found for this project.', 404)
+      if (active.controller.signal.aborted) return jsonError('UI automation run cancellation was already requested.', 409)
+      active.controller.abort(new DOMException('Cancelled by user.', 'AbortError'))
+      return Response.json({ cancellationRequested: true, runId: value.runId }, { headers: { 'cache-control': 'no-store' } })
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : 'Unable to cancel UI automation run.')
+    }
+  }), 'ai-test-studio: project-scoped UI automation cancellation')
 
   ctx.effect(() => register('/api/test-studio/ui-automation/runs', ['GET'], async request => {
     try {
