@@ -7,6 +7,8 @@ export interface JavaFieldAccessFact {
   methodName: string
   methodQualifiedName: string
   ownerQualifiedName: string | null
+  /** Stable parser declaration identity when the field declaration is uniquely resolved. */
+  fieldDeclarationId?: string
   receiverExpression: string
   receiverType?: string
   /** Static allocation-site key; this does not prove runtime object identity. */
@@ -154,6 +156,7 @@ export function extractJavaFieldAccessFacts(
       let receiverExpression = ''
       let fieldName = ''
       let implicitFieldOwner: string | undefined
+      let resolvedFieldDeclarationId: string | undefined
       let implicitFieldIsInherited = false
 
       if (implicit) {
@@ -171,6 +174,7 @@ export function extractJavaFieldAccessFacts(
         if (declaredHere.length > 1) continue
         if (declaredHere.length === 1) {
           implicitFieldOwner = owner.qualifiedName
+          resolvedFieldDeclarationId = declaredHere[0]!.id
         } else {
           let currentType = owner
           const visited = new Set<string>([owner.id])
@@ -193,6 +197,7 @@ export function extractJavaFieldAccessFacts(
           const declaringType = allDeclarations.find(item => item.id === inheritedField!.ownerId)
           if (!declaringType) continue
           implicitFieldOwner = declaringType.qualifiedName
+          resolvedFieldDeclarationId = inheritedField.id
           implicitFieldIsInherited = true
         }
         if ((method.parameterNames ?? []).includes(fieldName)) continue
@@ -235,13 +240,15 @@ export function extractJavaFieldAccessFacts(
         const declaringType = allDeclarations.find(item => item.id === resolvedSuperField!.ownerId)
         if (!declaringType) continue
         implicitFieldOwner = declaringType.qualifiedName
+        resolvedFieldDeclarationId = resolvedSuperField.id
         implicitFieldIsInherited = true
       }
 
       if (!implicit && receiverExpression === 'this') {
-        const currentFields = source.declarations.filter(item =>
+        const currentFields = allDeclarations.filter(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName)
         if (currentFields.length > 1) continue
+        if (currentFields.length === 1) resolvedFieldDeclarationId = currentFields[0]!.id
         if (currentFields.length === 0) {
           let currentType = owner
           const visited = new Set<string>([owner.id])
@@ -265,6 +272,7 @@ export function extractJavaFieldAccessFacts(
             const declaringType = allDeclarations.find(item => item.id === inheritedField!.ownerId)
             if (!declaringType) continue
             implicitFieldOwner = declaringType.qualifiedName
+            resolvedFieldDeclarationId = inheritedField.id
             implicitFieldIsInherited = true
           }
         }
@@ -329,6 +337,7 @@ export function extractJavaFieldAccessFacts(
               if (declaringType) {
                 receiverType = targetType.qualifiedName
                 resolvedOwner = declaringType.qualifiedName
+                resolvedFieldDeclarationId = targetField.id
                 objectInstanceId = instance.creationCallSiteId
                 resolvedLocalObject = true
               }
@@ -343,6 +352,7 @@ export function extractJavaFieldAccessFacts(
         methodName: method.name,
         methodQualifiedName: method.qualifiedName,
         ownerQualifiedName: resolvedLocalObject ? resolvedOwner : (implicitFieldOwner ?? owner.qualifiedName),
+        ...(resolvedFieldDeclarationId === undefined ? {} : { fieldDeclarationId: resolvedFieldDeclarationId }),
         receiverExpression: implicit ? 'this (implicit)' : receiverExpression,
         ...(receiverType === undefined ? {} : { receiverType }),
         ...(objectInstanceId === undefined ? {} : { objectInstanceId, objectIdentity: 'allocation-site-only' as const }),
