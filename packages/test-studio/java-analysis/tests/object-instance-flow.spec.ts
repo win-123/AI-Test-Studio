@@ -351,4 +351,93 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([foreignPackageOnly])).toEqual([])
   })
 
+
+  it('resolves explicitly imported types and interface chains across source files', () => {
+    const controller = {
+      ...source,
+      imports: [
+        { name: 'com.impl.ChildService', isStatic: false, isWildcard: false,
+          range: { startOffset: 1, endOffset: 30, startLine: 1, endLine: 1 } },
+        { name: 'com.contract.BaseContract', isStatic: false, isWildcard: false,
+          range: { startOffset: 31, endOffset: 62, startLine: 2, endLine: 2 } },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'ChildService' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!, declaredType: 'BaseContract',
+        expression: 'service = new ChildService()' }],
+    }
+    const implementation: JavaParsedSource = {
+      ...source,
+      path: 'src/com/impl/ChildService.java',
+      packageName: 'com.impl',
+      imports: [{ name: 'com.contract.ChildContract', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 35, startLine: 1, endLine: 1 } }],
+      declarations: [{
+        id: 'child-service', kind: 'classDeclaration', name: 'ChildService', ownerId: null,
+        qualifiedName: 'com.impl.ChildService', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        interfaces: ['ChildContract'],
+        range: { startOffset: 40, endOffset: 120, startLine: 3, endLine: 9 },
+      }],
+      callSites: [], dataFlowFacts: [],
+    }
+    const contracts: JavaParsedSource = {
+      ...source,
+      path: 'src/com/contract/ChildContract.java',
+      packageName: 'com.contract',
+      imports: [],
+      declarations: [{
+        id: 'base-contract', kind: 'interfaceDeclaration', name: 'BaseContract', ownerId: null,
+        qualifiedName: 'com.contract.BaseContract', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+        range: { startOffset: 1, endOffset: 50, startLine: 1, endLine: 4 },
+      }, {
+        id: 'child-contract', kind: 'interfaceDeclaration', name: 'ChildContract', ownerId: null,
+        qualifiedName: 'com.contract.ChildContract', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+        interfaces: ['BaseContract'],
+        range: { startOffset: 55, endOffset: 110, startLine: 5, endLine: 8 },
+      }],
+      callSites: [], dataFlowFacts: [],
+    }
+
+    expect(traceJavaObjectInstanceFacts([controller, implementation, contracts])).toMatchObject([{
+      variableName: 'service', declaredType: 'BaseContract',
+      allocatedType: 'ChildService', bindingKind: 'allocation',
+    }])
+  })
+
+  it('keeps a wildcard-import type ambiguous when two imported packages declare the same simple name', () => {
+    const importingSource = {
+      ...source,
+      imports: [
+        { name: 'com.first.*', isStatic: false, isWildcard: true,
+          range: { startOffset: 1, endOffset: 20, startLine: 1, endLine: 1 } },
+        { name: 'com.second.*', isStatic: false, isWildcard: true,
+          range: { startOffset: 21, endOffset: 41, startLine: 2, endLine: 2 } },
+      ],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!, declaredType: 'ServiceContract' }],
+    }
+    const first: JavaParsedSource = {
+      ...source, path: 'src/com/first/ServiceContract.java', packageName: 'com.first',
+      declarations: [{
+        id: 'first-contract', kind: 'interfaceDeclaration', name: 'ServiceContract', ownerId: null,
+        qualifiedName: 'com.first.ServiceContract', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+        range: { startOffset: 1, endOffset: 40, startLine: 1, endLine: 3 },
+      }],
+      callSites: [], dataFlowFacts: [],
+    }
+    const second: JavaParsedSource = {
+      ...source, path: 'src/com/second/ServiceContract.java', packageName: 'com.second',
+      declarations: [{
+        id: 'second-contract', kind: 'interfaceDeclaration', name: 'ServiceContract', ownerId: null,
+        qualifiedName: 'com.second.ServiceContract', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+        range: { startOffset: 1, endOffset: 40, startLine: 1, endLine: 3 },
+      }],
+      callSites: [], dataFlowFacts: [],
+    }
+    expect(traceJavaObjectInstanceFacts([importingSource, first, second])).toEqual([])
+  })
+
 })
