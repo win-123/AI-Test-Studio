@@ -11,7 +11,7 @@ export type StoredJavaCoverageReport = {
   projectId: string
   reportName: string
   importedAt: string
-  reportFingerprint: string
+  reportFingerprint: string | null
   provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
   report: JavaCoverageReport
 }
@@ -65,7 +65,21 @@ export async function handleJavaCoverageRequest(request: Request, dependencies: 
   if (request.method === 'GET') {
     const projectId = new URL(request.url).searchParams.get('projectId')
     if (!projectId || !dependencies.getProject(projectId)) return errorResponse('A valid projectId is required.', 404)
-    return Response.json({ reports: dependencies.listReports(projectId) }, {
+    const reports = dependencies.listReports(projectId).map(record => ({
+      ...record,
+      reportFingerprint: typeof record.reportFingerprint === 'string' ? record.reportFingerprint : null,
+      provenance: record.provenance ?? {
+        format: 'jacoco-xml' as const, buildIdentity: 'unverified' as const, sourceIdentity: 'unverified' as const,
+      },
+      report: {
+        ...record.report,
+        packages: record.report.packages.map(pkg => ({
+          ...pkg,
+          classes: pkg.classes.map(cls => ({ ...cls, classId: typeof cls.classId === 'string' ? cls.classId : null })),
+        })),
+      },
+    }))
+    return Response.json({ reports }, {
       headers: { 'cache-control': 'no-store' },
     })
   }
