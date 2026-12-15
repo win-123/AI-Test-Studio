@@ -1117,4 +1117,42 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect((await retry.json() as { assets: Array<{ version: number }> }).assets).toMatchObject([{ version: 1 }])
   })
 
+  it('scopes durable import batch identifiers independently per project', async () => {
+    const { call } = await mountedRoutes()
+    const secondProjectId = 'api-history-batch-scope-project'
+    const firstProject = await call('/api/test-studio/projects', { id: projectId, name: 'Batch scope project A' })
+    const secondProject = await call('/api/test-studio/projects', { id: secondProjectId, name: 'Batch scope project B' })
+    expect(firstProject.status).toBe(200)
+    expect(secondProject.status).toBe(200)
+
+    const firstPayload = {
+      projectId, collectionId, sourceType: 'manual', batchId: 'shared-batch-id',
+      requests: [requestAsset(0, 'https://example.test/project-a')],
+    }
+    const secondPayload = {
+      projectId: secondProjectId, collectionId, sourceType: 'manual', batchId: 'shared-batch-id',
+      requests: [{
+        ...requestAsset(0, 'https://example.test/project-b'),
+        id: 'api-history-request-project-b',
+      }],
+    }
+    const firstImport = await call('/api/test-studio/api-request-assets', firstPayload)
+    const secondImport = await call('/api/test-studio/api-request-assets', secondPayload)
+    expect(firstImport.status).toBe(200)
+    expect(secondImport.status).toBe(200)
+
+    const firstReplay = await call('/api/test-studio/api-request-assets', firstPayload)
+    const secondReplay = await call('/api/test-studio/api-request-assets', secondPayload)
+    expect(firstReplay.status).toBe(200)
+    expect(secondReplay.status).toBe(200)
+    expect((await firstReplay.json() as { assets: Array<{ id: string; version: number; request: { url: string } }> }).assets)
+      .toMatchObject([{ id: assetId, version: 1, request: { url: 'https://example.test/project-a' } }])
+    expect((await secondReplay.json() as { assets: Array<{ id: string; version: number; request: { url: string } }> }).assets)
+      .toMatchObject([{
+        id: 'api-history-request-project-b',
+        version: 1,
+        request: { url: 'https://example.test/project-b' },
+      }])
+  })
+
 })
