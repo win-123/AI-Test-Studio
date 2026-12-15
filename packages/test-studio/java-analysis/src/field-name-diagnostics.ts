@@ -6,6 +6,7 @@ export type JavaFieldNameDiagnosticReason =
   | 'missing-field'
   | 'ambiguous-field'
   | 'inaccessible-field'
+  | 'unresolved-protected-receiver'
   | 'unresolved-owner'
   | 'unresolved-inheritance'
 
@@ -144,8 +145,10 @@ export function analyzeJavaFieldNameDiagnostics(
   const accesses = extractJavaFieldAccessFacts(sources)
   const visibility = analyzeJavaFieldAccessVisibilityDiagnostics(sources, accesses)
   for (const item of visibility) {
-    if (item.reason !== 'inaccessible-field') continue
-    const access = accesses.find(candidate => candidate.fieldDeclarationId === item.fieldDeclarationId
+    if (item.reason !== 'inaccessible-field' && item.reason !== 'unresolved-protected-receiver') continue
+    const accessId = item.id.split(':visibility:')[0]
+    const access = accesses.find(candidate => candidate.id === accessId
+      && candidate.fieldDeclarationId === item.fieldDeclarationId
       && candidate.sourcePath === item.sourcePath && candidate.fieldName === item.fieldName)
     if (!access) continue
     const parsedSource = sources.find(source => source.path === item.sourcePath)!
