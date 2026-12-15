@@ -15,7 +15,8 @@ export interface JavaFieldAccessFact {
   sourcePath: string
   startLine: number
   endLine: number
-  confidence: 'syntax-only' | 'declared-on-current-class' | 'resolved-local-object-instance'
+  confidence: 'syntax-only' | 'declared-on-current-class' | 'resolved-local-allocation-site'
+  objectIdentity?: 'allocation-site-only'
   evidence: 'tree-sitter-field-access' | 'tree-sitter-implicit-field-identifier' | 'local-allocation-site-and-field-declaration'
 }
 
@@ -142,13 +143,13 @@ export function extractJavaFieldAccessFacts(
         ownerQualifiedName: resolvedLocalObject ? resolvedOwner : owner.qualifiedName,
         receiverExpression: implicit ? 'this (implicit)' : receiverExpression,
         ...(receiverType === undefined ? {} : { receiverType }),
-        ...(objectInstanceId === undefined ? {} : { objectInstanceId }),
+        ...(objectInstanceId === undefined ? {} : { objectInstanceId, objectIdentity: 'allocation-site-only' as const }),
         fieldName,
         access,
         sourcePath: source.path,
         startLine: fact.range.startLine,
         endLine: fact.range.endLine,
-        confidence: resolvedLocalObject ? 'resolved-local-object-instance'
+        confidence: resolvedLocalObject ? 'resolved-local-allocation-site'
           : declaredOnCurrentClass ? 'declared-on-current-class' : 'syntax-only',
         evidence: resolvedLocalObject ? 'local-allocation-site-and-field-declaration'
           : implicit ? 'tree-sitter-implicit-field-identifier' : 'tree-sitter-field-access',
