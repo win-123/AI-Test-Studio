@@ -953,4 +953,42 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(blockedWorkflowDelete.status).toBe(503)
   })
 
+
+  it('replays a durable import batch receipt across restart and rejects key reuse with changed content', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Durable import idempotency' })).status).toBe(200)
+    const payload = {
+      projectId, collectionId, sourceType: 'manual', batchId: 'batch-replay-001',
+      requests: [requestAsset(0, 'https://example.test/idempotent?v=1')],
+    }
+    const first = await call('/api/test-studio/api-request-assets', payload)
+    expect(first.status).toBe(200)
+    const firstAssets = (await first.json() as { assets: Array<{ id: string; version: number }> }).assets
+    expect(firstAssets).toMatchObject([{ id: assetId, version: 1 }])
+
+    const retry = await call('/api/test-studio/api-request-assets', payload)
+    expect(retry.status).toBe(200)
+    expect((await retry.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
+
+    const changedPayload = {
+      ...payload,
+      requests: [requestAsset(0, 'https://example.test/idempotent?v=2')],
+    }
+    const keyReuse = await call('/api/test-studio/api-request-assets', changedPayload)
+    expect(keyReuse.status).toBe(409)
+
+    await close()
+    const reopened = await mountedRoutes(pool)
+    const afterRestart = await reopened.call('/api/test-studio/api-request-assets', payload)
+    expect(afterRestart.status).toBe(200)
+    expect((await afterRestart.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
+
+    const history = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    expect(history.status).toBe(200)
+    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+  })
+
 })
