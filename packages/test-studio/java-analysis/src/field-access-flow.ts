@@ -21,6 +21,75 @@ export interface JavaFieldAccessFact {
   evidence: 'tree-sitter-field-access' | 'tree-sitter-implicit-field-identifier' | 'local-allocation-site-and-field-declaration'
 }
 
+export interface JavaFieldAccessResolutionDiagnostic {
+  id: string
+  sourcePath: string
+  typeQualifiedName: string
+  superTypeName: string
+  reason: 'missing-superclass' | 'ambiguous-superclass' | 'cyclic-superclass'
+  confidence: 'candidate'
+}
+
+/**
+ * Reports inheritance edges that cannot be safely resolved. This is a static
+ * source-set diagnostic; it does not attempt classpath or runtime resolution.
+ */
+export function analyzeJavaFieldAccessResolutionDiagnostics(
+  sources: readonly JavaParsedSource[],
+): JavaFieldAccessResolutionDiagnostic[] {
+  const declarations = sources.flatMap(source => source.declarations)
+  const typeKinds = ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration']
+  const types = declarations.filter(item => typeKinds.includes(item.kind))
+  const output: JavaFieldAccessResolutionDiagnostic[] = []
+  for (const source of sources) {
+    for (const type of source.declarations.filter(item => typeKinds.includes(item.kind))) {
+      const visited = new Set<string>([type.id])
+      let current = type
+      while (current.superClass) {
+        const name = current.superClass.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+        const simple = name.split('.').pop()!
+        let matches = types.filter(item => item.qualifiedName === name)
+        if (!name.includes('.')) {
+          const explicit = source.imports.filter(item => !item.isStatic && !item.isWildcard
+            && item.name.split('.').pop() === simple)
+          if (explicit.length) {
+            const imported = new Set(explicit.map(item => item.name))
+            matches = types.filter(item => imported.has(item.qualifiedName))
+          } else {
+            const samePackage = types.filter(item =>
+              item.qualifiedName === (source.packageName ? source.packageName + '.' : '') + simple)
+            if (samePackage.length) matches = samePackage
+            else {
+              const wildcard = source.imports.filter(item => !item.isStatic && item.isWildcard)
+                .map(item => item.name.replace(/\\.\\*$/, ''))
+              const onDemand = types.filter(item => wildcard.some(pkg => item.qualifiedName === pkg + '.' + simple))
+              matches = onDemand.length ? onDemand : types.filter(item => item.name === simple)
+            }
+          }
+        }
+        const reason = matches.length === 0 ? 'missing-superclass'
+          : matches.length > 1 ? 'ambiguous-superclass' : undefined
+        if (reason) {
+          output.push({ id: type.id + ':super:' + current.id, sourcePath: source.path,
+            typeQualifiedName: type.qualifiedName, superTypeName: current.superClass,
+            reason, confidence: 'candidate' })
+          break
+        }
+        const parent = matches[0]!
+        if (visited.has(parent.id)) {
+          output.push({ id: type.id + ':cycle:' + parent.id, sourcePath: source.path,
+            typeQualifiedName: type.qualifiedName, superTypeName: current.superClass,
+            reason: 'cyclic-superclass', confidence: 'candidate' })
+          break
+        }
+        visited.add(parent.id)
+        current = parent
+      }
+    }
+  }
+  return output
+}
+
 /**
  * Extract field accesses and resolve simple local receivers only when a unique
  * constructor allocation site (or live simple local alias) and a unique matching
