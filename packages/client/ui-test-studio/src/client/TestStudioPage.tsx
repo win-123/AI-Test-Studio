@@ -2463,7 +2463,7 @@ type JavaCoverageReportView = {
   }
 }
 type JavaCoverageReportRecord = {
-  id: string; projectId: string; reportName: string; importedAt: string; reportFingerprint: string
+  id: string; projectId: string; reportName: string; importedAt: string; reportFingerprint: string | null
   provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
   report: JavaCoverageReportView
 }
@@ -2761,7 +2761,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <p className={css.apiStatus}>{coverageStatus}</p>
       {selectedCoverage && <>
         <p className={css.apiStatus} role="note">来源边界：此报告确实来自导入的 JaCoCo XML，但未携带可验证的构建 / 源码身份。方法名、描述符和源码位置匹配仅表示结构性关联，不足以证明覆盖率是在当前这份源码上执行得到。生成的缺口建议必须人工核对构建版本。</p>
-        <p className={css.apiStatus}>报告 SHA-256：{selectedCoverage.reportFingerprint} · 含 class ID 的类：{selectedCoverage.report.packages.flatMap(pkg => pkg.classes).filter(item => item.classId !== null).length} / {selectedCoverage.report.packages.flatMap(pkg => pkg.classes).length}。Class ID 可用于与相同 JaCoCo / class 文件证据交叉核对，但不是源码指纹。</p>
+        <p className={css.apiStatus}>报告 SHA-256：{selectedCoverage.reportFingerprint ?? '历史报告未保存原始 XML 指纹'} · 含 class ID 的类：{selectedCoverage.report.packages.flatMap(pkg => pkg.classes).filter(item => typeof item.classId === 'string').length} / {selectedCoverage.report.packages.flatMap(pkg => pkg.classes).length}。Class ID 可用于与相同 JaCoCo / class 文件证据交叉核对，但不是源码指纹。</p>
         <div className={css.performanceMetricGrid}>
           <article><small>行覆盖率</small><strong>{selectedCoverage.report.totals.lines?.percentage == null ? (selectedCoverage.report.totals.lines ? '—' : '未提供') : `${selectedCoverage.report.totals.lines.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.lines ? `覆盖 ${selectedCoverage.report.totals.lines.covered} / ${selectedCoverage.report.totals.lines.total}` : '报告未包含行计数器'}</small></article>
           <article><small>分支覆盖率</small><strong>{selectedCoverage.report.totals.branches?.percentage == null ? (selectedCoverage.report.totals.branches ? '—' : '未提供') : `${selectedCoverage.report.totals.branches.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.branches ? `覆盖 ${selectedCoverage.report.totals.branches.covered} / ${selectedCoverage.report.totals.branches.total}` : '报告未包含分支计数器'}</small></article>
