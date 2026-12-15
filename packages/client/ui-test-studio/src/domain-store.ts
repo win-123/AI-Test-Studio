@@ -299,7 +299,8 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
-  * Version 15 adds durable API import batch idempotency receipts.\n * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.
+  * Version 15 adds durable API import batch idempotency receipts.
+ * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.
  * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
  * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
