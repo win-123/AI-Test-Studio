@@ -9,6 +9,7 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as applyTestStudio } from '../src/index.js'
+import { apiTestStudioDomain } from '../src/domain-store.js'
 
 const { replayHttpRequestMock } = vi.hoisted(() => ({
   replayHttpRequestMock: vi.fn(),
@@ -63,13 +64,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
-async function mountedRoutes() {
+async function mountedRoutes(storageRoot?: string) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Storage)
 
-  const root = await mkdtemp(join(tmpdir(), 'ai-test-studio-route-race-'))
-  roots.push(root)
+  const root = storageRoot ?? await mkdtemp(join(tmpdir(), 'ai-test-studio-route-race-'))
+  if (!storageRoot) roots.push(root)
   const backend = new JsonStorageBackend(root)
   const unregisterBackend = ctx.storage.backend.register('json', backend)
   const unregisterBackendService = ctx.provide(storageBackendServiceKey('json'), backend)
@@ -107,12 +108,22 @@ async function mountedRoutes() {
   })
   await studioFiber.await()
 
-  cleanups.push(() => { unregisterCredentials(); unregisterAgents() })
-  cleanups.push(async () => { unregisterBackend(); unregisterBackendService(); await backend.close() })
-  cleanups.push(() => { unmountDomain(); unregisterDomain() })
-  cleanups.push(async () => { await domains.closeAll() })
-  cleanups.push(async () => { await connectionFiber.dispose() })
-  cleanups.push(async () => { await studioFiber.dispose() })
+  let stopped = false
+  const shutdown = async () => {
+    if (stopped) return
+    stopped = true
+    await studioFiber.dispose()
+    await connectionFiber.dispose()
+    unmountDomain()
+    unregisterDomain()
+    await domains.closeAll()
+    unregisterBackend()
+    unregisterBackendService()
+    await backend.close()
+    unregisterCredentials()
+    unregisterAgents()
+  }
+  cleanups.push(shutdown)
 
   const shared = connection.createSharedFetchHandler('/api')
   async function call(path: string, body?: unknown, method = 'POST'): Promise<Response> {
@@ -127,6 +138,15 @@ async function mountedRoutes() {
   return {
     call,
     workspaceRoot: root,
+    shutdown,
+    async seedUiAutomationRun(id: string, value: unknown) {
+      const domain = await domains.open(apiTestStudioDomain)
+      await domain.table('ui_automation_runs').put(id, value as never)
+    },
+    async seedApiExecution(id: string, value: unknown) {
+      const domain = await domains.open(apiTestStudioDomain)
+      await domain.table('executions').put(id, value as never)
+    },
     failCredentialReads(value: boolean) { failCredentialReads = value },
   }
 }
@@ -152,6 +172,153 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('keeps the unified report center available when one project UI run record is corrupt', async () => {
+    const host = await mountedRoutes()
+    const { call, seedUiAutomationRun } = host
+    expect((await call('/api/test-studio/projects', { id: 'report-corrupt-project', name: 'Report project' })).status).toBe(200)
+    expect((await call('/api/test-studio/projects', { id: 'report-other-project', name: 'Other project' })).status).toBe(200)
+    await seedUiAutomationRun('broken-report-run', {
+      id: 'broken-report-run',
+      projectId: 'report-corrupt-project',
+      status: 'passed',
+      startedAt: new Date().toISOString(),
+      // Deliberately omit the required run fields to model a damaged persisted record.
+    })
+    await seedUiAutomationRun('other-broken-report-run', {
+      id: 'other-broken-report-run',
+      projectId: 'report-other-project',
+      status: 'failed',
+    })
+
+    const response = await call('/api/test-studio/reports?projectId=report-corrupt-project', undefined, 'GET')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      reports: [],
+      skippedCorruptUiRuns: 1,
+      availableCategories: ['ui', 'api', 'performance'],
+    })
+  })
+
+  it('isolates corrupt API and performance records and paginates the unified report list', async () => {
+    const host = await mountedRoutes()
+    const { call, workspaceRoot, seedApiExecution } = host
+    const workspace = join(workspaceRoot, 'report-workspace')
+    await mkdir(workspace, { recursive: true })
+    expect((await call('/api/test-studio/projects', { id: 'report-mixed-project', name: 'Mixed report project' })).status).toBe(200)
+    expect((await call('/api/test-studio/projects/workspace', { projectId: 'report-mixed-project', workspacePath: workspace })).status).toBe(200)
+    await seedApiExecution('broken-api-report-run', {
+      id: 'broken-api-report-run',
+      projectId: 'report-mixed-project',
+      status: 'passed',
+    })
+    const performanceDirectory = join(workspace, '.ai-test-studio', 'artifacts', 'performance', 'report-run-00000001')
+    await mkdir(performanceDirectory, { recursive: true })
+    await writeFile(join(performanceDirectory, 'report.json'), JSON.stringify({
+      schemaVersion: 1,
+      projectId: 'report-mixed-project',
+      run: { id: 'broken-performance-run', status: 'passed', startedAt: new Date().toISOString() },
+    }), 'utf8')
+
+    const response = await call('/api/test-studio/reports?projectId=report-mixed-project&offset=0&limit=1', undefined, 'GET')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      reports: [],
+      total: 0,
+      offset: 0,
+      limit: 1,
+      hasMore: false,
+      skippedCorruptApiRuns: 1,
+      skippedCorruptPerformanceReports: 1,
+    })
+    expect((await call('/api/test-studio/reports?projectId=report-mixed-project&offset=-1', undefined, 'GET')).status).toBe(400)
+    expect((await call('/api/test-studio/reports?projectId=report-mixed-project&limit=101', undefined, 'GET')).status).toBe(400)
+  })
+
+  it('restores UI automation history, immutable snapshot and evidence after Host restart', async () => {
+    const firstHost = await mountedRoutes()
+    const { call, workspaceRoot } = firstHost
+    const workspace = join(workspaceRoot, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const runId = 'uir-11111111-1111-4111-8111-111111111111'
+    const startedAt = new Date().toISOString()
+    const evidencePath = `.ai-test-studio/artifacts/ui/${runId}/step-1.png`
+    const screenshot = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://restart.example.test'
+
+    try {
+      expect((await call('/api/test-studio/projects', { id: 'restart-project', name: 'Restart project' })).status).toBe(200)
+      expect((await call('/api/test-studio/projects/workspace', { projectId: 'restart-project', workspacePath: workspace })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios', {
+        id: 'restart-scenario', projectId: 'restart-project', title: 'Restart scenario',
+        scenarioType: 'ui', steps: [{ id: 'open-page', kind: 'navigate', title: 'Open page', target: 'https://restart.example.test/' }],
+      })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios/review', {
+        id: 'restart-scenario', expectedVersion: 1, reviewStatus: 'approved',
+      })).status).toBe(200)
+      const asset = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'restart-asset', projectId: 'restart-project', scenarioId: 'restart-scenario',
+        name: 'Restart snapshot', steps: [{ id: 'open-page', kind: 'navigate', title: 'Original step', target: 'https://restart.example.test/' }],
+      })
+      expect(asset.status).toBe(200)
+      const review = await call('/api/test-studio/ui-automation/assets/review', {
+        assetId: 'restart-asset', expectedVersion: 1, reviewStatus: 'approved',
+      })
+      expect(review.status).toBe(200)
+      const reviewed = await review.json() as { asset: { id: string } }
+
+      uiAutomationExecutionMock.mockImplementationOnce(async (_asset, options) => {
+        const directory = join(options.workspaceRoot, '.ai-test-studio', 'artifacts', 'ui', runId)
+        await mkdir(directory, { recursive: true })
+        await writeFile(join(directory, 'step-1.png'), screenshot)
+        return {
+          id: runId, status: 'passed', startedAt, finishedAt: startedAt, durationMs: 7,
+          total: 1, passed: 1, failed: 0, message: 'Restart persistence test passed',
+          evidence: [{ kind: 'screenshot', path: evidencePath, createdAt: startedAt }],
+          events: [{ type: 'step_passed', stepId: 'open-page', message: 'Original step completed' }],
+        }
+      })
+      const execution = await call('/api/test-studio/ui-automation/execute', {
+        assetRevisionId: reviewed.asset.id, runId,
+      })
+      expect(execution.status).toBe(200)
+      expect((await execution.json() as { run: { assetSnapshot: { steps: Array<{ title: string }> } } }).run.assetSnapshot.steps[0].title).toBe('Original step')
+
+      const storageRoot = firstHost.workspaceRoot
+      await firstHost.shutdown()
+
+      const restartedHost = await mountedRoutes(storageRoot)
+      const history = await restartedHost.call('/api/test-studio/ui-automation/runs?projectId=restart-project', undefined, 'GET')
+      expect(history.status).toBe(200)
+      const historyBody = await history.json() as { runs: Array<{ id: string; assetVersion: number; assetSnapshot: { name: string; steps: Array<{ title: string }> } }>; skippedCorruptRecords: number }
+      expect(historyBody.skippedCorruptRecords).toBe(0)
+      expect(historyBody.runs).toHaveLength(1)
+      expect(historyBody.runs[0]).toMatchObject({
+        id: runId, assetVersion: 1,
+        assetSnapshot: { name: 'Restart snapshot', steps: [{ title: 'Original step' }] },
+      })
+
+      const detail = await restartedHost.call(`/api/test-studio/ui-automation/runs/item?id=${runId}`, undefined, 'GET')
+      expect(detail.status).toBe(200)
+      expect((await detail.json() as { run: { assetRevisionId: string; events: Array<{ message: string }> } }).run).toMatchObject({
+        assetRevisionId: reviewed.asset.id,
+        events: [{ message: 'Original step completed' }],
+      })
+
+      const evidence = await restartedHost.call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(evidencePath)}`, undefined, 'GET')
+      if (fsConstants.O_NOFOLLOW === undefined) {
+        expect(evidence.status).toBe(501)
+      } else {
+        expect(evidence.status).toBe(200)
+        expect([...new Uint8Array(await evidence.arrayBuffer())]).toEqual([...screenshot])
+      }
+    } finally {
+      uiAutomationExecutionMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
   it('redacts UI automation execution results and run history when a secret is resolved', async () => {
     const { call, workspaceRoot } = await mountedRoutes()
     const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
@@ -236,6 +403,7 @@ describe('Secret-reference mutation HTTP routes', () => {
       const historyText = await history.text()
       expect(historyText).not.toContain(secretValue)
       expect(historyText).toContain('[REDACTED]')
+      expect(JSON.parse(historyText).runs[0]).toMatchObject({ assetRevisionId: 'ui-secret-asset-v1', assetVersion: 1, assetSnapshot: { name: 'Secret sign in' } })
 
       const detail = await call(`/api/test-studio/ui-automation/runs/item?id=${runId}`, undefined, 'GET')
       expect(detail.status).toBe(200)
@@ -571,6 +739,105 @@ describe('Secret-reference mutation HTTP routes', () => {
       const state = await secretExistsResponse.json() as { secrets: Array<{ id: string }> }
       const secretExists = state.secrets.some(item => item.id === id)
       expect(asset?.steps.some(step => step.secretRef === id) ?? false).toBe(secretExists)
+    }
+  })
+
+  it('cancels an active UI automation run only from its owning project and persists the cancelled terminal record', async () => {
+    const { call, workspaceRoot } = await mountedRoutes()
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://ui.example.test'
+    const runId = 'uir-00000000-0000-4000-8000-000000000001'
+    let notifyStarted!: () => void
+    const started = new Promise<void>(resolve => { notifyStarted = resolve })
+    uiAutomationExecutionMock.mockImplementationOnce(async (asset, options) => {
+      notifyStarted()
+      await new Promise<void>(resolve => {
+        if (options.signal.aborted) return resolve()
+        options.signal.addEventListener('abort', () => resolve(), { once: true })
+      })
+      const now = new Date().toISOString()
+      return {
+        id: options.runId, status: 'cancelled', startedAt: now, finishedAt: now, durationMs: 1,
+        total: asset.steps.length, passed: 0, failed: 0, message: 'Execution cancelled by user.',
+        evidence: [], events: [{ type: 'run_finished', status: 'cancelled', total: asset.steps.length, passed: 0, failed: 0 }],
+      }
+    })
+
+    try {
+      expect((await call('/api/test-studio/projects', { id: 'ui-cancel-project', name: 'UI cancel project' })).status).toBe(200)
+      expect((await call('/api/test-studio/projects', { id: 'ui-cancel-other', name: 'Other project' })).status).toBe(200)
+      expect((await call('/api/test-studio/projects/workspace', {
+        projectId: 'ui-cancel-project', workspacePath: workspaceRoot,
+      })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios', {
+        id: 'ui-cancel-scenario', projectId: 'ui-cancel-project', title: 'Cancel flow',
+        scenarioType: 'ui', steps: [{ id: 'open', kind: 'navigate', title: 'Open', target: 'https://ui.example.test/' }],
+      })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios/review', {
+        id: 'ui-cancel-scenario', expectedVersion: 1, reviewStatus: 'approved',
+      })).status).toBe(200)
+
+      const invalid = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-cancel-asset', projectId: 'ui-cancel-project', scenarioId: 'ui-cancel-scenario',
+        name: 'Invalid steps', steps: [{ id: 'bad', kind: 'navigate', title: 'Missing URL' }],
+      })
+      expect(invalid.status).toBe(422)
+
+      const duplicateIds = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-cancel-asset', projectId: 'ui-cancel-project', scenarioId: 'ui-cancel-scenario',
+        name: 'Duplicate step IDs', steps: [
+          { id: 'same', kind: 'navigate', title: 'Open one', url: 'https://ui.example.test/one' },
+          { id: 'same', kind: 'navigate', title: 'Open two', url: 'https://ui.example.test/two' },
+        ],
+      })
+      expect(duplicateIds.status).toBe(422)
+
+      const saved = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-cancel-asset', projectId: 'ui-cancel-project', scenarioId: 'ui-cancel-scenario',
+        name: 'Cancelable flow', steps: [{ id: 'open', kind: 'navigate', title: 'Open', url: 'https://ui.example.test/' }],
+      })
+      expect(saved.status).toBe(200)
+      const reviewed = await call('/api/test-studio/ui-automation/assets/review', {
+        assetId: 'ui-cancel-asset', expectedVersion: 1, reviewStatus: 'approved',
+      })
+      expect(reviewed.status).toBe(200)
+      const revisionId = (await reviewed.json() as { asset: { id: string } }).asset.id
+
+      const execution = call('/api/test-studio/ui-automation/execute', { assetRevisionId: revisionId, runId })
+      await started
+      const wrongProject = await call('/api/test-studio/ui-automation/runs/cancel', {
+        projectId: 'ui-cancel-other', runId,
+      })
+      expect(wrongProject.status).toBe(404)
+
+      const cancelled = await call('/api/test-studio/ui-automation/runs/cancel', {
+        projectId: 'ui-cancel-project', runId,
+      })
+      expect(cancelled.status).toBe(200)
+      expect(await cancelled.json()).toMatchObject({ cancellationRequested: true, runId })
+
+      const executionResponse = await execution
+      expect(executionResponse.status).toBe(200)
+      const executionBody = await executionResponse.json() as { run: { status: string; failed: number; passed: number; id: string } }
+      expect(executionBody.run).toMatchObject({
+        id: runId, status: 'cancelled', passed: 0, failed: 0,
+        assetId: 'ui-cancel-asset', assetRevisionId: revisionId, assetVersion: 1,
+        assetSnapshot: { name: 'Cancelable flow', version: 1, steps: [{ id: 'open', kind: 'navigate', title: 'Open', url: 'https://ui.example.test/' }] },
+      })
+
+      const history = await call('/api/test-studio/ui-automation/runs?projectId=ui-cancel-project', undefined, 'GET')
+      expect(history.status).toBe(200)
+      expect((await history.json() as { runs: Array<{ id: string; status: string; assetRevisionId: string; assetVersion: number }> }).runs)
+        .toContainEqual(expect.objectContaining({ id: runId, status: 'cancelled', assetRevisionId: revisionId, assetVersion: 1 }))
+
+      const afterFinish = await call('/api/test-studio/ui-automation/runs/cancel', {
+        projectId: 'ui-cancel-project', runId,
+      })
+      expect(afterFinish.status).toBe(404)
+    } finally {
+      uiAutomationExecutionMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
     }
   })
 

@@ -43,6 +43,20 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('distinguishes a confirmed zero-argument method from incomplete parameter metadata', () => {
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [
+        { kind: 'classDeclaration', name: 'PaymentController', range: range(0, source.content.length), children: [
+          { kind: 'methodDeclaration', name: 'knownEmpty', parameterTypes: [], range: range(20, 30) },
+          { kind: 'methodDeclaration', name: 'unknownParameters', range: range(31, 50) },
+        ] },
+      ],
+    };
+    const declarations = parseJavaSource(source, backend(tree)).declarations;
+    expect(declarations[1]).toMatchObject({ name: 'knownEmpty', parameterTypes: [], parameterTypesComplete: true });
+    expect(declarations[2]).toMatchObject({ name: 'unknownParameters', parameterTypes: [], parameterTypesComplete: false });
+  });
+
   it('preserves superclass and interface relations separately', () => {
     const tree: JavaSyntaxNode = {
       kind: 'compilationUnit', range: range(0, source.content.length), children: [
@@ -79,6 +93,30 @@ describe('parseJavaSource parser-neutral adapter', () => {
       kind: 'objectCreationExpression', name: 'PaymentRequest',
       argumentCount: 1, callerDeclarationId: result.declarations[1]?.id,
     });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('preserves explicit constructor invocation semantics on normalized call sites', () => {
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [
+        { kind: 'classDeclaration', name: 'PaymentController', range: range(0, source.content.length), children: [
+          { kind: 'constructorDeclaration', name: 'PaymentController', parameterTypes: [],
+            range: range(20, 60), children: [
+              { kind: 'explicitConstructorInvocation', name: 'super', receiver: 'outer',
+                constructorInvocationKind: 'qualified-super-initialization',
+                argumentCount: 1, argumentTypes: ['java.lang.String'],
+                range: range(30, 45) },
+            ] },
+        ] },
+      ],
+    };
+    const result = parseJavaSource(source, backend(tree));
+    expect(result.callSites).toMatchObject([{
+      kind: 'explicitConstructorInvocation',
+      name: 'super',
+      receiver: 'outer',
+      constructorInvocationKind: 'qualified-super-initialization',
+    }]);
     expect(result.diagnostics).toEqual([]);
   });
 

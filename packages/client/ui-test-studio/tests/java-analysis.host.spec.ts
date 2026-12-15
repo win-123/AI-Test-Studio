@@ -61,15 +61,19 @@ describe('resolveAuthorizedJavaWorkspace', () => {
 
 
 function javaFixtureBackend(): JavaParserBackend {
-  const source = 'class PaymentService { void run() { charge(); } void charge() {} }'
+  const source = 'class PaymentService { void run() { charge(); } @GetMapping("/charge") void charge() { persist(); } void persist() {} }'
   const runStart = source.indexOf('void run')
   const runBodyStart = source.indexOf('{', runStart)
   const runEnd = source.indexOf('}', runBodyStart) + 1
   const callStart = source.indexOf('charge();')
   const targetStart = source.indexOf('void charge')
   const targetEnd = source.indexOf('}', targetStart) + 1
-  const method = (name: string, start: number, end: number, children: JavaSyntaxNode[] = []): JavaSyntaxNode => ({
+  const persistStart = source.indexOf('void persist')
+  const persistEnd = source.indexOf('}', persistStart) + 1
+  const persistCallStart = source.indexOf('persist();')
+  const method = (name: string, start: number, end: number, children: JavaSyntaxNode[] = [], annotationSources: string[] = []): JavaSyntaxNode => ({
     kind: 'methodDeclaration', name, parameterTypes: [], type: 'void',
+    ...(annotationSources.length ? { annotationSources } : {}),
     range: { startOffset: start, endOffset: end, startLine: 1, endLine: 1 },
     children,
   })
@@ -84,7 +88,17 @@ function javaFixtureBackend(): JavaParserBackend {
           kind: 'methodInvocation', name: 'charge', argumentCount: 0, argumentTypes: [],
           range: { startOffset: callStart, endOffset: callStart + 'charge()'.length, startLine: 1, endLine: 1 },
         }]),
-        method('charge', targetStart, targetEnd),
+        method('charge', targetStart, targetEnd, [{
+          kind: 'methodInvocation', name: 'persist', argumentCount: 0, argumentTypes: [],
+          range: { startOffset: persistCallStart, endOffset: persistCallStart + 'persist()'.length, startLine: 1, endLine: 1 },
+        }, {
+          kind: 'other', syntaxType: 'variable_declarator', syntaxText: 'normalized = orderId.trim()',
+          range: { startOffset: persistCallStart + 1, endOffset: persistCallStart + 24, startLine: 1, endLine: 1 },
+        }, {
+          kind: 'other', syntaxType: 'return_statement', syntaxText: 'return normalized;',
+          range: { startOffset: persistCallStart + 25, endOffset: persistCallStart + 43, startLine: 1, endLine: 1 },
+        }], ['@GetMapping("/charge")']),
+        method('persist', persistStart, persistEnd),
       ],
     }],
   }
@@ -168,6 +182,10 @@ describe('Java analysis HTTP route', () => {
       callGraph: { resolvedCount: 1, unresolvedCount: 0, ambiguousCount: 0 },
     })
     expect(result.callGraph.edges[0]).toMatchObject({ resolution: 'resolved', reason: 'same-type-match' })
+    expect(result.endpoints).toMatchObject([{ httpMethod: 'GET', path: '/charge', qualifiedName: 'PaymentService.charge', sourcePath: 'PaymentService.java', callChain: { nodes: [{ name: 'charge' }, { name: 'persist' }], edges: [{ resolution: 'resolved' }] } }])
+    expect(result.endpoints[0]?.callChain.dataFlowRelations).toMatchObject([{ kind: 'variable-initializer', targetIdentifier: 'normalized', sourceIdentifiers: ['orderId'] }, { kind: 'return-value', sourceIdentifiers: ['normalized'] }])
+    expect(result.endpoints[0]?.callChain.crossMethodObjectFlows).toEqual([])
+    expect(result.endpoints[0]?.callChain.springDependencyFacts).toEqual([])
   })
 
   it('never reads a path that escapes the selected workspace', async () => {

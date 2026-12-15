@@ -44,13 +44,15 @@
     "@ai-test-studio/api-replay",
     "@ai-test-studio/domain",
     "@ai-test-studio/performance-engine",
-    "@ai-test-studio/java-analysis"
+    "@ai-test-studio/java-analysis",
+    "@ai-test-studio/java-coverage"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@ai-test-studio/performance-engine": "workspace:~",
-    "@ai-test-studio/java-analysis": "workspace:~"
+    "@ai-test-studio/java-analysis": "workspace:~",
+    "@ai-test-studio/java-coverage": "workspace:~"
   },
   "devDependencies": {
     "@ai-test-studio/api-import": "workspace:~",
@@ -69,7 +71,8 @@
     "@deepseek-ai/dsh-storage-json": "workspace:*",
     "@deepseek-ai/dsh-storage-sqlite": "workspace:*",
     "react": "^18.2.0",
-    "@ai-test-studio/java-analysis": "workspace:~"
+    "@ai-test-studio/java-analysis": "workspace:~",
+    "@ai-test-studio/java-coverage": "workspace:~"
   },
   "dependencies": {
     "@ai-test-studio/api-replay": "workspace:~",

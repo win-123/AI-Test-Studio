@@ -1,9 +1,21 @@
 import { realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { createJavaSourceFingerprint } from './java-source-fingerprint.js'
 import {
   buildJavaCallGraph,
   loadJavaSourceWorkspace,
   parseJavaSource,
+  extractJavaSpringEndpoints,
+  traceJavaEndpointCallChains,
+  mapJavaCallArgumentsToParameters,
+  extractJavaDataFlowRelations,
+  traceJavaCrossMethodDataFlows,
+  traceJavaCrossMethodReturnFlows,
+  extractJavaFieldAccessFacts,
+  traceJavaFieldStateFlows,
+  traceJavaObjectInstanceFacts,
+  traceJavaCrossMethodObjectFlows,
+  extractJavaSpringDependencyFacts,
 } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 
@@ -106,13 +118,43 @@ export async function handleJavaAnalysisRequest(
       maxDepth: 128,
     }))
     const callGraph = buildJavaCallGraph(parsedSources)
+    const endpoints = parsedSources.flatMap(source => extractJavaSpringEndpoints(source))
+    const endpointCallChains = traceJavaEndpointCallChains(endpoints, callGraph)
+    const parameterFlows = mapJavaCallArgumentsToParameters(parsedSources, callGraph)
+    const dataFlowRelations = extractJavaDataFlowRelations(parsedSources)
+    const crossMethodDataFlows = traceJavaCrossMethodDataFlows(parameterFlows, dataFlowRelations)
+    const crossMethodReturnFlows = traceJavaCrossMethodReturnFlows(parameterFlows, parsedSources.flatMap(source => source.callSites), dataFlowRelations)
+    const localObjectInstanceFacts = traceJavaObjectInstanceFacts(parsedSources)
+    const crossMethodObjectFlows = traceJavaCrossMethodObjectFlows(parsedSources, parameterFlows, localObjectInstanceFacts)
+    const objectInstanceFacts = [...localObjectInstanceFacts, ...crossMethodObjectFlows]
+    const springDependencyFacts = extractJavaSpringDependencyFacts(parsedSources)
+    const fieldAccessFacts = extractJavaFieldAccessFacts(parsedSources, objectInstanceFacts)
+    const fieldStateFlows = traceJavaFieldStateFlows(fieldAccessFacts)
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
+      sourceFingerprint: createJavaSourceFingerprint(workspace.sources),
       files: parsedSources,
       diagnostics: workspace.diagnostics,
       totalBytes: workspace.totalBytes,
       callGraph,
+      endpoints: endpoints.map((endpoint, index) => {
+        const callChain = endpointCallChains[index]!
+        const edgeIds = new Set([...callChain.edges, ...callChain.unresolvedEdges].map(edge => edge.id))
+        const reachableDeclarationIds = new Set(callChain.nodes.map(node => node.id))
+        return { ...endpoint, callChain: {
+          ...callChain,
+          parameterFlows: parameterFlows.filter(flow => edgeIds.has(flow.edgeId)),
+          dataFlowRelations: dataFlowRelations.filter(relation => reachableDeclarationIds.has(relation.declarationId)),
+          crossMethodDataFlows: crossMethodDataFlows.filter(flow => edgeIds.has(flow.edgeId)),
+          crossMethodReturnFlows: crossMethodReturnFlows.filter(flow => edgeIds.has(flow.edgeId)),
+          crossMethodObjectFlows: crossMethodObjectFlows.filter(flow => reachableDeclarationIds.has(flow.declarationId)),
+          fieldAccessFacts: fieldAccessFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
+          objectInstanceFacts: objectInstanceFacts.filter(fact => reachableDeclarationIds.has(fact.declarationId)),
+          springDependencyFacts: springDependencyFacts.filter(fact => reachableDeclarationIds.has(fact.ownerDeclarationId)),
+          fieldStateFlows: fieldStateFlows.filter(flow => reachableDeclarationIds.has(flow.writerDeclarationId) && reachableDeclarationIds.has(flow.readerDeclarationId)),
+        } }
+      }),
     }
     const serialized = JSON.stringify(result)
     if (Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) {

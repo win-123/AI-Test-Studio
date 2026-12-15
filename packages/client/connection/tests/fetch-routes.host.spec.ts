@@ -63,6 +63,25 @@ describe('Connection exact Fetch routes', () => {
     await disposeFiber()
   })
 
+  it('dispatches PATCH and DELETE routes as exact registered methods', async () => {
+    const { connection, dispose: disposeFiber } = await mounted()
+    const route = vi.fn(async (request: Request) => Response.json({ method: request.method }))
+    const dispose = connection.fetch.register({
+      path: '/api/session.mutate',
+      methods: ['PATCH', 'DELETE'],
+      requestBody: 'buffered',
+      fetch: route,
+    })
+    const shared = connection.createSharedFetchHandler('/api')
+    const patched = await shared.fetch(new Request('http://host/api/session.mutate', { method: 'PATCH' }), connection.browserPeer)
+    const deleted = await shared.fetch(new Request('http://host/api/session.mutate', { method: 'DELETE' }), connection.browserPeer)
+    expect(await patched.json()).toEqual({ method: 'PATCH' })
+    expect(await deleted.json()).toEqual({ method: 'DELETE' })
+    expect(route).toHaveBeenCalledTimes(2)
+    await dispose()
+    await disposeFiber()
+  })
+
   it('rejects invalid and duplicate registrations', async () => {
     const { connection, dispose: disposeFiber } = await mounted()
     const fetch = async (): Promise<Response> => new Response()

@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode, Fragment } from 'react'
 import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
+import { uiAutomationStepSchema } from '../ui-automation.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
+import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
+import { buildApiExecutionStepDiff } from '../api-execution-diff.js'
+import { buildApiExecutionHistoryView, buildApiExecutionRunDiff } from '../api-execution-history.js'
+import { resolveApiFindingProvenance } from '../api-finding-provenance-view.js'
+import { buildApiFindingCorrectionDraftStep, resolveApiFindingCorrectionSource } from '../api-finding-correction-source.js'
+import { buildJavaTestGapRecommendations } from '../java-test-gap-recommendations.js'
 import css from './TestStudioPage.module.css'
 
 declare global {
@@ -11,7 +19,7 @@ declare global {
   }
 }
 
-type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'performance' | 'runs' | 'reports' | 'extensions'
+type SectionId = 'overview' | 'requirements' | 'cases' | 'ui' | 'api' | 'java' | 'performance' | 'runs' | 'reports' | 'extensions'
 
 const sections: readonly { id: SectionId; label: string; title: string; description: string; detail: string }[] = [
   { id: 'overview', label: '工作台', title: '测试工作台', description: '从需求理解到自动化执行，统一管理测试资产与质量结果。', detail: '项目概览、最近活动与质量趋势将在接入项目数据后展示。' },
@@ -19,6 +27,7 @@ const sections: readonly { id: SectionId; label: string; title: string; descript
   { id: 'cases', label: '测试用例', title: '测试用例', description: '把需求拆解为可追踪、可评审、可版本化的测试场景。', detail: '支持结构化场景、步骤、断言、需求关联和版本草稿；AI 用例生成基于已审核需求分析，结果先作为可追溯草稿，人工确认后保存。' },
   { id: 'ui', label: 'UI 自动化', title: 'UI 自动化', description: '通过浏览器录制、自然语言生成和 Playwright 执行验证用户流程。', detail: '将复用 Harness 的浏览器操作与 Playwright MCP 能力，补齐录制、回放、截图和 Trace 管理。' },
   { id: 'api', label: 'API 自动化', title: 'API 自动化', description: '从 HAR、OpenAPI 或请求样例生成接口用例，并支持本地回放。', detail: '计划支持请求编辑、环境变量、凭据引用、断言、关联提取和批量执行。' },
+  { id: 'java', label: 'Java 白盒', title: 'Java 白盒分析', description: '从已授权的本地 Java 源码提取类、方法与调用关系。', detail: '基于 Desktop Host 内置 Tree-sitter Java 解析器；只读取项目工作区内明确选择的相对路径，不执行项目代码。' },
   { id: 'performance', label: '性能测试', title: '性能测试', description: '将业务场景转换为 k6 或 JMeter 脚本，配置负载模型并执行。', detail: '支持本地 k6/JMeter 执行、目标白名单、负载限制、结果解析、历史报告与基线比较。' },
   { id: 'runs', label: '执行中心', title: '执行中心', description: '统一调度 UI、API 和性能任务，查看实时进度、日志与失败原因。', detail: '每次执行将关联测试资产版本、执行器版本、环境快照和原始结果。' },
   { id: 'reports', label: '测试报告', title: '测试报告', description: '汇总通过率、失败分布、需求覆盖和性能指标，形成质量结论。', detail: '没有真实执行数据时不展示虚构覆盖率或通过率。' },
@@ -41,7 +50,6 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
   const [apiBusy, setApiBusy] = useState(false)
   const [apiResponse, setApiResponse] = useState('')
   const [overview, setOverview] = useState<{ projectCount: number; requirementCount: number; scenarioCount: number; history: Array<{ id: string; status: string; startedAt: string; durationMs: number; message: string; total: number; passed: number }> }>({ projectCount: 0, requirementCount: 0, scenarioCount: 0, history: [] })
-  const currentRequest = apiRequests[selectedRequest]
   const current = sections.find(section => section.id === active) ?? sections[0]!
 
   useEffect(() => {
@@ -149,32 +157,44 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
             } finally { input.value = '' }
           }}
           onNew={() => {
-            const next: ApiRequestCase = { id: `manual-${Date.now()}`, name: 'GET /get', method: 'GET', url: 'https://httpbin.org/get', headers: [], query: [], source: { format: 'har', entryIndex: -1 }, reviewRequired: true, warnings: [] }
+            const next: ApiRequestCase = { id: `manual-${Date.now()}-${apiRequests.length + 1}`, name: 'GET /get', method: 'GET', url: 'https://httpbin.org/get', headers: [], query: [], source: { format: 'har', entryIndex: -1 }, reviewRequired: true, warnings: [] }
             setApiRequests(previous => [...previous, next])
             setSelectedRequest(apiRequests.length)
             setApiStatus('已创建请求草稿；执行前请确认目标地址和授权范围')
             setApiResponse('')
           }}
           onSelect={setSelectedRequest}
+          onReplace={(items) => { setApiRequests(items); setSelectedRequest(0) }}
           onChange={(updated) => setApiRequests(previous => previous.map((item, index) => index === selectedRequest ? updated : item))}
-          onRun={async () => {
-            if (!currentRequest) return
-            setApiBusy(true); setApiResponse(''); setApiStatus('正在通过 Desktop Host 执行请求…')
+          onRun={async (request, selectedProjectId, selectedEnvironmentId, assertions, assetVersion) => {
+            setApiBusy(true); setApiResponse(''); setApiStatus('正在通过 Desktop Host 执行并保存请求记录…')
             try {
-              const response = await fetch('/api/test-studio/replay', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-                id: currentRequest.id, method: currentRequest.method, url: currentRequest.url,
-                headers: Object.fromEntries(currentRequest.headers.filter(item => !item.redacted).map(item => [item.name, item.value])),
-                body: currentRequest.body?.text, expectedStatus: currentRequest.expectedResponse?.status,
+              const headers = Object.fromEntries(request.headers.filter(item => !item.redacted).map(item => {
+                const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(item.value)
+                return [item.name, secret ? { $secret: secret[1] } : item.value]
+              }))
+              const response = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+                name: request.name, projectId: selectedProjectId, environmentId: selectedEnvironmentId || undefined,
+                apiAssetId: request.id, apiAssetVersion: assetVersion,
+                steps: [{
+                  id: request.id, method: request.method, url: request.url, headers,
+                  ...(request.body?.text ? { body: request.body.text } : {}),
+                  ...(request.expectedResponse?.status ? { expectedStatus: request.expectedResponse.status } : {}),
+                  ...(assertions.length ? { assertions } : {}),
+                }],
               }) })
               const result = await response.json()
               if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
-              setApiResponse(JSON.stringify(result, null, 2)); setApiStatus(result.passed ? '请求完成：断言通过' : '请求完成：断言未通过')
+              setApiResponse(JSON.stringify(result, null, 2))
+              setApiStatus(result.run?.status === 'passed' ? '请求完成：断言通过，执行记录已保存' : `请求完成：${result.run?.status ?? '未知状态'}，执行记录已保存`)
             } catch (error) { setApiStatus(`执行未完成：${error instanceof Error ? error.message : String(error)}`) }
             finally { setApiBusy(false) }
           }}
         />
       ) : active === 'requirements' || active === 'cases' ? (
         <PlanningWorkspace mode={active} />
+      ) : active === 'java' ? (
+        <JavaAnalysisWorkspace />
       ) : active === 'performance' ? (
         <PerformanceWorkspace />
       ) : active === 'ui' ? (
@@ -203,12 +223,21 @@ export function TestStudioPage(_props: PropsRuntime<'main'>): ReactNode {
 type UnifiedReportView = { id: string; projectId: string; category: 'ui' | 'api' | 'performance'; status: string; startedAt: string; finishedAt: string; durationMs: number; title: string; engine?: string; metrics?: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView | null; passed?: number; failed?: number; total?: number; message?: string; scenarioId?: string; scenarioVersion?: number }
 
 function ReportsWorkspace(): ReactNode {
+  const pageSize = 20
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [reports, setReports] = useState<UnifiedReportView[]>([])
   const [omitted, setOmitted] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [loading, setLoading] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [corruptCounts, setCorruptCounts] = useState({ ui: 0, api: 0, performance: 0 })
+  const [detail, setDetail] = useState<{ category: string; id: string; value: unknown } | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const detailRequest = useRef(0)
   useEffect(() => {
     let alive = true
     void fetch('/api/test-studio/projects').then(async response => {
@@ -223,41 +252,147 @@ function ReportsWorkspace(): ReactNode {
     return () => { alive = false }
   }, [])
   useEffect(() => {
-    if (!projectId) { setReports([]); return }
+    detailRequest.current++
+    setDetail(null)
+    setDetailError('')
+    if (!projectId) {
+      setReports([]); setTotal(0); setHasMore(false); setCorruptCounts({ ui: 0, api: 0, performance: 0 }); setDetail(null)
+      return
+    }
     let alive = true
     setLoading(true)
-    void fetch(`/api/test-studio/reports?projectId=${encodeURIComponent(projectId)}`).then(async response => {
+    void fetch(`/api/test-studio/reports?projectId=${encodeURIComponent(projectId)}&offset=${offset}&limit=${pageSize}`).then(async response => {
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error ?? '无法读取统一测试报告')
-      return payload as { reports?: UnifiedReportView[]; omittedCategories?: string[]; note?: string }
+      return payload as { reports?: UnifiedReportView[]; total?: number; hasMore?: boolean; omittedCategories?: string[]; note?: string; skippedCorruptUiRuns?: number; skippedCorruptApiRuns?: number; skippedCorruptPerformanceReports?: number }
     }).then(payload => {
       if (!alive) return
       setReports(payload.reports ?? [])
+      setTotal(payload.total ?? 0)
+      setHasMore(payload.hasMore ?? false)
       setOmitted(payload.omittedCategories ?? [])
       setNote(payload.note ?? '')
+      setCorruptCounts({ ui: payload.skippedCorruptUiRuns ?? 0, api: payload.skippedCorruptApiRuns ?? 0, performance: payload.skippedCorruptPerformanceReports ?? 0 })
     }).catch(error => { if (alive) setNote(error instanceof Error ? error.message : String(error)) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [projectId])
+  }, [projectId, offset])
+
+  const openReportDetail = async (report: UnifiedReportView) => {
+    const requestId = ++detailRequest.current
+    setDetail(null)
+    setDetailError('')
+    setDetailLoading(true)
+    try {
+      let url: string
+      if (report.category === 'ui') {
+        url = `/api/test-studio/ui-automation/runs/item?id=${encodeURIComponent(report.id)}`
+      } else if (report.category === 'api') {
+        url = `/api/test-studio/history?id=${encodeURIComponent(report.id)}`
+      } else {
+        url = `/api/test-studio/performance/runs/history?projectId=${encodeURIComponent(report.projectId)}`
+      }
+      const response = await fetch(url)
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '读取报告详情失败')
+      if (requestId !== detailRequest.current) return
+      if (report.category === 'performance') {
+        const matching = (payload.reports ?? []).find((item: { run?: { id?: string } }) => item.run?.id === report.id)
+        if (!matching) throw new Error('性能报告详情不存在或已超出历史保留范围。')
+        setDetail({ category: report.category, id: report.id, value: matching })
+      } else {
+        setDetail({ category: report.category, id: report.id, value: report.category === 'api' ? payload : (payload.run ?? payload) })
+      }
+    } catch (error) {
+      if (requestId === detailRequest.current) setDetailError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (requestId === detailRequest.current) setDetailLoading(false)
+    }
+  }
+  const detailRoot = detail?.value && typeof detail.value === 'object' ? detail.value as Record<string, unknown> : {}
+  const detailRun = detail?.category === 'api' && detailRoot.run && typeof detailRoot.run === 'object'
+    ? detailRoot.run as Record<string, unknown> : detailRoot
+  const detailEvents = Array.isArray(detailRoot.events) ? detailRoot.events
+    : Array.isArray(detailRun.events) ? detailRun.events : []
+  const detailEvidence = Array.isArray(detailRun.evidence) ? detailRun.evidence : []
+  const detailStepTitles = new Map((detailRun.assetSnapshot && typeof detailRun.assetSnapshot === 'object'
+    && Array.isArray((detailRun.assetSnapshot as Record<string, unknown>).steps)
+    ? (detailRun.assetSnapshot as { steps: Array<Record<string, unknown>> }).steps : [])
+    .map(step => [String(step.id ?? ''), String(step.title ?? step.kind ?? step.id ?? '步骤')] as const))
+  const performanceMetrics = detail?.category === 'performance' && detailRoot.metrics && typeof detailRoot.metrics === 'object'
+    ? Object.entries(detailRoot.metrics as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])) : []
+  const qualityGateChecks = detail?.category === 'performance' && detailRoot.qualityGate && typeof detailRoot.qualityGate === 'object'
+    && Array.isArray((detailRoot.qualityGate as Record<string, unknown>).checks)
+    ? (detailRoot.qualityGate as { checks: unknown[] }).checks : []
+  const detailAssertions = detailEvents.flatMap((event: unknown) => {
+    if (!event || typeof event !== 'object') return []
+    const data = (event as Record<string, unknown>).data
+    if (!data || typeof data !== 'object' || !Array.isArray((data as Record<string, unknown>).assertions)) return []
+    return (data as { assertions: unknown[] }).assertions.map((assertion, index) => ({ event, assertion, index }))
+  })
   const passed = reports.filter(report => report.status === 'passed' || report.status === 'success').length
   const failed = reports.filter(report => report.status === 'failed' || report.status === 'error').length
+  const corruptTotal = corruptCounts.ui + corruptCounts.api + corruptCounts.performance
+  const pageStart = total === 0 ? 0 : offset + 1
+  const pageEnd = Math.min(offset + reports.length, total)
   return <div className={css.content}>
     <section className={css.panelCard}>
-      <div className={css.panelTitle}><h2>统一测试报告中心</h2><span>{loading ? 'LOADING…' : `${reports.length} REPORTS`}</span></div>
-      <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+      <div className={css.panelTitle}><h2>统一测试报告中心</h2><span>{loading ? 'LOADING…' : `${total} REPORTS`}</span></div>
+      <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => { setProjectId(event.target.value); setOffset(0) }}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
       <div className={css.performanceMetricGrid}>
-        <article><small>报告总数</small><strong>{reports.length}</strong></article>
-        <article><small>通过</small><strong>{passed}</strong></article>
-        <article><small>失败</small><strong>{failed}</strong></article>
-        <article><small>来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
+        <article><small>报告总数</small><strong>{total}</strong></article>
+        <article><small>本页通过</small><strong>{passed}</strong></article>
+        <article><small>本页失败</small><strong>{failed}</strong></article>
+        <article><small>本页来源类型</small><strong>{new Set(reports.map(report => report.category)).size}</strong></article>
       </div>
-      {reports.length === 0 ? <p className={css.apiStatus}>当前项目暂无已保存的 UI 自动化、API 或性能测试报告。</p> : <div className={css.performanceHistoryList}>
+      {reports.length === 0 ? <p className={css.apiStatus}>{total === 0 ? '当前项目暂无已保存的 UI 自动化、API 或性能测试报告。' : '当前页没有报告，请返回上一页。'}</p> : <div className={css.performanceHistoryList}>
         {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
           <span className={css.capabilityDot} />
           <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}</small></span>
+          <button type="button" className={css.secondaryButton} onClick={() => void openReportDetail(report)}>查看详情</button>
         </article>)}
       </div>}
-      {omitted.length > 0 && <p className={css.apiStatus}>暂未纳入：{omitted.join('、')}。{note}</p>}
+      {total > 0 && <div className={css.reportPagination} aria-label="报告分页">
+        <span>显示 {pageStart}–{pageEnd} / {total}</span>
+        <div><button type="button" className={css.secondaryButton} disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>上一页</button><button type="button" className={css.secondaryButton} disabled={loading || !hasMore} onClick={() => setOffset(offset + pageSize)}>下一页</button></div>
+      </div>}
+      {detailLoading && <p className={css.apiStatus}>正在读取执行详情…</p>}
+      {detailError && <p className={css.apiStatus} role="alert">{detailError}</p>}
+      {detail && <section className={css.reportDetail} aria-label="报告执行详情">
+        <div className={css.panelTitle}><h3>{detail.category.toUpperCase()} 执行详情</h3><button type="button" className={css.secondaryButton} onClick={() => { detailRequest.current++; setDetail(null); setDetailError('') }}>关闭详情</button></div>
+        <p className={css.apiStatus}>执行 ID：{detail.id} · {String(detailRun.status ?? detailRoot.outcome ?? 'unknown')} · {typeof detailRun.durationMs === 'number' ? `${detailRun.durationMs} ms` : '耗时未知'}</p>
+        {detail?.category === 'ui' && detailRun.assetSnapshot && typeof detailRun.assetSnapshot === 'object' && <p className={css.apiStatus}>执行资产：{String((detailRun.assetSnapshot as Record<string, unknown>).name ?? 'UI 自动化')} · 版本 v{String((detailRun.assetSnapshot as Record<string, unknown>).version ?? detailRun.assetVersion ?? '?')} · {Array.isArray((detailRun.assetSnapshot as Record<string, unknown>).steps) ? ((detailRun.assetSnapshot as { steps: unknown[] }).steps.length) : 0} 个步骤</p>}
+        {detail?.category === 'api' && <p className={css.apiStatus}>API 执行摘要：{String(detailRun.message ?? '无摘要')} · {String(detailRun.passed ?? 0)} 通过 / {String(detailRun.failed ?? 0)} 失败 / {String(detailRun.total ?? 0)} 总计</p>}
+        {detail?.category === 'performance' && <p className={css.apiStatus}>压测引擎：{String(detailRoot.engine ?? '未知')} · 场景：{String(detailRoot.scenarioName ?? '未命名')} · 门禁：{String((detailRoot.qualityGate as Record<string, unknown> | undefined)?.status ?? '未评估')}</p>}
+        {performanceMetrics.length > 0 && <div className={css.reportMetricGrid}>{performanceMetrics.map(([key, value]) => <article key={key}><small>{performanceMetricLabels[key as keyof PerformanceMetricsView] ?? key}</small><strong>{formatPerformanceMetric(key, value)}</strong></article>)}</div>}
+        {qualityGateChecks.length > 0 && <div className={css.reportEvidenceGroup}><h4>性能质量门禁检查</h4>{qualityGateChecks.map((check: unknown, index: number) => {
+          const item = check && typeof check === 'object' ? check as Record<string, unknown> : {}
+          return <div className={css.reportEvidenceRow} key={`gate-${index}`}><span>{item.passed === true ? '通过' : item.passed === false ? '未通过' : '未评估'}</span><strong>{String(item.metric ?? `检查 ${index + 1}`)}</strong><small>{String(item.actual ?? '—')} / {String(item.operator ?? '')} / {String(item.expected ?? '—')}</small></div>
+        })}</div>}
+        {detailAssertions.length > 0 && <div className={css.reportEvidenceGroup}><h4>断言结果</h4>{detailAssertions.map(({ assertion, index }, itemIndex) => {
+          const item = assertion && typeof assertion === 'object' ? assertion as Record<string, unknown> : {}
+          return <div className={css.reportEvidenceRow} key={`assertion-${itemIndex}`}><span>{item.passed === true ? '通过' : '失败'}</span><strong>{String(item.operator ?? item.name ?? `断言 ${index + 1}`)}</strong><small>{String(item.message ?? item.expected ?? '')}</small></div>
+        })}</div>}
+        {detailEvents.length > 0 && <div className={css.reportEvidenceGroup}><h4>执行步骤与事件（{detailEvents.length}）</h4>{detailEvents.map((event: unknown, index: number) => {
+          const item = event && typeof event === 'object' ? event as Record<string, unknown> : {}
+          const data = item.data && typeof item.data === 'object' ? item.data as Record<string, unknown> : {}
+          const passed = item.type === 'step_passed' || data.passed === true || item.status === 'passed'
+          const failed = item.type === 'step_failed' || item.type === 'error' || data.passed === false || item.status === 'failed'
+          return <div className={css.reportEvidenceRow} key={`event-${index}`}><span>{passed ? '通过' : failed ? '失败' : String(item.type ?? '事件')}</span><strong>{detailStepTitles.get(String(item.stepId ?? data.stepId ?? '')) ?? String(item.title ?? item.message ?? data.requestId ?? `事件 ${index + 1}`)}</strong><small>{String(item.durationMs ?? data.durationMs ?? data.transportDurationMs ?? '')}{item.message && item.title ? ` · ${String(item.message)}` : ''}{data.actualStatus !== undefined ? ` · HTTP ${String(data.actualStatus)}` : ''}</small>
+            {typeof data.responseBody === 'string' && data.responseBody.length > 0 && <details><summary>查看响应内容</summary><pre>{data.responseBody.slice(0, 12000)}{data.responseBody.length > 12000 ? '\n…响应内容已截断' : ''}</pre></details>}
+          </div>
+        })}</div>}
+        {detailEvidence.length > 0 && <div className={css.reportEvidenceGroup}><h4>截图与执行证据</h4>{detailEvidence.map((evidence: unknown, index: number) => {
+          const item = evidence && typeof evidence === 'object' ? evidence as Record<string, unknown> : {}
+          const kind = String(item.kind ?? '')
+          const evidencePath = String(item.path ?? '')
+          const href = `/api/test-studio/ui-automation/evidence?runId=${encodeURIComponent(detail.id)}&path=${encodeURIComponent(evidencePath)}`
+          return <div className={css.reportEvidenceRow} key={`evidence-${index}`}><strong>{kind === 'screenshot' ? '执行截图' : kind === 'trace' ? 'Playwright Trace' : '日志证据'}</strong>{kind === 'screenshot' && <><a href={href} target="_blank" rel="noreferrer">打开原图</a><img className={css.reportScreenshot} src={href} alt={`执行截图 ${index + 1}`} loading="lazy" /></>}{kind === 'trace' && <a href={href} download>下载 Trace</a>}<small>{evidencePath}</small></div>
+        })}</div>}
+        <details className={css.reportRawDetails}><summary>查看完整原始数据</summary><pre>{JSON.stringify(detail.value, null, 2)}</pre></details>
+      </section>}
+      {corruptTotal > 0 && <p className={css.apiStatus}>已跳过 {corruptTotal} 条损坏记录（UI {corruptCounts.ui} · API {corruptCounts.api} · 性能 {corruptCounts.performance}），未将无效数据计入报告。</p>}
+      {(omitted.length > 0 || note) && <p className={css.apiStatus}>{omitted.length > 0 ? `暂未纳入：${omitted.join('、')}。` : ''}{note}</p>}
     </section>
   </div>
 }
@@ -274,12 +409,17 @@ function Capability({ label, value }: { label: string; value: string }): ReactNo
 function ApiWorkspace(props: {
   requests: ApiRequestCase[]; selectedIndex: number; status: string; busy: boolean; response: string
   onImport(event: ChangeEvent<HTMLInputElement>): void; onNew(): void; onSelect(index: number): void
-  onChange(request: ApiRequestCase): void; onRun(): void
+  onChange(request: ApiRequestCase): void; onReplace(requests: ApiRequestCase[]): void
+  onRun(request: ApiRequestCase, projectId: string, environmentId: string, assertions: unknown[], assetVersion: number): Promise<void>
 }): ReactNode {
   const request = props.requests[props.selectedIndex]
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string; baseUrl: string; variables: Record<string, unknown> }>>([])
   const [secrets, setSecrets] = useState<Array<{ id: string; name: string }>>([])
-  const [history, setHistory] = useState<Array<{ id: string; projectId?: string; scenarioId?: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
+  const [history, setHistory] = useState<Array<{ id: string; projectId?: string; scenarioId?: string; apiAssetId?: string; apiAssetVersion?: number; apiWorkflowAssetId?: string; apiWorkflowAssetVersion?: number; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string }>>([])
+  const [historyCursor, setHistoryCursor] = useState('')
+  const [historyHasMore, setHistoryHasMore] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const historyRequestSequence = useRef(0)
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [environmentId, setEnvironmentId] = useState('')
@@ -289,11 +429,30 @@ function ApiWorkspace(props: {
   const [secretName, setSecretName] = useState('API Token')
   const [secretValue, setSecretValue] = useState('')
   const [workflowJson, setWorkflowJson] = useState('[]')
+  const [stepEditorDrafts, setStepEditorDrafts] = useState<Record<string, string>>({})
+  const [assertionsJson, setAssertionsJson] = useState('[]')
   const [workflowBusy, setWorkflowBusy] = useState(false)
   const workflowAbortRef = useRef<AbortController | null>(null)
   const [workflowOutput, setWorkflowOutput] = useState('')
+  const [apiFindings, setApiFindings] = useState<Array<{id:string;title:string;description:string;status:'open'|'resolved'|'ignored';executionId:string;requestAssetId:string;requestAssetVersion:number;stepIndex:number;stepId?:string;apiWorkflowAssetId?:string;apiWorkflowAssetVersion?:number}>>([])
+  const [apiRunComparison, setApiRunComparison] = useState<{before: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};after: {id:string;status:string;message:string;passed:number;total:number;failed:number;durationMs:number};stepDiff?: ReturnType<typeof buildApiExecutionStepDiff>} | null>(null)
   const [historyDetail, setHistoryDetail] = useState('')
+  const [historyDetailError, setHistoryDetailError] = useState('')
+  const [selectedHistoryId, setSelectedHistoryId] = useState('')
+  const [historyDetailView, setHistoryDetailView] = useState<ReturnType<typeof buildApiExecutionHistoryView> | null>(null)
+  const [historyRunDiff, setHistoryRunDiff] = useState<ReturnType<typeof buildApiExecutionRunDiff> | null>(null)
+  const [findingProvenanceDetail, setFindingProvenanceDetail] = useState('')
   const [settingsMessage, setSettingsMessage] = useState('')
+  const [requestAssets, setRequestAssets] = useState<Array<{ id: string; version: number; request: ApiRequestCase }>>([])
+  const [assetHistory, setAssetHistory] = useState<Array<{ version: number; changedAt: string; snapshot: { name: string } }>>([])
+  const [assetBusy, setAssetBusy] = useState(false)
+  const [workflowAssets, setWorkflowAssets] = useState<Array<{ id: string; name: string; version: number; steps: unknown[]; requestAssetRefs: Array<{id:string;version:number}> }>>([])
+  const [selectedWorkflowAssetId, setSelectedWorkflowAssetId] = useState('')
+  const [workflowName, setWorkflowName] = useState('API 工作流')
+  const [workflowRevisionHistory, setWorkflowRevisionHistory] = useState<Array<{version:number;changedAt:string}>>([])
+  const [restoreWorkflowVersion, setRestoreWorkflowVersion] = useState('')
+  const [workflowAssetBusy, setWorkflowAssetBusy] = useState(false)
+  const collectionId = projectId ? `api-${projectId}` : ''
 
   useEffect(() => {
     let alive = true
@@ -304,7 +463,7 @@ function ApiWorkspace(props: {
       if (!alive) return
       setEnvironments(state.environments ?? [])
       setSecrets(state.secrets ?? [])
-      setHistory(state.history ?? [])
+      // Execution history is loaded from the dedicated paginated endpoint.
       setProjects(state.projects ?? [])
       const first = state.environments?.[0]
       if (first) {
@@ -314,6 +473,257 @@ function ApiWorkspace(props: {
     }).catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
     return () => { alive = false }
   }, [])
+
+
+  const loadExecutionHistoryPage = useCallback(async (cursor?: string, append = false) => {
+    const requestSequence = ++historyRequestSequence.current
+    setHistoryLoading(true)
+    try {
+      const query = new URLSearchParams({ limit: '20' })
+      if (projectId) query.set('projectId', projectId)
+      if (cursor) query.set('cursor', cursor)
+      const response = await fetch('/api/test-studio/history?' + query.toString())
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取执行历史失败')
+      if (requestSequence !== historyRequestSequence.current) return
+      const items = Array.isArray(result.runs) ? result.runs : []
+      setHistory(previous => append ? [...previous, ...items.filter((item: { id: string }) => !previous.some(existing => existing.id === item.id))] : items)
+      setHistoryCursor(typeof result.page?.nextCursor === 'string' ? result.page.nextCursor : '')
+      setHistoryHasMore(result.page?.hasMore === true)
+    } catch (error) {
+      if (requestSequence !== historyRequestSequence.current) return
+      setSettingsMessage(error instanceof Error ? error.message : String(error))
+      if (!append) { setHistory([]); setHistoryCursor(''); setHistoryHasMore(false) }
+    } finally {
+      if (requestSequence === historyRequestSequence.current) setHistoryLoading(false)
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    setHistory([])
+    setHistoryCursor('')
+    setHistoryHasMore(false)
+    void loadExecutionHistoryPage()
+  }, [loadExecutionHistoryPage])
+
+  useEffect(() => {
+    if (!projectId) { setApiFindings([]); return }
+    let alive = true
+    void fetch('/api/test-studio/api-findings?projectId=' + encodeURIComponent(projectId))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 问题记录失败'); return result as { findings?: typeof apiFindings } })
+      .then(result => { if (alive) setApiFindings(result.findings ?? []) })
+      .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  const createApiFinding = async (executionId: string, requestId: string, stepId?: string) => {
+    try {
+      const response = await fetch('/api/test-studio/api-findings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, executionId, requestId, ...(stepId ? { stepId } : {}) }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '创建问题记录失败')
+      setApiFindings(previous => [result.finding, ...previous.filter(item => item.id !== result.finding.id)])
+      setSettingsMessage('失败证据已转为问题记录，并保留执行与请求版本来源。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const createCorrectionDraftAndRerun = async (finding: typeof apiFindings[number]) => {
+    try {
+      const sourceExecutionResponse = await fetch('/api/test-studio/history?id=' + encodeURIComponent(finding.executionId))
+      const sourceExecutionResult = await sourceExecutionResponse.json()
+      if (!sourceExecutionResponse.ok || !sourceExecutionResult.run) throw new Error(sourceExecutionResult.error ?? '读取原始执行记录失败')
+
+      const revisionsResponse = await fetch('/api/test-studio/api-request-assets?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.requestAssetId))
+      const revisionsResult = await revisionsResponse.json()
+      if (!revisionsResponse.ok) throw new Error(revisionsResult.error ?? '读取原始请求版本失败')
+      const sourceRevision = (revisionsResult.revisions ?? []).find((item: { version: number }) => item.version === finding.requestAssetVersion)
+      let workflowRevision: { version: number; snapshot?: unknown } | undefined
+      if (finding.apiWorkflowAssetId !== undefined || finding.apiWorkflowAssetVersion !== undefined) {
+        if (!finding.apiWorkflowAssetId || !finding.apiWorkflowAssetVersion) throw new Error('问题记录缺少完整的工作流版本身份，已停止生成修正草稿。')
+        const workflowResponse = await fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(finding.apiWorkflowAssetId))
+        const workflowResult = await workflowResponse.json()
+        if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取原始工作流版本失败')
+        workflowRevision = (workflowResult.revisions ?? []).find((item: { version: number }) => item.version === finding.apiWorkflowAssetVersion)
+      }
+      const correctionSource = resolveApiFindingCorrectionSource(finding, sourceRevision, workflowRevision)
+      if (!correctionSource) throw new Error('找不到问题记录引用的精确请求/工作流版本，或步骤身份不匹配；已停止生成修正草稿。')
+      const draftRequest = structuredClone(correctionSource.request) as ApiRequestCase & { derivedFromFindingId?: string; derivedFromRequestAssetId?: string; derivedFromRequestAssetVersion?: number }
+      draftRequest.id = 'draft-' + crypto.randomUUID()
+      draftRequest.name = draftRequest.name + '（修正草稿）'
+      draftRequest.derivedFromFindingId = finding.id
+      draftRequest.derivedFromRequestAssetId = finding.requestAssetId
+      draftRequest.derivedFromRequestAssetVersion = finding.requestAssetVersion
+      const draftResponse = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, collectionId, sourceType: 'manual', sourceMetadata: { derivedFromFindingId: finding.id }, requests: [{ ...draftRequest, expectedVersion: 0 }] }) })
+      const draftResult = await draftResponse.json()
+      if (!draftResponse.ok) throw new Error(draftResult.error ?? '保存修正草稿失败')
+      const savedDraft = draftResult.assets?.[0]
+      if (!savedDraft) throw new Error('Host 未返回已保存的修正草稿。')
+      setRequestAssets(previous => [...previous.filter(item => item.id !== savedDraft.id), savedDraft])
+      const step = buildApiFindingCorrectionDraftStep(correctionSource, savedDraft.id)
+      if (!step) throw new Error('无法完整恢复原始请求与工作流配置，已停止回归执行。')
+      const rerunResponse = await fetch('/api/test-studio/workflow', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: '修正草稿回归：' + savedDraft.name, projectId, environmentId: environmentId || undefined,
+          apiAssetId: savedDraft.id, apiAssetVersion: savedDraft.version, comparisonOfExecutionId: finding.executionId, steps: [step] }) })
+      const rerunResult = await rerunResponse.json()
+      if (!rerunResponse.ok) throw new Error(rerunResult.error ?? '修正草稿重新执行失败')
+      setWorkflowOutput(JSON.stringify(rerunResult, null, 2))
+      setApiRunComparison({ before: sourceExecutionResult.run, after: rerunResult.run,
+        stepDiff: buildApiExecutionStepDiff(sourceExecutionResult.events ?? [], rerunResult.events ?? [], finding.stepIndex, finding.stepId) })
+      await loadExecutionHistoryPage()
+      setSettingsMessage('已创建独立修正草稿并完成重新执行；原始请求资产和问题来源版本保持不变。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const restoreFindingRequestRevision = async (finding: typeof apiFindings[number]) => {
+    try {
+      const response = await fetch('/api/test-studio/api-request-assets/restore', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, assetId: finding.requestAssetId, version: finding.requestAssetVersion }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '恢复历史请求版本失败')
+      if (!result.asset) throw new Error('Host 未返回独立恢复草稿。')
+      setRequestAssets(previous => [...previous.filter(item => item.id !== result.asset.id), result.asset])
+      setSettingsMessage(`已从 ${finding.requestAssetId} v${finding.requestAssetVersion} 恢复为独立草稿 ${result.asset.id} v1；原始资产未修改。`)
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const updateApiFindingStatus = async (finding: typeof apiFindings[number]) => {
+    const status = finding.status === 'open' ? 'resolved' : 'open'
+    try {
+      const response = await fetch('/api/test-studio/api-findings', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, id: finding.id, status }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '更新问题状态失败')
+      setApiFindings(previous => previous.map(item => item.id === finding.id ? result.finding : item))
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  useEffect(() => {
+    setSelectedWorkflowAssetId('')
+    setWorkflowName('API 工作流')
+    if (!projectId) { setWorkflowAssets([]); return }
+    let alive = true
+    void fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 工作流失败'); return result as { workflows?: typeof workflowAssets } })
+      .then(result => { if (alive) setWorkflowAssets(result.workflows ?? []) })
+      .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+
+  useEffect(() => {
+    if (!projectId || !selectedWorkflowAssetId) { setWorkflowRevisionHistory([]); return }
+    let alive = true
+    void fetch('/api/test-studio/api-workflows?projectId=' + encodeURIComponent(projectId) + '&assetId=' + encodeURIComponent(selectedWorkflowAssetId))
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取工作流版本历史失败'); return result as { revisions?: typeof workflowRevisionHistory } })
+      .then(result => { if (alive) setWorkflowRevisionHistory(result.revisions ?? []) })
+      .catch(() => { if (alive) setWorkflowRevisionHistory([]) })
+    return () => { alive = false }
+  }, [projectId, selectedWorkflowAssetId, workflowAssets])
+
+  const saveWorkflowAsset = async () => {
+    if (!projectId) { setSettingsMessage('请选择项目后保存 API 工作流。'); return }
+    try {
+      const steps = JSON.parse(workflowJson) as unknown
+      if (!Array.isArray(steps) || steps.length < 1 || steps.length > 100) throw new Error('工作流必须包含 1–100 个步骤。')
+      setWorkflowAssetBusy(true)
+      const existing = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+      const response = await fetch('/api/test-studio/api-workflows', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, ...(existing ? { id: existing.id } : {}), expectedVersion: existing?.version ?? 0, name: existing?.name ?? workflowName, steps }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存 API 工作流失败')
+      const saved = result.workflow as typeof workflowAssets[number]
+      setWorkflowAssets(previous => [...previous.filter(item => item.id !== saved.id), saved])
+      setSelectedWorkflowAssetId(saved.id)
+      setSettingsMessage('已保存工作流 v' + saved.version + '，包含 ' + saved.steps.length + ' 个步骤和 ' + saved.requestAssetRefs.length + ' 个请求资产引用。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setWorkflowAssetBusy(false) }
+  }
+  const loadWorkflowAsset = () => {
+    const asset = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+    if (!asset) return
+    setWorkflowName(asset.name)
+    setWorkflowJson(JSON.stringify(asset.steps, null, 2))
+    setSettingsMessage('已载入工作流 v' + asset.version + '；执行前请确认引用的请求资产版本仍然有效。')
+  }
+
+  const restoreWorkflowRevision = async () => {
+    if (!projectId || !selectedWorkflowAssetId || !restoreWorkflowVersion) return
+    try {
+      setWorkflowAssetBusy(true)
+      const response = await fetch('/api/test-studio/api-workflows/restore', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, assetId: selectedWorkflowAssetId, version: Number(restoreWorkflowVersion) }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '恢复历史工作流失败')
+      const restored = result.workflow as typeof workflowAssets[number]
+      const restoredRequests = (result.requestAssets ?? []) as Array<{id:string;version:number;request:ApiRequestCase}>
+      setRequestAssets(previous => [...previous.filter(item => !restoredRequests.some(restoredRequest => restoredRequest.id === item.id)), ...restoredRequests])
+      setWorkflowAssets(previous => [...previous.filter(item => item.id !== restored.id), restored])
+      setSelectedWorkflowAssetId(restored.id)
+      setWorkflowName(restored.name)
+      setWorkflowJson(JSON.stringify(restored.steps, null, 2))
+      setSettingsMessage('已从工作流 ' + result.restoredFrom.assetId + ' v' + result.restoredFrom.version + ' 恢复为独立草稿；' + restored.steps.length + ' 个步骤按原顺序保留，' + restoredRequests.length + ' 个请求版本已复制并重新绑定。原工作流与原请求资产未修改。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setWorkflowAssetBusy(false) }
+  }
+
+  useEffect(() => {
+    if (!projectId) { setRequestAssets([]); return }
+    let alive = true
+    void fetch(`/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&collectionId=${encodeURIComponent(collectionId)}`)
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取 API 请求集合失败'); return result as { assets?: Array<{ id: string; version: number; request: ApiRequestCase }> } })
+      .then(result => { if (!alive) return; const assets = result.assets ?? []; setRequestAssets(assets); props.onReplace(assets.map(item => item.request)) })
+      .catch(error => { if (alive) setSettingsMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  useEffect(() => {
+    if (!projectId || !request) { setAssetHistory([]); return }
+    let alive = true
+    void fetch(`/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(request.id)}`)
+      .then(async response => { const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '读取请求版本历史失败'); return result as { revisions?: typeof assetHistory } })
+      .then(result => { if (alive) setAssetHistory(result.revisions ?? []) })
+      .catch(() => { if (alive) setAssetHistory([]) })
+    return () => { alive = false }
+  }, [projectId, request?.id, requestAssets])
+
+  const saveRequestCollection = async () => {
+    if (!projectId || !props.requests.length) { setSettingsMessage('请选择项目并至少准备一个 API 请求。'); return }
+    setAssetBusy(true)
+    try {
+      const sourceType = props.requests.every(item => item.source.format === 'har' && item.source.entryIndex < 0) ? 'manual'
+        : props.requests.some(item => item.source.format === 'openapi') ? 'openapi' : 'har'
+      const response = await fetch('/api/test-studio/api-request-assets', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, collectionId, sourceType, sourceMetadata: {
+          importedCount: props.requests.length,
+          sourceReferences: props.requests.map(item => ({ requestId: item.id, ...item.source })),
+        }, requests: props.requests.map(item => ({
+          ...item,
+          // Optimistic concurrency token: zero means create-only; otherwise the
+          // version observed when this collection was loaded must still be current.
+          expectedVersion: requestAssets.find(asset => asset.id === item.id)?.version ?? 0,
+        })) }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '保存 API 请求集合失败')
+      setRequestAssets(result.assets ?? [])
+      setSettingsMessage(`已保存 ${result.assets?.length ?? 0} 个 API 请求资产；再次保存将递增版本。`)
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setAssetBusy(false) }
+  }
+  const deleteSelectedRequestAsset = async () => {
+    if (!request || !projectId) return
+    try {
+      const response = await fetch('/api/test-studio/api-request-assets', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId, id: request.id, expectedVersion: requestAssets.find(asset => asset.id === request.id)?.version }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '删除 API 请求资产失败')
+      setRequestAssets(previous => previous.filter(item => item.id !== request.id))
+      props.onReplace(props.requests.filter(item => item.id !== request.id))
+      props.onSelect(Math.max(0, props.selectedIndex - 1))
+      setSettingsMessage('请求资产已删除。')
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
 
   useEffect(() => {
     const steps = props.requests.map(item => ({
@@ -369,12 +779,76 @@ function ApiWorkspace(props: {
     } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
   }
   const loadHistoryDetail = async (id: string) => {
+    setSelectedHistoryId(id)
+    setHistoryDetailError('')
+    setHistoryDetailView(null)
+    setHistoryRunDiff(null)
     try {
       const response = await fetch(`/api/test-studio/history?id=${encodeURIComponent(id)}`)
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '读取执行详情失败')
       setHistoryDetail(JSON.stringify(result, null, 2))
-    } catch (error) { setHistoryDetail(error instanceof Error ? error.message : String(error)) }
+      const currentView = buildApiExecutionHistoryView(result)
+      if (!currentView) {
+        setHistoryDetailView(null)
+        setHistoryDetailError('执行详情已返回，但事件结构无法解析；原始脱敏数据仍可查看。')
+        return
+      }
+      setHistoryDetailView(currentView ?? null)
+      if (currentView?.comparisonOfExecutionId) {
+        try {
+          const previousResponse = await fetch('/api/test-studio/history?id=' + encodeURIComponent(currentView.comparisonOfExecutionId))
+          const previousResult = await previousResponse.json()
+          if (previousResponse.ok) {
+            const previousView = buildApiExecutionHistoryView(previousResult)
+            setHistoryRunDiff(buildApiExecutionRunDiff(previousView, currentView) ?? null)
+          }
+        } catch { setHistoryRunDiff(null) }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setHistoryDetail(message)
+      setHistoryDetailError(message)
+      setHistoryDetailView(null)
+    }
+  }
+
+  const loadFindingProvenance = async (finding: typeof apiFindings[number]) => {
+    setFindingProvenanceDetail('正在读取问题来源的历史快照与执行事件…')
+    try {
+      const requestUrl = `/api/test-studio/api-request-assets?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(finding.requestAssetId)}`
+      const requestResponse = await fetch(requestUrl)
+      const requestResult = await requestResponse.json()
+      if (!requestResponse.ok) throw new Error(requestResult.error ?? '读取请求资产历史失败')
+      let workflowRevisions: Array<{version:number;snapshot?:{name?:string;steps?:unknown[];requestAssetRefs?:Array<{id:string;version:number}>}}> = []
+      if (finding.apiWorkflowAssetId) {
+        const workflowResponse = await fetch(`/api/test-studio/api-workflows?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(finding.apiWorkflowAssetId)}`)
+        const workflowResult = await workflowResponse.json()
+        if (!workflowResponse.ok) throw new Error(workflowResult.error ?? '读取工作流历史失败')
+        workflowRevisions = workflowResult.revisions ?? []
+      }
+      const executionResponse = await fetch(`/api/test-studio/history?id=${encodeURIComponent(finding.executionId)}`)
+      const execution = executionResponse.ok ? await executionResponse.json() : undefined
+      const provenance = resolveApiFindingProvenance({
+        finding,
+        requestRevisions: requestResult.revisions ?? [],
+        workflowRevisions,
+        execution,
+      })
+      setFindingProvenanceDetail(JSON.stringify({
+        findingId: finding.id,
+        executionId: finding.executionId,
+        stepIndex: finding.stepIndex,
+        requestAsset: { id: finding.requestAssetId, version: finding.requestAssetVersion, missing: provenance.requestRevisionMissing, snapshot: provenance.requestRevision?.snapshot ?? null },
+        workflowAsset: finding.apiWorkflowAssetId ? { id: finding.apiWorkflowAssetId, version: finding.apiWorkflowAssetVersion, missing: provenance.workflowRevisionMissing, name: provenance.workflowRevision?.snapshot?.name ?? null, step: provenance.workflowStep } : null,
+        execution: { missing: provenance.executionMissing, event: provenance.executionEvent },
+        recovery: [
+          ...(provenance.requestRevisionMissing ? ['原请求版本不可用：不能用当前版本冒充历史版本；请从备份恢复或保留该问题记录作为不可复现证据。'] : []),
+          ...(provenance.workflowRevisionMissing ? ['原工作流版本不可用：无法可靠定位历史步骤，禁止按当前工作流猜测。'] : []),
+          ...(provenance.executionMissing ? ['原始执行记录不可用：无法还原事件与断言证据。'] : []),
+        ],
+      }, null, 2))
+    } catch (error) { setFindingProvenanceDetail(error instanceof Error ? error.message : String(error)) }
   }
 
   const runWorkflow = async () => {
@@ -383,15 +857,33 @@ function ApiWorkspace(props: {
     workflowAbortRef.current = controller
     try {
       const steps = JSON.parse(workflowJson) as unknown
-      const response = await fetch('/api/test-studio/workflow', { method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'API 工作流', projectId: projectId || undefined, environmentId: environmentId || undefined, steps }) })
+      const savedWorkflow = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+      if (!savedWorkflow || JSON.stringify(savedWorkflow.steps) !== JSON.stringify(steps)) throw new Error('请先保存当前工作流内容，再执行以确保历史记录关联正确版本。')
+      const response = await fetch('/api/test-studio/workflow', { method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: savedWorkflow.name, projectId, environmentId: environmentId || undefined, apiWorkflowAssetId: savedWorkflow.id, apiWorkflowAssetVersion: savedWorkflow.version, steps }) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? `Host returned HTTP ${response.status}`)
       setWorkflowOutput(JSON.stringify(result, null, 2))
-      const refreshed = await fetch('/api/test-studio/state').then(value => value.json()) as { history?: typeof history }
-      setHistory(refreshed.history ?? [])
+      await loadExecutionHistoryPage()
     } catch (error) { setWorkflowOutput(error instanceof DOMException && error.name === 'AbortError' ? '已发送取消请求；Host 正在结束当前请求并保存执行状态。' : `执行失败：${error instanceof Error ? error.message : String(error)}`) }
     finally { workflowAbortRef.current = null; setWorkflowBusy(false) }
   }
+  const runSelectedRequest = async () => {
+    if (!request || !projectId) { setSettingsMessage('请选择一个测试项目，单请求执行结果才能进入项目历史和报告。'); return }
+    try {
+      const assertions = JSON.parse(assertionsJson) as unknown
+      if (!Array.isArray(assertions)) throw new Error('响应断言必须是 JSON 数组。')
+      const asset = requestAssets.find(item => item.id === request.id)
+      if (!asset || JSON.stringify(asset.request) !== JSON.stringify(request)) throw new Error('请求内容有未保存修改；请先保存请求集合，再执行以确保历史记录关联正确版本。')
+      await props.onRun(request, projectId, environmentId, assertions, asset.version)
+      await loadExecutionHistoryPage()
+    } catch (error) { setSettingsMessage(error instanceof Error ? error.message : String(error)) }
+  }
+  const savedSelectedAsset = requestAssets.find(item => item.id === request?.id)
+  const selectedWorkflowAsset = workflowAssets.find(item => item.id === selectedWorkflowAssetId)
+  const workflowIsSaved = Boolean(selectedWorkflowAsset && JSON.stringify(selectedWorkflowAsset.steps) === (() => {
+    try { return JSON.stringify(JSON.parse(workflowJson)) } catch { return '' }
+  })())
+  const selectedRequestIsSaved = Boolean(request && savedSelectedAsset && JSON.stringify(savedSelectedAsset.request) === JSON.stringify(request))
   const update = (patch: Partial<ApiRequestCase>) => { if (request) props.onChange({ ...request, ...patch }) }
   return <div className={css.content}>
     <section className={css.apiToolbar}>
@@ -399,12 +891,13 @@ function ApiWorkspace(props: {
       <div className={css.apiActions}>
         <label className={css.secondaryButton}>导入 HAR / OpenAPI JSON<input type="file" accept=".har,.json,application/json" onChange={props.onImport} /></label>
         <button className={css.secondaryButton} type="button" onClick={props.onNew}>新建请求</button>
-        <button className={css.primaryButton} type="button" disabled={!request || props.busy} onClick={props.onRun}>{props.busy ? '执行中…' : '执行请求'}</button>
+        <button className={css.secondaryButton} type="button" disabled={!projectId || !props.requests.length || assetBusy} onClick={() => void saveRequestCollection()}>{assetBusy ? '保存中…' : '保存请求集合'}</button>
+        <button className={css.primaryButton} type="button" disabled={!request || props.busy || !projectId || !selectedRequestIsSaved} onClick={() => void runSelectedRequest()}>{props.busy ? '执行中…' : '执行请求并保存记录'}</button>
       </div>
     </section>
     <section className={css.apiWorkspace}>
       <aside className={css.requestList}>
-        <div className={css.listHeading}>请求列表 <span>{props.requests.length}</span></div>
+        <div className={css.listHeading}>请求列表 <span>{props.requests.length} · 已保存 {requestAssets.length}</span></div>
         {props.requests.length === 0 ? <div className={css.apiEmpty}>尚无请求<br/>导入 HAR 或新建请求</div> : props.requests.map((item, index) =>
           <button type="button" key={item.id} onClick={() => props.onSelect(index)} className={`${css.requestItem} ${index === props.selectedIndex ? css.requestSelected : ''}`}>
             <strong>{item.method}</strong><span>{item.name}</span>{item.reviewRequired && <i title="需要人工检查">!</i>}
@@ -412,7 +905,8 @@ function ApiWorkspace(props: {
       </aside>
       <div className={css.requestEditor}>
         {!request ? <div className={css.apiEmpty}>选择一个请求开始编辑</div> : <>
-          <div className={css.requestName}>{request.name}</div>
+          <div className={css.requestName}>{request.name} <button className={css.secondaryButton} type="button" onClick={() => void deleteSelectedRequestAsset()} disabled={!requestAssets.some(item => item.id === request.id)}>删除已保存请求</button></div>
+          <p className={css.apiStatus}>资产版本：{requestAssets.find(item => item.id === request.id)?.version ?? '未保存'} · 历史版本：{assetHistory.map(item => `v${item.version}`).join('、') || '暂无'}</p>
           <div className={css.urlRow}>
             <select aria-label="HTTP Method" value={request.method} onChange={event => update({ method: event.target.value })}>{['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].map(method => <option key={method}>{method}</option>)}</select>
             <input aria-label="Request URL" value={request.url} onChange={event => update({ url: event.target.value })} />
@@ -422,6 +916,7 @@ function ApiWorkspace(props: {
           </div>
           <div className={css.editorField}><label>Request Body</label><textarea rows={7} value={request.body?.text ?? ''} placeholder="JSON / text request body" onChange={event => update({ body: { mimeType: 'application/json', text: event.target.value, redacted: false } })} /></div>
           <div className={css.editorField}><label>预期 HTTP 状态码</label><input type="number" min="100" max="599" value={request.expectedResponse?.status ?? 200} onChange={event => update({ expectedResponse: { status: Number(event.target.value) } })} /></div>
+          <div className={css.editorField}><label>额外响应断言 JSON（status / header / json）</label><textarea rows={5} spellCheck={false} aria-label="响应断言 JSON" value={assertionsJson} onChange={event => setAssertionsJson(event.target.value)} placeholder='[{"id":"body-id","source":"json","path":"$.data.id","operator":"exists"}]' /></div>
           {request.warnings.length > 0 && <div className={css.apiWarning}>{request.warnings.join('；')}。敏感字段已脱敏，请人工检查并重新填写。</div>}
         </>}
       </div>
@@ -430,7 +925,7 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>环境与凭据</h2><span>HOST-SECURED</span></div>
       <div className={css.editorGrid}>
-        <div className={css.editorField}><label>当前环境</label><select value={environmentId} onChange={event => {
+        <div className={css.editorField}><label>当前环境</label><select aria-label="当前环境" value={environmentId} onChange={event => {
           const selected = environments.find(item => item.id === event.target.value)
           setEnvironmentId(event.target.value)
           if (selected) { setEnvironmentName(selected.name); setBaseUrl(selected.baseUrl ?? ''); setEnvironmentVariables(JSON.stringify(selected.variables ?? {}, null, 2)) }
@@ -451,15 +946,183 @@ function ApiWorkspace(props: {
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>多接口工作流</h2><span>SEQUENTIAL EXECUTION</span></div>
       <p>默认将左侧请求按顺序组成工作流。可在 JSON 中补充 assertions 与 extract，例如从第一步提取 token，再由后续请求通过 ${'${token}'} 引用；Header 凭据引用格式为 {'{{secret:凭据ID}}'}。断言使用 source=status/header/json，提取使用 {'extract: [{ name, path }]'}。</p>
-      <div className={css.editorField}><label>关联测试项目（可选）</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">不关联项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
-      <div className={css.editorField}><label>工作流步骤 JSON</label><textarea rows={12} spellCheck={false} value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} /></div>
-      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
-      <pre>{workflowOutput || '工作流执行事件和逐步断言结果将在此展示。'}</pre>
+      <div className={css.editorField}><label>关联测试项目（单请求执行必须选择）</label><select aria-label="关联测试项目" value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">请选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div><p className={css.apiStatus}>单请求执行必须关联项目；执行记录将保存到该项目，并出现在报告中心。</p>
+      <div className={css.editorField}><label>工作流名称</label><input aria-label="工作流名称" value={workflowName} onChange={event => setWorkflowName(event.target.value)} maxLength={240} /></div><div className={css.editorField}><label>已保存工作流版本</label><div className={css.urlRow}><select aria-label="已保存 API 工作流" value={selectedWorkflowAssetId} onChange={event => setSelectedWorkflowAssetId(event.target.value)}><option value="">新建工作流 / 选择已有</option>{workflowAssets.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={!selectedWorkflowAssetId} onClick={loadWorkflowAsset}>载入版本</button><select aria-label="恢复历史工作流版本" value={restoreWorkflowVersion} onChange={event => setRestoreWorkflowVersion(event.target.value)} disabled={!selectedWorkflowAssetId || workflowRevisionHistory.length === 0}><option value="">选择历史版本恢复</option>{workflowRevisionHistory.map(item => <option key={item.version} value={String(item.version)}>v{item.version}</option>)}</select><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId || !selectedWorkflowAssetId || !restoreWorkflowVersion} onClick={() => void restoreWorkflowRevision()}>恢复为独立工作流草稿</button><button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => void saveWorkflowAsset()}>{workflowAssetBusy ? "保存中…" : "保存工作流版本"}</button></div><p className={css.apiStatus}>当前历史版本：{workflowRevisionHistory.map(item => "v" + item.version).join("、") || "暂无"}</p></div><div className={css.editorField}>
+        <label>从已保存请求资产添加步骤</label>
+        <p className={css.apiStatus}>仅能添加当前项目已保存的请求资产；每个步骤固定引用该资产的当前版本，保存和执行时由 Host 再次校验。</p>
+        <div className={css.capabilityList}>
+          {requestAssets.map(asset => <div className={css.historyItem} key={asset.id}>
+            <span className={css.capabilityDot} /><span><strong>{asset.request.method} · {asset.request.name}</strong><small>{asset.request.url} · 请求资产 v{asset.version}</small></span>
+            <button className={css.secondaryButton} type="button" disabled={workflowAssetBusy || !projectId} onClick={() => {
+              try {
+                const current = JSON.parse(workflowJson) as Array<Record<string, unknown>>
+                const source = asset.request
+                const headers = Object.fromEntries(source.headers.filter(header => !header.redacted).map(header => {
+                  const secret = /^\{\{secret:([a-z0-9-]+)\}\}$/.exec(header.value)
+                  return [header.name, secret ? { $secret: secret[1] } : header.value]
+                }))
+                const step = { id: source.id, stepId: 'step-' + crypto.randomUUID(), method: source.method, url: source.url, headers,
+                  ...(source.body?.text ? { body: source.body.text } : {}),
+                  ...(source.expectedResponse?.status ? { expectedStatus: source.expectedResponse.status } : {}) }
+                setWorkflowJson(JSON.stringify([...current, step], null, 2))
+                setSettingsMessage('已添加独立工作流步骤（引用同一请求资产）；可重复添加并分别配置断言。保存后生效。')
+              } catch (error) { setSettingsMessage(error instanceof Error ? error.message : '当前工作流 JSON 无效，请先修复高级编辑内容。') }
+            }}>添加步骤</button>
+          </div>)}
+          {requestAssets.length === 0 && <p>请先保存至少一个 API 请求资产。</p>}
+        </div>
+      </div>
+      {(() => {
+        let steps: Array<Record<string, unknown>> = []
+        let parseError = ''
+        try {
+          const value = JSON.parse(workflowJson) as unknown
+          if (!Array.isArray(value) || value.some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new Error('步骤必须是 JSON 对象数组。')
+          steps = value as Array<Record<string, unknown>>
+        } catch (error) { parseError = error instanceof Error ? error.message : String(error) }
+        const selectedEnvironment = environments.find(item => item.id === environmentId)
+        const initialVariables = new Set<string>([...(selectedEnvironment?.baseUrl ? ['baseUrl'] : []), ...Object.keys(selectedEnvironment?.variables ?? {})])
+        const extractedAt = new Map<string, number>()
+        steps.forEach((item, index) => {
+          const extractions = Array.isArray(item.extract) ? item.extract : []
+          extractions.forEach(extraction => {
+            if (extraction && typeof extraction === 'object' && typeof (extraction as { name?: unknown }).name === 'string' && !extractedAt.has((extraction as { name: string }).name)) extractedAt.set((extraction as { name: string }).name, index)
+          })
+        })
+        const dependencyState = steps.map((item, index) => {
+          const available = new Set(initialVariables)
+          for (let previous = 0; previous < index; previous += 1) {
+            const extractions = Array.isArray(steps[previous]?.extract) ? steps[previous]!.extract as Array<{ name?: unknown }> : []
+            extractions.forEach(extraction => { if (typeof extraction.name === 'string') available.add(extraction.name) })
+          }
+          const sources = [item.url, item.body, ...Object.values(item.headers && typeof item.headers === 'object' ? item.headers as Record<string, unknown> : {})]
+          const references = [...new Set(sources.filter((value): value is string => typeof value === 'string').flatMap(value => [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g)].map(match => match[1]!)))]
+          const unresolved = references.filter(name => !available.has(name))
+          const outputs = (Array.isArray(item.extract) ? item.extract : []).flatMap(extraction => extraction && typeof extraction === 'object' && typeof (extraction as { name?: unknown }).name === 'string' ? [(extraction as { name: string }).name] : [])
+          return { references, unresolved, outputs, future: unresolved.filter(name => extractedAt.has(name) && extractedAt.get(name)! >= index) }
+        })
+        const updateStep = (index: number, patch: Record<string, unknown>) => {
+          const next = [...steps]
+          next[index] = { ...next[index], ...patch }
+          setWorkflowJson(JSON.stringify(next, null, 2))
+        }
+        const moveStep = (index: number, offset: number) => {
+          const target = index + offset
+          if (target < 0 || target >= steps.length) return
+          const next = [...steps]
+          ;[next[index], next[target]] = [next[target]!, next[index]!]
+          setWorkflowJson(JSON.stringify(next, null, 2))
+        }
+        return <div className={css.editorField}>
+          <label>可视化步骤编排 · {steps.length} 步</label>
+          {parseError ? <p className={css.apiWarning}>无法显示可视化步骤：{parseError}。请检查高级 JSON。</p> : steps.map((step, index) => {
+            const asset = requestAssets.find(item => item.id === step.id)
+            return <article className={css.panelCard} key={String(step.id) + ':' + index}>
+              <div className={css.panelTitle}><h3>步骤 {index + 1} · {String(step.method ?? '')} {String(step.url ?? '')}</h3><span>{asset ? '请求资产 v' + asset.version : '引用待校验'}</span></div>
+              <div className={css.apiActions}>
+                <button className={css.secondaryButton} type="button" disabled={index === 0} onClick={() => moveStep(index, -1)}>上移</button>
+                <button className={css.secondaryButton} type="button" disabled={index === steps.length - 1} onClick={() => moveStep(index, 1)}>下移</button>
+                <button className={css.secondaryButton} type="button" onClick={() => setWorkflowJson(JSON.stringify(steps.filter((_item, itemIndex) => itemIndex !== index), null, 2))}>移除步骤</button>
+              </div>
+              <p className={css.apiStatus}>请求：{asset?.request.name ?? '未匹配当前项目的请求资产'} · {String(step.method ?? '')} {String(step.url ?? '')}</p>
+              <p className={css.apiStatus}>变量依赖：{dependencyState[index]!.references.length ? dependencyState[index]!.references.map(name => '${' + name + '}').join('、') : '无'} · 本步提取：{dependencyState[index]!.outputs.join('、') || '无'}</p>
+              {dependencyState[index]!.unresolved.length > 0 && <p className={css.apiWarning}>执行前校验：{dependencyState[index]!.future.length > 0 ? '引用了尚未提取的变量 ' + dependencyState[index]!.future.join('、') : '存在未定义变量 ' + dependencyState[index]!.unresolved.join('、')}。</p>}
+              <div className={css.editorField}><label>响应断言 JSON（status / header / json）</label><textarea rows={3} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 响应断言'} value={stepEditorDrafts[String(step.id) + ':assertions'] ?? JSON.stringify(step.assertions ?? [], null, 2)} onChange={event => setStepEditorDrafts(previous => ({ ...previous, [String(step.id) + ':assertions']: event.target.value }))} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { assertions: value }); setStepEditorDrafts(previous => { const next = { ...previous }; delete next[String(step.id) + ':assertions']; return next }) } catch { setSettingsMessage('步骤断言 JSON 无效；未保存该编辑。') } }} placeholder='[{"id":"check-status","source":"status","operator":"equals","expected":200}]' /></div>
+              <div className={css.editorField}><label>响应变量提取 JSON（JSONPath）</label><textarea rows={2} spellCheck={false} aria-label={'步骤 ' + (index + 1) + ' 变量提取'} value={stepEditorDrafts[String(step.id) + ':extract'] ?? JSON.stringify(step.extract ?? [], null, 2)} onChange={event => setStepEditorDrafts(previous => ({ ...previous, [String(step.id) + ':extract']: event.target.value }))} onBlur={event => { try { const value = JSON.parse(event.target.value) as unknown; if (!Array.isArray(value)) throw new Error(); updateStep(index, { extract: value }); setStepEditorDrafts(previous => { const next = { ...previous }; delete next[String(step.id) + ':extract']; return next }) } catch { setSettingsMessage('步骤变量提取 JSON 无效；未保存该编辑。') } }} placeholder='[{"name":"token","path":"$.data.token"}]' /></div>
+              <p className={css.apiStatus}>后续步骤可在 URL、Header 或 Body 中使用 ${'{'}变量名${'}'}（例如 ${'{'}token${'}'}）；只允许已提取的标量变量。</p>
+            </article>
+          })}
+        </div>
+      })()}
+      <details className={css.editorField}>
+        <summary>高级模式：编辑完整工作流 JSON</summary>
+        <textarea rows={12} spellCheck={false} aria-label="高级工作流 JSON" value={workflowJson} onChange={event => setWorkflowJson(event.target.value)} />
+      </details>
+      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={workflowBusy || !props.requests.length || !workflowIsSaved} onClick={() => void runWorkflow()}>{workflowBusy ? '工作流执行中…' : `执行工作流（${props.requests.length} 步）`}</button><button className={css.secondaryButton} type="button" disabled={!workflowBusy} onClick={() => workflowAbortRef.current?.abort()}>取消执行</button><span>顺序执行 · 变量提取 · JSON 断言 · Host 网络策略</span></div>
+      {(() => {
+        if (!workflowOutput) return <p>执行后将在此展示逐步骤报告。</p>
+        let report: { run?: { id?: string; status?: string; message?: string; total?: number; passed?: number; failed?: number; durationMs?: number }; events?: Array<{ type?: string; status?: string; message?: string; data?: Record<string, unknown> }> } | undefined
+        try { report = JSON.parse(workflowOutput) as typeof report } catch { return <pre>{workflowOutput}</pre> }
+        if (!report?.run || !Array.isArray(report.events)) return <pre>{workflowOutput}</pre>
+        const stepEvents = report.events.filter(event => event.type === 'assertion' && event.data && typeof event.data.requestId === 'string')
+        return <div className={css.capabilityList} aria-label="API 工作流执行报告">
+          <div className={css.panelTitle}><h3>{report.run.status ?? 'unknown'} · {report.run.message ?? '工作流执行结束'}</h3><span>{report.run.passed ?? 0}/{report.run.total ?? stepEvents.length} 通过 · {report.run.durationMs ?? 0} ms</span></div>
+          {stepEvents.map((event, index) => {
+            const data = event.data ?? {}
+            const assertions = Array.isArray(data.assertions) ? data.assertions as Array<{ id?: string; passed?: boolean; message?: string; actual?: unknown; expected?: unknown }> : []
+            const responseHeaders = data.responseHeaders && typeof data.responseHeaders === 'object' ? data.responseHeaders as Record<string, unknown> : {}
+            const responseBody = typeof data.responseBody === 'string' ? data.responseBody : ''
+            const extracted = Array.isArray(data.extractedVariableNames) ? data.extractedVariableNames.filter((name): name is string => typeof name === 'string') : []
+            return <article className={css.panelCard} key={String(data.requestId) + ':' + index}>
+              <div className={css.panelTitle}><h3>步骤 {index + 1} · {String(data.requestId)}</h3><span>{data.passed === true ? '通过' : '失败'} · HTTP {String(data.actualStatus ?? '-')} · {String(data.durationMs ?? 0)} ms</span></div>
+              <p className={css.apiStatus}>断言：{assertions.length} 项 · {assertions.filter(item => item.passed).length} 项通过</p>
+              {assertions.map(item => <p className={item.passed ? css.apiStatus : css.apiWarning} key={item.id ?? item.message}>{item.passed ? '✓' : '✕'} {item.message ?? item.id ?? '断言'} · 实际值：{JSON.stringify(item.actual) ?? 'undefined'}{item.expected !== undefined ? ' · 预期：' + JSON.stringify(item.expected) : ''}</p>)}
+              <p className={css.apiStatus}>提取变量：{extracted.length ? extracted.join('、') : '无（仅显示变量名，不显示值）'}</p>
+              {data.passed !== true && report.run.id && <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void createApiFinding(report!.run!.id!, String(data.requestId), typeof data.stepId === 'string' ? data.stepId : undefined)}>将失败步骤转为问题记录</button></div>}
+              <details><summary>响应详情（已脱敏）</summary><p>响应头</p><pre>{JSON.stringify(responseHeaders, null, 2)}</pre><p>响应体</p><pre>{responseBody || '（空响应）'}</pre></details>
+            </article>
+          })}
+          {report.events.filter(event => event.type === 'error').map((event, index) => <p className={css.apiWarning} key={'error:' + index}>执行错误：{event.message}</p>)}
+        </div>
+      })()}
+    </section>
+    {apiRunComparison && <section className={css.panelCard} aria-label="API 修正前后执行对比">
+      <div className={css.panelTitle}><h2>修正前后回归对比</h2><span>EXECUTION DIFF</span></div>
+      <div className={css.capabilityList}>
+        <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>修正前 · {apiRunComparison.before.status}</strong><small>{apiRunComparison.before.id} · {apiRunComparison.before.passed}/{apiRunComparison.before.total} 通过 · 失败 {apiRunComparison.before.failed} · {apiRunComparison.before.durationMs} ms · {apiRunComparison.before.message}</small></span></article>
+        <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>修正后 · {apiRunComparison.after.status}</strong><small>{apiRunComparison.after.id} · {apiRunComparison.after.passed}/{apiRunComparison.after.total} 通过 · 失败 {apiRunComparison.after.failed} · {apiRunComparison.after.durationMs} ms · {apiRunComparison.after.message}</small></span></article>
+      </div>
+      {apiRunComparison.stepDiff ? <div className={css.capabilityList}>
+        <article className={css.historyItem}><span className={css.capabilityDot} /><span><strong>失败步骤对比 · {apiRunComparison.stepDiff.before.requestId} → {apiRunComparison.stepDiff.after.requestId}</strong><small>HTTP {apiRunComparison.stepDiff.before.actualStatus ?? '—'} → {apiRunComparison.stepDiff.after.actualStatus ?? '—'} · {apiRunComparison.stepDiff.before.passed ? '原始步骤通过' : '原始步骤失败'} → {apiRunComparison.stepDiff.after.passed ? '修正后通过' : '修正后失败'} · {apiRunComparison.stepDiff.before.durationMs ?? '—'} ms → {apiRunComparison.stepDiff.after.durationMs ?? '—'} ms</small></span></article>
+        {apiRunComparison.stepDiff.assertions.map(assertion => <article className={css.historyItem} key={assertion.id + ':' + assertion.occurrence}><span className={css.capabilityDot} /><span><strong>断言 {assertion.id}{assertion.occurrence > 1 ? '（第 ' + assertion.occurrence + ' 次）' : ''} · {assertion.changed ? '结果有变化' : '结果一致'}</strong><small>{assertion.before ? (assertion.before.passed ? '通过' : '失败') + '，实际值 ' + JSON.stringify(assertion.before.actual) : '修正前不存在'} → {assertion.after ? (assertion.after.passed ? '通过' : '失败') + '，实际值 ' + JSON.stringify(assertion.after.actual) : '修正后不存在'}{assertion.after?.expected !== undefined ? ' · 预期 ' + JSON.stringify(assertion.after.expected) : ''}</small></span></article>)}
+      </div> : <p className={css.apiWarning}>未能从两次执行记录中解析出可对齐的步骤断言，保留整体执行对比。</p>}
+      <p className={css.apiStatus}>回归执行已在 Host 历史中持久化，并通过 comparisonOfExecutionId 关联原始执行。</p>
+    </section>}
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>API 问题记录</h2><span>{apiFindings.length} FINDINGS</span></div>
+      {apiFindings.length === 0 ? <p>尚无从失败执行中创建的问题记录。</p> : <div className={css.capabilityList}>{apiFindings.map(finding => <article className={css.historyItem} key={finding.id}>
+        <span className={css.capabilityDot} /><span><strong>{finding.title} · {finding.status}</strong><small>{finding.description} · 执行 {finding.executionId} · 请求 {finding.requestAssetId} v{finding.requestAssetVersion}{finding.apiWorkflowAssetId ? ` · 工作流 ${finding.apiWorkflowAssetId} v${finding.apiWorkflowAssetVersion}` : ''}</small></span>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => void loadFindingProvenance(finding)}>追溯原始版本与执行证据</button><button className={css.secondaryButton} type="button" onClick={() => void restoreFindingRequestRevision(finding)}>恢复原请求版本为独立草稿</button><button className={css.secondaryButton} type="button" onClick={() => void createCorrectionDraftAndRerun(finding)}>生成修正草稿并回归</button><button className={css.secondaryButton} type="button" onClick={() => void updateApiFindingStatus(finding)}>{finding.status === 'open' ? '标记已解决' : '重新打开'}</button></div>
+      </article>)}</div>}
     </section>
     <section className={css.panelCard}>
-      <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS</span></div>
-      {history.length === 0 ? <p>暂无工作流执行记录。</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed}/{item.total} 通过 · {item.durationMs} ms</small></span><span>查看详情 ↗</span></button>)}</div>}
-      {historyDetail && <div className={css.editorField}><label>执行详情（脱敏后的事件、响应和断言）</label><pre>{historyDetail}</pre></div>}
+      <div className={css.panelTitle}><h2>执行历史</h2><span>{history.length} RECORDS{historyLoading ? ' · LOADING' : ''}</span></div>
+      {history.length === 0 ? <p>{historyLoading ? '正在读取执行历史…' : '暂无工作流执行记录。'}</p> : <div className={css.capabilityList}>{history.map(item => <button className={css.historyItem} type="button" key={item.id} onClick={() => void loadHistoryDetail(item.id)}><span className={css.capabilityDot} /><span><strong>{item.status} · {item.message ?? '执行记录'}</strong><small>{new Date(item.startedAt).toLocaleString()} · {item.passed ?? 0}/{item.total ?? 0} 通过 · {item.durationMs ?? 0} ms{item.apiAssetId ? ` · 请求资产 ${item.apiAssetId} v${item.apiAssetVersion ?? '?'}` : ''}{item.apiWorkflowAssetId ? ` · 工作流 ${item.apiWorkflowAssetId} v${item.apiWorkflowAssetVersion ?? '?'}` : ''}</small></span><span>查看详情 ↗</span></button>)}</div>}
+      {historyHasMore && <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={historyLoading || !historyCursor} onClick={() => void loadExecutionHistoryPage(historyCursor, true)}>{historyLoading ? '读取中…' : '加载更多历史记录'}</button></div>}
+      {historyRunDiff && <div className={css.editorField}>
+        <label>两次完整执行逐步骤差异</label>
+        <p className={css.apiStatus}>原执行 {historyRunDiff.beforeExecutionId} → 当前执行 {historyRunDiff.afterExecutionId}</p>
+        {historyRunDiff.steps.map(step => <article className={css.historyItem} key={step.requestId + ':' + step.occurrence}>
+          <span className={css.capabilityDot} /><span>
+            <strong>{step.requestId}{step.occurrence > 1 ? ` · 第 ${step.occurrence} 次` : ''} · {step.before ? (step.before.passed ? '原执行通过' : '原执行失败') : '原执行无此步骤'} → {step.after ? (step.after.passed ? '当前通过' : '当前失败') : '当前无此步骤'}</strong>
+            <small>HTTP {step.before?.actualStatus ?? '—'} → {step.after?.actualStatus ?? '—'} · {step.before?.durationMs ?? '—'} ms → {step.after?.durationMs ?? '—'} ms</small>
+            {step.alignmentAmbiguous && <small role="status">匹配有歧义：同一请求的重复执行次数发生变化，缺少稳定步骤 ID，无法可靠判断缺失的是哪一次；已停止生成断言级差异。</small>}
+            {step.assertions.map(assertion => <small key={assertion.id + ':' + assertion.occurrence}>{assertion.changed ? '变化' : '一致'} · 断言 {assertion.id}{assertion.occurrence > 1 ? '（第 ' + assertion.occurrence + ' 次）' : ''}：{assertion.before ? (assertion.before.passed ? '通过' : '失败') + ' / ' + JSON.stringify(assertion.before.actual) : '原执行不存在'} → {assertion.after ? (assertion.after.passed ? '通过' : '失败') + ' / ' + JSON.stringify(assertion.after.actual) : '当前执行不存在'}</small>)}
+          </span>
+        </article>)}
+      </div>}
+      {historyDetailView && <div className={css.editorField}>
+        <label>执行步骤与历史资产快照</label>
+        <p className={css.apiStatus}>执行 {historyDetailView.id} · {historyDetailView.status} · {historyDetailView.durationMs} ms
+          {historyDetailView.comparisonOfExecutionId ? ' · 对比来源 ' + historyDetailView.comparisonOfExecutionId : ''}
+          {historyDetailView.derivedFromFindingId ? ' · 修正来源问题 ' + historyDetailView.derivedFromFindingId + ' · 原请求 ' + (historyDetailView.derivedFromRequestAssetId ?? '未记录') + ' v' + (historyDetailView.derivedFromRequestAssetVersion ?? '未记录') : ''}
+          {historyDetailView.apiWorkflowAssetId ? ' · 工作流 ' + historyDetailView.apiWorkflowAssetId + ' v' + (historyDetailView.apiWorkflowAssetVersion ?? '未记录') + '（' + (historyDetailView.workflowRevisionStatus === 'available' ? '已还原精确快照' : '历史版本缺失，未使用当前版本替代') + '）' : ' · 未记录工作流版本'}
+        </p>
+        {historyDetailView.steps.length === 0 ? <p className={css.apiWarning}>历史记录没有可解析的逐步骤断言事件；不会推测步骤结果。</p> : historyDetailView.steps.map(step => <article className={css.historyItem} key={step.requestId + ':' + step.index}>
+          <span className={css.capabilityDot} /><span>
+            <strong>步骤 {step.index + 1} · {step.requestId} · {step.passed ? '通过' : '失败'} · HTTP {step.actualStatus ?? '—'} · {step.durationMs ?? '—'} ms</strong>
+            <small>请求资产：{step.assetId ?? step.requestId} v{step.assetVersion ?? '未记录'} · {step.assetRevisionStatus === 'available' ? '精确历史快照已还原' : step.assetRevisionStatus === 'missing' ? '历史资产版本缺失，未回退到最新版本' : '执行记录未保存资产版本引用'}</small>
+            {step.assetName && <small>历史请求：{step.assetName} · {step.method ?? '—'} {step.url ?? '—'}</small>}
+            {step.assertions.length === 0 ? <small>该步骤没有持久化断言结果。</small> : step.assertions.map(assertion => <small key={assertion.id}>{assertion.passed ? '✓' : '✕'} 断言 {assertion.id} · 实际 {JSON.stringify(assertion.actual) ?? 'undefined'}{assertion.expected !== undefined ? ' · 预期 ' + JSON.stringify(assertion.expected) : ''}{assertion.message ? ' · ' + assertion.message : ''}</small>)}
+          </span>
+        </article>)}
+      </div>}
+      {historyDetailError && <div className={css.apiWarning} role="alert">
+        <p>{historyDetailError}</p>
+        {selectedHistoryId && <button className={css.secondaryButton} type="button" onClick={() => void loadHistoryDetail(selectedHistoryId)}>重新读取执行详情</button>}
+      </div>}
+      {historyDetail && <details className={css.editorField}><summary>查看原始执行事件（脱敏）</summary><pre>{historyDetail}</pre></details>}
+      {findingProvenanceDetail && <div className={css.editorField}><label>问题来源追溯（固定请求/工作流版本，不回退到当前版本猜测）</label><pre>{findingProvenanceDetail}</pre></div>}
     </section>
     <section className={css.hostPolicy}><div><strong>Host 网络授权</strong><p>执行目标由 Desktop Host 的 AI_TEST_STUDIO_ALLOWED_ORIGINS 配置控制，Renderer 无权自行扩大白名单。内网、loopback 和特殊用途 IP 默认拒绝；仅在明确授权时额外设置 AI_TEST_STUDIO_ALLOW_PRIVATE_NETWORK=true。</p></div><span>Host-owned policy · default deny</span></section>
   </div>
@@ -470,7 +1133,7 @@ function ApiWorkspace(props: {
 type UiProject = { id: string; name: string; workspacePath?: string }
 type UiScenario = { id: string; title: string; scenarioType: string; version: number; reviewStatus: string }
 type UiAsset = { assetId?: string; id: string; projectId: string; scenarioId: string; scenarioVersion: number; name: string; version: number; reviewStatus: string; source: string; steps: Array<Record<string, unknown>> }
-type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; evidence: Array<{ kind: string; path: string }>; events?: Array<Record<string, unknown>> }
+type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; assetId?: string; assetRevisionId?: string; assetVersion?: number; assetSnapshot?: { name: string; version: number; steps: Array<Record<string, unknown>> }; evidence: Array<{ kind: string; path: string }>; events?: Array<Record<string, unknown>> }
 
 function UiAutomationWorkspace(): ReactNode {
   const [projects, setProjects] = useState<UiProject[]>([])
@@ -486,6 +1149,7 @@ function UiAutomationWorkspace(): ReactNode {
   ], null, 2))
   const [runs, setRuns] = useState<UiRun[]>([])
   const [selectedRunDetail, setSelectedRunDetail] = useState<UiRun | null>(null)
+  const [focusedFailureStepId, setFocusedFailureStepId] = useState('')
   const [agents, setAgents] = useState<Array<{ id: string; provider: string; model: string; status: string }>>([])
   const [agentId, setAgentId] = useState('')
   const [generationInstruction, setGenerationInstruction] = useState('根据场景描述生成可重复执行的 UI 测试步骤，覆盖主要成功路径和关键校验。')
@@ -500,6 +1164,8 @@ function UiAutomationWorkspace(): ReactNode {
   const [message, setMessage] = useState('选择项目和 UI 场景，创建可审核的 Playwright 测试资产。')
   const [busy, setBusy] = useState(false)
   const [running, setRunning] = useState(false)
+  const [activeRunId, setActiveRunId] = useState('')
+  const [cancelling, setCancelling] = useState(false)
   const executionController = useRef<AbortController | null>(null)
   const selectedAsset = assets.find(asset => asset.id === selectedAssetRevisionId && asset.scenarioId === scenarioId)
   const selectedScenario = scenarios.find(scenario => scenario.id === scenarioId)
@@ -548,6 +1214,7 @@ function UiAutomationWorkspace(): ReactNode {
 
   useEffect(() => {
     setSelectedRunDetail(null)
+    setFocusedFailureStepId('')
     if (!projectId) { setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId(''); return }
     let alive = true
     setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId('')
@@ -693,7 +1360,18 @@ function UiAutomationWorkspace(): ReactNode {
     if (!projectId || !scenarioId) { setMessage('请先选择一个 UI 类型的测试场景。'); return }
     let steps: unknown
     try { steps = JSON.parse(stepsJson) } catch { setMessage('步骤 JSON 格式无效。'); return }
-    if (!Array.isArray(steps)) { setMessage('步骤必须是 JSON 数组。'); return }
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > 500) { setMessage('步骤必须是 1–500 项的 JSON 数组。'); return }
+    const stepIds = new Set<string>()
+    for (const [index, step] of steps.entries()) {
+      const parsed = uiAutomationStepSchema.safeParse(step)
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]
+        setMessage(`第 ${index + 1} 步校验失败：${issue?.path.join('.') || 'step'} · ${issue?.message ?? '结构无效'}`)
+        return
+      }
+      if (stepIds.has(parsed.data.id)) { setMessage(`第 ${index + 1} 步 ID 重复：${parsed.data.id}`); return }
+      stepIds.add(parsed.data.id)
+    }
     setBusy(true)
     try {
       const response = await fetch('/api/test-studio/ui-automation/assets', {
@@ -734,12 +1412,15 @@ function UiAutomationWorkspace(): ReactNode {
   const executeAsset = async () => {
     if (!selectedAsset) return
     const controller = new AbortController()
+    const runId = 'uir-' + crypto.randomUUID()
     executionController.current = controller
+    setActiveRunId(runId)
+    setCancelling(false)
     setBusy(true); setRunning(true)
     try {
       const response = await fetch('/api/test-studio/ui-automation/execute', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ assetRevisionId: selectedAsset.id, captureTrace }),
+        body: JSON.stringify({ assetRevisionId: selectedAsset.id, captureTrace, runId }),
         signal: controller.signal,
       })
       const result = await response.json()
@@ -747,6 +1428,7 @@ function UiAutomationWorkspace(): ReactNode {
       const run = result.run as UiRun
       setRuns(previous => [run, ...previous.filter(item => item.id !== run.id)].slice(0, 100))
       setMessage('执行完成：' + run.status + '，通过 ' + run.passed + '/' + run.total + '，失败 ' + run.failed + '。')
+      setSelectedRunDetail(run)
     } catch (error) {
       setMessage(error instanceof Error && error.name === 'AbortError' ? '已请求取消执行；Host 正在清理浏览器并保存取消状态。' : error instanceof Error ? error.message : String(error))
       if (controller.signal.aborted && projectId) {
@@ -754,19 +1436,67 @@ function UiAutomationWorkspace(): ReactNode {
       }
     } finally {
       if (executionController.current === controller) executionController.current = null
+      setActiveRunId('')
+      setCancelling(false)
       setRunning(false); setBusy(false)
     }
+  }
+
+  const cancelExecution = async () => {
+    if (!projectId || !activeRunId || !running) return
+    setCancelling(true)
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/runs/cancel', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, runId: activeRunId }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '请求取消 UI 自动化任务失败')
+      setMessage('已向 Host 提交取消请求，正在等待浏览器清理并保存最终执行记录…')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
+      setCancelling(false)
+    }
+  }
+
+  const readEditableSteps = (): Array<Record<string, unknown>> | null => {
+    try {
+      const parsed: unknown = JSON.parse(stepsJson)
+      return Array.isArray(parsed) && parsed.every(item => item && typeof item === 'object' && !Array.isArray(item))
+        ? parsed as Array<Record<string, unknown>> : null
+    } catch { return null }
+  }
+  const editableSteps = readEditableSteps()
+  const updateEditableStep = (index: number, patch: Record<string, unknown>) => {
+    if (!editableSteps) return
+    setStepsJson(JSON.stringify(editableSteps.map((step, stepIndex) => stepIndex === index ? { ...step, ...patch } : step), null, 2))
+  }
+  const removeEditableStep = (index: number) => {
+    if (editableSteps) setStepsJson(JSON.stringify(editableSteps.filter((_, stepIndex) => stepIndex !== index), null, 2))
+  }
+  const moveEditableStep = (index: number, offset: number) => {
+    if (!editableSteps) return
+    const target = index + offset
+    if (target < 0 || target >= editableSteps.length) return
+    const next = [...editableSteps]
+    const [item] = next.splice(index, 1)
+    if (item) next.splice(target, 0, item)
+    setStepsJson(JSON.stringify(next, null, 2))
+  }
+  const addEditableStep = () => {
+    const next = editableSteps ?? []
+    setStepsJson(JSON.stringify([...next, { id: 'step-' + (next.length + 1) + '-' + crypto.randomUUID().slice(0, 8), kind: 'click', title: '点击元素', locator: { strategy: 'role', role: 'button', value: '提交' } }], null, 2))
   }
 
   return (
     <div className={css.content}>
       <div className={css.apiToolbar}>
         <div><span className={css.sectionKicker}>PLAYWRIGHT · LOCAL HOST</span><h2>UI 自动化资产与执行</h2><p>编辑步骤、审核固定版本，再由 Desktop Host 在本地运行浏览器。</p></div>
-        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => { setProjectId(''); setMessage('请选择一个项目。') }}>重置选择</button></div>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={running} onClick={() => { setProjectId(''); setMessage('请选择一个项目。') }}>重置选择</button></div>
       </div>
       <section className={css.panelCard}>
         <div className={css.editorGrid}>
-          <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+          <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={running} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
           <div className={css.editorField}><label>UI 测试场景</label><select value={scenarioId} onChange={event => setScenarioId(event.target.value)}><option value="">选择 UI 场景</option>{scenarios.map(item => <option key={item.id} value={item.id}>{item.title} · v{item.version} · {item.reviewStatus}</option>)}</select></div>
           <div className={css.editorField}><label>资产名称</label><input value={assetName} onChange={event => setAssetName(event.target.value)} maxLength={240} /></div>
           <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={!projectId || busy} onClick={() => void chooseWorkspace()}>选择项目工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权工作区'}</span></div>
@@ -799,13 +1529,62 @@ function UiAutomationWorkspace(): ReactNode {
           </div>
           <div className={css.editorField}><label>AI 生成要求</label><textarea rows={3} value={generationInstruction} onChange={event => setGenerationInstruction(event.target.value)} maxLength={5000} /></div>
           <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={generating || !agentId || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void generateSteps()}>{generating ? '生成中…' : 'AI 生成步骤'}</button><span className={css.apiStatus}>{agents.length ? agents.length + ' 个可用 Harness 模型会话' : '请先打开已配置模型的对话'}</span></div>
-          <div className={css.editorField}><label>Playwright 步骤 JSON（保存时由 Host 严格校验；密码、Token、OTP 等敏感字段必须使用 secretRef，禁止明文）</label><textarea rows={18} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <section className={css.panelCard}>
+            <div className={css.panelTitle}><h3>结构化步骤</h3><span>{editableSteps ? editableSteps.length + ' STEPS' : 'JSON INVALID'}</span></div>
+            {!editableSteps && <div className={css.apiWarning} role="alert">步骤 JSON 当前无法解析为对象数组。请在高级 JSON 中修复后继续编辑。</div>}
+            {editableSteps?.map((step, index) => {
+              const kind = String(step.kind ?? '')
+              const needsLocator = ['click', 'fill', 'select', 'check', 'uncheck'].includes(kind)
+                || (kind === 'assert' && (step.assertion as Record<string, unknown> | undefined)?.operator !== 'url_matches')
+              const locator = step.locator && typeof step.locator === 'object' ? step.locator as Record<string, unknown> : {}
+              const assertion = step.assertion && typeof step.assertion === 'object' ? step.assertion as Record<string, unknown> : {}
+              const focused = focusedFailureStepId !== '' && focusedFailureStepId === String(step.id ?? '')
+              return <article className={`${css.historyItem} ${focused ? css.stepFocused : ''}`} key={String(step.id ?? index)} style={{ display: 'block', marginBottom: 12 }}>
+                <div className={css.apiActions}>
+                  <strong>步骤 {index + 1} · {String(step.id ?? '缺少 ID')}</strong>
+                  {focused && <span className={css.executionFailed}>本次失败步骤</span>}
+                  <button className={css.secondaryButton} type="button" disabled={index === 0} onClick={() => moveEditableStep(index, -1)}>上移</button>
+                  <button className={css.secondaryButton} type="button" disabled={index === editableSteps.length - 1} onClick={() => moveEditableStep(index, 1)}>下移</button>
+                  <button className={css.secondaryButton} type="button" onClick={() => removeEditableStep(index)}>删除</button>
+                </div>
+                <div className={css.editorGrid}>
+                  <div className={css.editorField}><label>步骤类型</label><select value={kind} onChange={event => {
+                    const nextKind = event.target.value
+                    const base: Record<string, unknown> = { id: step.id ?? 'step-' + (index + 1), kind: nextKind, title: step.title ?? '新步骤' }
+                    if (nextKind === 'navigate') base.url = 'https://example.test/'
+                    if (['click', 'fill', 'select', 'check', 'uncheck'].includes(nextKind)) base.locator = { strategy: 'role', role: 'button', value: '提交' }
+                    if (nextKind === 'fill' || nextKind === 'select') base.value = ''
+                    if (nextKind === 'assert') { base.assertion = { operator: 'visible' }; base.locator = { strategy: 'role', role: 'heading', value: '页面标题' } }
+                    if (nextKind === 'wait') base.timeoutMs = 1000
+                    setStepsJson(JSON.stringify(editableSteps.map((item, itemIndex) => itemIndex === index ? base : item), null, 2))
+                  }}>{['navigate', 'click', 'fill', 'select', 'check', 'uncheck', 'wait', 'assert', 'screenshot'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+                  <div className={css.editorField}><label>步骤标题</label><input value={String(step.title ?? '')} maxLength={240} onChange={event => updateEditableStep(index, { title: event.target.value })} /></div>
+                  {kind === 'navigate' && <div className={css.editorField}><label>目标 URL</label><input value={String(step.url ?? '')} onChange={event => updateEditableStep(index, { url: event.target.value })} placeholder="https://authorized.example/" /></div>}
+                  {needsLocator && <>
+                    <div className={css.editorField}><label>定位策略</label><select value={String(locator.strategy ?? 'role')} onChange={event => updateEditableStep(index, { locator: { ...locator, strategy: event.target.value } })}>{['role', 'label', 'placeholder', 'text', 'test_id', 'css'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+                    {locator.strategy === 'role' && <div className={css.editorField}><label>ARIA Role</label><input value={String(locator.role ?? '')} onChange={event => updateEditableStep(index, { locator: { ...locator, role: event.target.value } })} placeholder="button / textbox / heading" /></div>}
+                    <div className={css.editorField}><label>定位器值</label><input value={String(locator.value ?? '')} onChange={event => updateEditableStep(index, { locator: { ...locator, value: event.target.value } })} placeholder="可访问名称、标签、文本或 CSS" /></div>
+                    <label className={css.apiStatus}><input type="checkbox" checked={locator.exact === true} onChange={event => updateEditableStep(index, { locator: { ...locator, exact: event.target.checked } })} /> 精确匹配</label>
+                  </>}
+                  {(kind === 'fill' || kind === 'select') && <div className={css.editorField}><label>{kind === 'fill' ? '输入值（敏感内容请改用 Secret 引用）' : '选项值'}</label><input value={String(step.value ?? '')} onChange={event => updateEditableStep(index, { value: event.target.value, ...(step.secretRef ? { secretRef: undefined } : {}) })} /></div>}
+                  {kind === 'fill' && <div className={css.editorField}><label>Secret 引用 ID（可选）</label><input value={String(step.secretRef ?? '')} onChange={event => updateEditableStep(index, { secretRef: event.target.value || undefined, ...(event.target.value ? { value: undefined } : {}) })} placeholder="Host 安全存储中的引用 ID" /></div>}
+                  {kind === 'assert' && <>
+                    <div className={css.editorField}><label>断言类型</label><select value={String(assertion.operator ?? 'visible')} onChange={event => updateEditableStep(index, { assertion: { ...assertion, operator: event.target.value } })}>{['visible', 'hidden', 'enabled', 'disabled', 'text_equals', 'text_contains', 'value_equals', 'url_matches'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+                    {['text_equals', 'text_contains', 'value_equals', 'url_matches'].includes(String(assertion.operator)) && <div className={css.editorField}><label>预期值 / URL 模式</label><input value={String(assertion.expected ?? '')} onChange={event => updateEditableStep(index, { assertion: { ...assertion, expected: event.target.value } })} /></div>}
+                  </>}
+                  {kind === 'wait' && <div className={css.editorField}><label>等待时长（毫秒）</label><input type="number" min={1} max={120000} value={String(step.timeoutMs ?? 1000)} onChange={event => updateEditableStep(index, { timeoutMs: Number(event.target.value) })} /></div>}
+                </div>
+              </article>
+            })}
+            <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={addEditableStep}>添加步骤</button><span className={css.apiStatus}>支持 9 种步骤类型；录制和 AI 生成结果进入同一编辑器。</span></div>
+            <details className={css.editorField}><summary>高级 JSON 编辑（原始步骤结构）</summary><textarea rows={16} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></details>
+          </section>
           <div className={css.apiActions}>
             <button className={css.primaryButton} type="button" disabled={busy || recording || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void saveDraft()}>保存新版本草稿</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('in_review')}>提交审核</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('approved')}>审核通过</button>
             {running
-              ? <button className={css.secondaryButton} type="button" onClick={() => executionController.current?.abort()}>取消执行</button>
+              ? <button className={css.secondaryButton} type="button" disabled={!activeRunId || cancelling} onClick={() => void cancelExecution()}>{cancelling ? '正在取消…' : '取消执行'}</button>
               : <button className={css.primaryButton} type="button" disabled={busy || !browserStatus.available || !selectedAsset || selectedAsset.reviewStatus !== 'approved' || !selectedProject?.workspacePath} onClick={() => void executeAsset()}>运行 Playwright</button>}
           </div>
           <div className={css.apiStatus}>{message}</div>
@@ -832,9 +1611,55 @@ function UiAutomationWorkspace(): ReactNode {
         ))}
       </section>
       {selectedRunDetail && <section className={css.panelCard}>
-        <div className={css.panelTitle}><h2>执行详情 · {selectedRunDetail.id}</h2><button className={css.secondaryButton} type="button" onClick={() => setSelectedRunDetail(null)}>关闭</button></div>
-        <div className={css.apiStatus}>{selectedRunDetail.status} · {selectedRunDetail.passed}/{selectedRunDetail.total} 通过 · {selectedRunDetail.failed} 失败 · {selectedRunDetail.durationMs} ms</div>
-        <pre>{JSON.stringify(selectedRunDetail.events ?? [], null, 2)}</pre>
+        <div className={css.panelTitle}><h2>执行详情 · {selectedRunDetail.id}</h2><button className={css.secondaryButton} type="button" onClick={() => { setSelectedRunDetail(null); setFocusedFailureStepId('') }}>关闭</button></div>
+        <div className={css.performanceMetricGrid}>
+          <article><small>执行状态</small><strong>{selectedRunDetail.status}</strong></article>
+          <article><small>步骤通过</small><strong>{selectedRunDetail.passed}/{selectedRunDetail.total}</strong></article>
+          <article><small>失败步骤</small><strong>{selectedRunDetail.failed}</strong></article>
+          <article><small>总耗时</small><strong>{selectedRunDetail.durationMs} ms</strong></article>
+        </div>
+        <div className={css.apiWarning}>执行资产：{selectedRunDetail.assetSnapshot?.name ?? '旧记录未保存快照'} · v{selectedRunDetail.assetVersion ?? selectedRunDetail.assetSnapshot?.version ?? '未知'} · revision {selectedRunDetail.assetRevisionId ?? '未知'}</div>
+        <p className={css.apiStatus}>{selectedRunDetail.message}</p>
+        <div className={css.panelTitle}><h3>步骤执行时间线</h3><span>{(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).length} EVENTS</span></div>
+        {(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).length === 0
+          ? <div className={css.apiEmpty}>此执行记录没有可展示的步骤事件。</div>
+          : <div className={css.performanceHistoryList}>{(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).map((event, eventIndex) => {
+            const stepId = typeof event.stepId === 'string' ? event.stepId : ''
+            const eventType = String(event.type)
+            const failed = eventType === 'step_failed'
+            const cancelled = eventType === 'step_cancelled'
+            const startedAt = typeof event.startedAt === 'string' ? event.startedAt : ''
+            const completedAt = typeof event.completedAt === 'string' ? event.completedAt : ''
+            const duration = typeof event.durationMs === 'number' ? event.durationMs : null
+            const stepIndex = typeof event.index === 'number' ? event.index + 1 : eventIndex + 1
+            return <article className={css.executionEvent} key={`${stepId || eventIndex}-${eventType}-${eventIndex}`}>
+              <div className={css.executionEventHeading}>
+                <strong>步骤 {stepIndex} · {String(event.kind ?? 'step')} · {stepId || '未知 ID'}</strong>
+                <span className={failed ? css.executionFailed : cancelled ? css.executionCancelled : eventType === 'step_passed' ? css.executionPassed : ''}>{failed ? '失败' : cancelled ? '已取消' : eventType === 'step_passed' ? '通过' : '开始'}</span>
+              </div>
+              <div className={css.executionEventMeta}>{duration === null ? '执行中' : `${duration} ms`}{startedAt ? ` · ${new Date(startedAt).toLocaleTimeString()}` : ''}{completedAt ? ` – ${new Date(completedAt).toLocaleTimeString()}` : ''}</div>
+              {typeof event.message === 'string' && <p className={css.executionFailureMessage}>{event.message}</p>}
+              {failed && stepId && <button className={css.secondaryButton} type="button" onClick={() => {
+                const snapshotSteps = selectedRunDetail.assetSnapshot?.steps
+                if (!snapshotSteps?.length) {
+                  setMessage('此历史记录没有保存执行步骤快照，无法自动恢复执行版本。请从资产版本列表手动选择对应版本。')
+                  return
+                }
+                const foundIndex = snapshotSteps.findIndex(step => step.id === stepId)
+                if (foundIndex < 0) {
+                  setMessage(`执行快照中找不到失败步骤 ${stepId}，记录可能已损坏。`)
+                  return
+                }
+                const revision = assets.find(asset => asset.id === selectedRunDetail.assetRevisionId)
+                if (revision) setSelectedAssetRevisionId(revision.id)
+                setStepsJson(JSON.stringify(snapshotSteps, null, 2))
+                setFocusedFailureStepId(stepId)
+                setMessage(`已从执行快照恢复资产 v${selectedRunDetail.assetSnapshot?.version ?? selectedRunDetail.assetVersion ?? '未知'}，定位到步骤 ${foundIndex + 1}：${String(snapshotSteps[foundIndex]?.title ?? stepId)}。修复后请保存为新草稿版本。`)
+              }}>在当前编辑器定位此步骤</button>}
+            </article>
+          })}</div>}
+        <div className={css.panelTitle}><h3>执行证据</h3><span>{selectedRunDetail.evidence.length} FILES</span></div>
+        <div className={css.evidenceLinks}>{selectedRunDetail.evidence.length === 0 ? '没有截图或 Trace 证据。' : selectedRunDetail.evidence.map(item => <a key={`${item.kind}-${item.path}`} href={'/api/test-studio/ui-automation/evidence?runId=' + encodeURIComponent(selectedRunDetail.id) + '&path=' + encodeURIComponent(item.path)} target="_blank" rel="noreferrer">{item.kind === 'screenshot' ? '查看截图' : item.kind === 'trace' ? '下载 Trace' : item.kind} · {item.path}</a>)}</div>
       </section>}
       <section className={css.hostPolicy}><div><strong>执行安全策略</strong><p>仅批准版本可运行。Host 按 AI_TEST_STUDIO_ALLOWED_ORIGINS 拦截未授权请求与 WebSocket；HTTP 目标还需要显式启用 AI_TEST_STUDIO_ALLOW_HTTP=true。</p><p>{browserStatus.message}</p></div><span>{browserStatus.available ? 'Chromium ready' : 'Browser setup required'}</span></section>
     </div>
@@ -847,7 +1672,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [projects, setProjects] = useState<Array<{ id: string; name: string; description?: string; createdAt: string; updatedAt: string }>>([])
   const [projectId, setProjectId] = useState('')
   const [requirements, setRequirements] = useState<Array<{ id: string; projectId: string; key: string; title: string; description: string; priority: string; status: string; acceptanceCriteria: string[] }>>([])
-  const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }> }>>([])
+  const [scenarios, setScenarios] = useState<Array<{ id: string; projectId: string; requirementIds: string[]; title: string; description: string; scenarioType: string; version: number; reviewStatus: string; steps: Array<{ id: string; kind: string; title: string }>; assertions: unknown[]; sourceRefs: Array<{ sourceType: string; sourceId?: string; locator?: string; excerpt?: string }> }>>([])
   const [projectName, setProjectName] = useState('')
   const [projectDescription, setProjectDescription] = useState('')
   const [editingProjectId, setEditingProjectId] = useState('')
@@ -862,6 +1687,12 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const [scenarioType, setScenarioType] = useState<'api' | 'ui' | 'performance' | 'mixed'>('api')
   const [scenarioRequirementIds, setScenarioRequirementIds] = useState('')
   const [stepsJson, setStepsJson] = useState('[\\n  { "id": "step-1", "kind": "http_request", "title": "执行请求" }\\n]')
+  const [assertionsJson, setAssertionsJson] = useState('[]')
+  const [scenarioHistory, setScenarioHistory] = useState<Record<string, Array<{ id: string; version: number; action: string; changedAt: string; snapshot: { title: string; reviewStatus: string; steps: Array<{ id: string; title: string }>; assertions: Array<{ id: string; subject: string; operator: string; expected?: unknown }>; sourceRefs: Array<{ sourceType: string; sourceId?: string; locator?: string; excerpt?: string }> } }>>>({})
+  const [historyLoadingId, setHistoryLoadingId] = useState('')
+  const [compareHistoryVersion, setCompareHistoryVersion] = useState<Record<string, number>>({})
+  const [pendingScenarioRestore, setPendingScenarioRestore] = useState<{ scenarioId: string; version: number } | null>(null)
+  const [restoringScenarioId, setRestoringScenarioId] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -1086,20 +1917,30 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     setBusy(true)
     try {
       const steps = JSON.parse(stepsJson) as unknown
+      const assertions = JSON.parse(assertionsJson) as unknown
       if (!Array.isArray(steps)) throw new Error('测试步骤必须是 JSON 数组')
+      if (!Array.isArray(assertions)) throw new Error('业务断言必须是 JSON 数组')
+      for (const [index, assertion] of assertions.entries()) {
+        if (!assertion || typeof assertion !== 'object' || Array.isArray(assertion)) throw new Error(`第 ${index + 1} 条断言必须是对象`)
+        const item = assertion as Record<string, unknown>
+        if (typeof item.id !== 'string' || !item.id.trim() || typeof item.subject !== 'string' || !item.subject.trim()
+          || !['equals', 'not_equals', 'contains', 'not_contains', 'matches', 'greater_than', 'less_than', 'exists', 'is_true', 'is_false'].includes(String(item.operator))) {
+          throw new Error(`第 ${index + 1} 条断言缺少有效的 id、subject 或 operator`)
+        }
+      }
       const response = await fetch('/api/test-studio/scenarios', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...(editingScenarioId ? { id: editingScenarioId } : {}), projectId, title: scenarioTitle, description: scenarioDescription, scenarioType,
           requirementIds: scenarioRequirementIds.split(',').map(value => value.trim()).filter(Boolean),
-          tags: [], preconditions: [], steps, inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
-          reviewStatus: 'draft', sourceRefs: [{ sourceType: 'manual' }],
+          tags: [], preconditions: [], steps, inputs: {}, assertions, testDataRefs: [], assetRefs: [],
+          reviewStatus: 'draft', sourceRefs: scenarios.find(item => item.id === editingScenarioId)?.sourceRefs ?? [{ sourceType: 'manual' }],
         }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '保存测试用例失败')
       setScenarios(previous => [result.scenario, ...previous.filter(item => item.id !== result.scenario.id)])
-      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setEditingScenarioId('')
+      setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds(''); setAssertionsJson('[]'); setEditingScenarioId('')
       setMessage('测试场景已保存为草稿；尚未生成或执行自动化脚本')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
@@ -1131,7 +1972,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
   const editScenario = (item: typeof scenarios[number]) => {
     setEditingScenarioId(item.id); setScenarioTitle(item.title); setScenarioDescription(item.description)
     setScenarioType(item.scenarioType as typeof scenarioType); setScenarioRequirementIds(item.requirementIds.join(', '))
-    setStepsJson(JSON.stringify(item.steps, null, 2)); setMessage(`正在编辑测试场景 ${item.title}`)
+    setStepsJson(JSON.stringify(item.steps, null, 2)); setAssertionsJson(JSON.stringify(item.assertions, null, 2)); setMessage(`正在编辑测试场景 ${item.title}`)
   }
 
   const deleteRequirement = async (id: string) => {
@@ -1144,7 +1985,7 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
   }
 
-  const reviewScenario = async (item: typeof scenarios[number], reviewStatus: 'approved' | 'rejected') => {
+  const reviewScenario = async (item: typeof scenarios[number], reviewStatus: 'in_review' | 'approved' | 'rejected') => {
     try {
       const response = await fetch('/api/test-studio/scenarios/review', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -1153,8 +1994,33 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? '审核测试场景失败')
       setScenarios(previous => previous.map(scenario => scenario.id === item.id ? result.scenario : scenario))
-      setMessage(reviewStatus === 'approved' ? '测试场景已批准；可用于生成和审核 UI 自动化资产。' : '测试场景已驳回，关联的旧 UI 自动化资产将不能继续执行。')
+      setMessage(reviewStatus === 'approved' ? '测试场景已批准；可用于生成和审核 UI 自动化资产。' : reviewStatus === 'in_review' ? '测试场景已提交评审。' : '测试场景已驳回，关联的旧 UI 自动化资产将不能继续执行。')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+  }
+
+  const loadScenarioHistory = async (item: typeof scenarios[number]) => {
+    setHistoryLoadingId(item.id)
+    try {
+      const response = await fetch(`/api/test-studio/scenarios/history?projectId=${encodeURIComponent(item.projectId)}&scenarioId=${encodeURIComponent(item.id)}`)
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '读取测试用例版本历史失败')
+      setScenarioHistory(previous => ({ ...previous, [item.id]: result.history ?? [] }))
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setHistoryLoadingId('') }
+  }
+
+  const restoreScenarioRevision = async (item: typeof scenarios[number], targetVersion: number) => {
+    setRestoringScenarioId(item.id)
+    try {
+      const response = await fetch('/api/test-studio/scenarios/restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, projectId: item.projectId, expectedVersion: item.version, targetVersion }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '恢复历史版本失败')
+      setScenarios(previous => previous.map(scenario => scenario.id === item.id ? result.scenario : scenario))
+      setPendingScenarioRestore(null)
+      setMessage(`已将 v${targetVersion} 的内容恢复为新草稿 v${result.scenario.version}；历史版本未被覆盖。`)
+      await loadScenarioHistory(result.scenario)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setRestoringScenarioId('') }
   }
 
   const deleteScenario = async (id: string) => {
@@ -1326,13 +2192,14 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
           <div className={css.editorField}><label>场景描述</label><textarea rows={3} value={scenarioDescription} onChange={event => setScenarioDescription(event.target.value)} /></div>
           <div className={css.editorField}><label>关联需求 ID（多个用逗号分隔）</label><input value={scenarioRequirementIds} onChange={event => setScenarioRequirementIds(event.target.value)} placeholder={requirements.map(item => item.id).slice(0, 2).join(', ')} /></div>
           <div className={css.editorField}><label>测试步骤 JSON</label><textarea rows={7} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <div className={css.editorField}><label>业务断言 JSON</label><textarea aria-label="业务断言 JSON" rows={6} spellCheck={false} value={assertionsJson} onChange={event => setAssertionsJson(event.target.value)} placeholder={'[{"id":"assert-1","subject":"response.status","operator":"equals","expected":200}]'} /></div>
           <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !scenarioTitle.trim()} onClick={() => void createScenario()}>{busy ? '保存中…' : editingScenarioId ? '保存场景修改' : '保存为草稿'}</button>
             {editingScenarioId && <button className={css.secondaryButton} type="button" onClick={() => { setEditingScenarioId(''); setScenarioTitle(''); setScenarioDescription(''); setScenarioRequirementIds('') }}>取消编辑</button>}</div>
         </div>
       </section>
       <section className={css.panelCard}>
         <div className={css.panelTitle}><h2>测试场景</h2><span>{scenarios.length} SCENARIOS</span></div>
-        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步</small></span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button>{item.reviewStatus !== 'approved' ? <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'approved')}>审核通过</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button></article>)}</div>}
+        {scenarios.length === 0 ? <p>当前项目还没有测试场景。</p> : <div className={css.capabilityList}>{scenarios.map(item => <article className={css.historyItem} key={item.id}><span className={css.capabilityDot} /><span><strong>{item.title}</strong><small>{item.scenarioType} · v{item.version} · {item.reviewStatus} · {item.steps.length} 步 · {item.assertions.length} 条断言</small>{item.sourceRefs.length > 0 && <small>来源证据：{item.sourceRefs.map(source => [source.sourceType, source.sourceId, source.locator].filter(Boolean).join(' · ')).join('；')}</small>}{item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.sourceRefs.some(source => source.sourceType === 'agent' && source.excerpt) && <small>白盒建议仍需人工补充业务断言并评审；当前不代表已具备可执行断言。</small>}{item.sourceRefs.filter(source => source.excerpt).map((source, index) => <small key={`${item.id}-source-${index}`}>证据摘要：{source.excerpt}</small>)}</span><button className={css.secondaryButton} type="button" onClick={() => editScenario(item)}>编辑</button><button className={css.secondaryButton} type="button" disabled={historyLoadingId === item.id} onClick={() => void loadScenarioHistory(item)}>{historyLoadingId === item.id ? '读取历史…' : '版本历史'}</button>{item.reviewStatus === 'draft' || item.reviewStatus === 'rejected' ? <button className={css.secondaryButton} type="button" disabled={item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.assertions.length === 0} onClick={() => void reviewScenario(item, 'in_review')}>提交评审</button> : item.reviewStatus === 'in_review' ? <button className={css.secondaryButton} type="button" disabled={item.sourceRefs.some(source => source.sourceType === 'agent' && source.sourceId?.startsWith('coverage-')) && item.assertions.length === 0} onClick={() => void reviewScenario(item, 'approved')}>审核通过</button> : <button className={css.secondaryButton} type="button" onClick={() => void reviewScenario(item, 'rejected')}>撤销批准</button>}<button className={css.secondaryButton} type="button" onClick={() => void deleteScenario(item.id)}>删除</button>{(scenarioHistory[item.id] ?? []).length > 0 && <div className={css.historyItem}><strong>版本记录（{(scenarioHistory[item.id] ?? []).length}）</strong>{(scenarioHistory[item.id] ?? []).map(revision => <div key={revision.id}><small>v{revision.version} · {revision.action} · {new Date(revision.changedAt).toLocaleString()}</small><small>{revision.snapshot.title} · {revision.snapshot.reviewStatus} · {revision.snapshot.steps.length} 步 · {revision.snapshot.assertions.length} 条断言</small>{revision.snapshot.sourceRefs.map((source, index) => <small key={`${revision.id}-source-${index}`}>来源：{[source.sourceType, source.sourceId, source.locator, source.excerpt].filter(Boolean).join(' · ')}</small>)}<div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => setCompareHistoryVersion(previous => ({ ...previous, [item.id]: revision.version }))}>与当前版本比较</button><button className={css.secondaryButton} type="button" onClick={() => setPendingScenarioRestore({ scenarioId: item.id, version: revision.version })}>选择恢复此版本</button>{pendingScenarioRestore?.scenarioId === item.id && pendingScenarioRestore.version === revision.version && <button className={css.primaryButton} type="button" disabled={restoringScenarioId === item.id} onClick={() => void restoreScenarioRevision(item, revision.version)}>{restoringScenarioId === item.id ? '恢复中…' : `确认恢复 v${revision.version} 为新草稿`}</button>}</div></div>)}{(() => { const selected = (scenarioHistory[item.id] ?? []).find(revision => revision.version === compareHistoryVersion[item.id]); if (!selected) return null; const fields = [{ key: 'steps', label: '步骤', current: item.steps, historical: selected.snapshot.steps }, { key: 'assertions', label: '断言', current: item.assertions, historical: selected.snapshot.assertions }, { key: 'sourceRefs', label: '来源证据', current: item.sourceRefs, historical: selected.snapshot.sourceRefs }]; const changed = fields.filter(field => JSON.stringify(field.current) !== JSON.stringify(field.historical)); return <div><strong>v{selected.version} 与当前 v{item.version} 对比</strong>{changed.length === 0 ? <small>步骤、断言和来源证据均无变化。</small> : changed.map(field => <div key={field.key}><small>{field.label}有变化</small><small>历史版本：{JSON.stringify(field.historical)}</small><small>当前版本：{JSON.stringify(field.current)}</small></div>)}</div> })()}</div>}</article>)}</div>}
       </section>
     </>}
     {analysisMessage && <p className={css.apiStatus}>{analysisMessage}</p>}
@@ -1344,6 +2211,32 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
 type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
 type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
 type PerformanceMetricsView = { sampleCount: number; successfulRequests: number; failedRequests: number; errorRate: number; avgResponseTimeMs: number; minResponseTimeMs: number; maxResponseTimeMs: number; p50ResponseTimeMs: number; p90ResponseTimeMs: number; p95ResponseTimeMs: number; p99ResponseTimeMs: number; throughputPerSecond: number; receivedBytes: number; sentBytes: number }
+
+const performanceMetricLabels: Record<keyof PerformanceMetricsView, string> = {
+  sampleCount: '请求样本数',
+  successfulRequests: '成功请求数',
+  failedRequests: '失败请求数',
+  errorRate: '错误率',
+  avgResponseTimeMs: '平均响应时间',
+  minResponseTimeMs: '最小响应时间',
+  maxResponseTimeMs: '最大响应时间',
+  p50ResponseTimeMs: 'P50 响应时间',
+  p90ResponseTimeMs: 'P90 响应时间',
+  p95ResponseTimeMs: 'P95 响应时间',
+  p99ResponseTimeMs: 'P99 响应时间',
+  throughputPerSecond: '吞吐量',
+  receivedBytes: '接收数据量',
+  sentBytes: '发送数据量',
+}
+
+function formatPerformanceMetric(key: string, value: number): string {
+  const formatted = value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+  if (key === 'errorRate') return `${(value * 100).toFixed(2)}%`
+  if (key.endsWith('ResponseTimeMs')) return `${formatted} ms`
+  if (key === 'throughputPerSecond') return `${formatted} req/s`
+  if (key === 'receivedBytes' || key === 'sentBytes') return `${formatted} B`
+  return formatted
+}
 type PerformanceLogEvent = { id: number; stream: 'stdout' | 'stderr' | 'system'; text: string; at: string }
 type PerformanceQualityGateView = { status: 'passed' | 'failed' | 'not_evaluated'; evaluatedAt: string; checks: Array<{ metric: string; operator: 'less_than_or_equal' | 'greater_than_or_equal'; expected: number; actual: number; passed: boolean }>; failures: string[] }
 type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: { id: string; status: string; startedAt: string; finishedAt: string; durationMs: number; message: string }; metrics: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView; outcome?: string; warnings: string[]; savedAt: string }
@@ -1548,5 +2441,544 @@ function PerformanceWorkspace(): ReactNode {
       <div className={css.editorField}><label>错误输出</label><pre className={css.performanceOutput}>{result.stderr || '（无错误输出）'}</pre></div>
       <div className={css.editorField}><label>结果产物路径</label><pre className={css.performanceOutput}>{JSON.stringify(result.artifacts, null, 2)}</pre></div>
     </section>}
+  </div>
+}
+
+
+type JavaAnalysisProject = { id: string; name: string; workspacePath?: string }
+type JavaCoverageCounterView = { missed: number; covered: number; total: number; percentage: number | null }
+type JavaCoverageReportView = {
+  totals: {
+    lines: JavaCoverageCounterView | null
+    branches: JavaCoverageCounterView | null
+    instructions: JavaCoverageCounterView | null
+    methods: JavaCoverageCounterView | null
+    classes: JavaCoverageCounterView | null
+  }
+  packages: Array<{ name: string; classes: Array<{ classId: string | null; name: string; sourceFile: string | null; methods: Array<{ name: string; descriptor: string; firstLine: number | null; counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }> }> }> }>
+  uncovered: {
+    methods: Array<{ className: string; methodName: string; descriptor: string }>
+    lines: Array<{ className: string | null; sourceFile: string; line: number }>
+    branches: Array<{ className: string | null; sourceFile: string; line: number; missed: number }>
+  }
+}
+type JavaClassVerificationResult = {
+  reportId: string
+  reportFingerprint: string | null
+  scannedAt: string
+  classInventoryFingerprint: string
+  buildDirectory: string
+  classFileCount: number
+  totalBytes: number
+  diagnostics: Array<{ path: string; reason: string }>
+  matches: Array<{
+    className: string; reportClassId: string | null; classFileId: string | null
+    classFileSha256: string | null
+    status: 'missing-class-id' | 'missing-class-file' | 'ambiguous-class-file' | 'class-id-mismatch' | 'matched'
+    paths: string[]
+    methods: Array<{
+      name: string; descriptor: string; firstLine: number | null
+      status: 'matched' | 'missing-method' | 'missing-class-id' | 'missing-class-file' | 'ambiguous-class-file' | 'class-id-mismatch'
+      accessFlags: number | null
+      kind: 'constructor' | 'static-initializer' | 'method' | null
+      isBridge: boolean | null
+      isSynthetic: boolean | null
+    }>
+  }>
+  summary: { matched: number; missingClassId: number; missingClassFile: number; ambiguous: number; mismatched: number }
+  verificationLevel: 'bytecode-identity-only'
+  sourceIdentity: 'unverified'
+  buildIdentity: 'unverified'
+}
+type JavaCoverageReportRecord = {
+  id: string; projectId: string; reportName: string; importedAt: string; reportFingerprint: string | null
+  provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
+  report: JavaCoverageReportView
+}
+type JavaAnalysisResult = {
+  projectId: string
+  parser: { id: string; grammarVersion: string }
+  sourceFingerprint: string
+  files: Array<{
+    path: string; packageName: string | null
+    imports: Array<{ name: string; isStatic: boolean; isWildcard: boolean }>
+    declarations: Array<{ id: string; kind: string; name: string; ownerId: string | null; qualifiedName: string; signature: string | null; parameterTypes?: string[]; parameterTypesComplete: boolean; range: { startLine: number; endLine: number }; annotations: string[] }>
+    callSites: Array<{ id: string; kind: string; name: string; receiver: string | null; range: { startLine: number; endLine: number } }>
+    diagnostics: Array<{ code: string; message: string; range?: { startLine: number; endLine: number } }>
+  }>
+  diagnostics: Array<{ code: string; path: string | null; message: string }>
+  totalBytes: number
+  callGraph: {
+    nodes: Array<{ id: string; path: string; kind: string; name: string; qualifiedName: string; signature: string | null }>
+    edges: Array<{ id: string; sourceId: string; callSiteId: string; targetId: string | null; resolution: 'resolved' | 'unresolved' | 'ambiguous'; reason: string }>
+    resolvedCount: number; unresolvedCount: number; ambiguousCount: number
+  }
+  endpoints?: Array<{
+    id: string; httpMethod: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'ANY'
+    path: string; qualifiedName: string; declarationId: string; sourcePath: string
+    startLine: number; endLine: number; evidence: string[]
+    callChain?: {
+      root: { id: string; qualifiedName: string } | null
+      nodes: Array<{ id: string; path: string; name: string; qualifiedName: string }>
+      edges: Array<{ id: string; sourceId: string; targetId: string | null; resolution: string }>
+      unresolvedEdges: Array<{ id: string; sourceId: string; resolution: string; reason: string }>
+      parameterFlows: Array<{
+        confidence: 'resolved' | 'candidate'
+        edgeId: string; sourceQualifiedName: string; targetQualifiedName: string
+        bindings: Array<{ index: number; parameterName: string | null; parameterType: string | null; argumentExpression: string | null; argumentType: string | null; evidence: 'source-expression' | 'argument-position-only' }>
+      }>
+      dataFlowRelations?: Array<{
+        id: string; kind: 'variable-initializer' | 'variable-assignment' | 'return-value'
+        targetIdentifier: string | null; sourceIdentifiers: string[]; expression: string
+        sourcePath: string; startLine: number; endLine: number; evidence: 'tree-sitter-syntax'
+      }>
+      crossMethodDataFlows?: Array<{
+        id: string; confidence: 'resolved' | 'candidate'
+        caller: string; callee: string; parameterName: string; argumentExpression: string | null
+        targetIdentifier: string | null; sourceIdentifiers: string[]; sourcePath: string
+        startLine: number; endLine: number
+      }>
+      crossMethodReturnFlows?: Array<{
+        id: string; confidence: 'resolved' | 'candidate'
+        caller: string; callee: string; receiverVariable: string
+        returnedExpression: string; returnedIdentifiers: string[]
+        callerPath: string; callerLine: number; calleePath: string; calleeLine: number
+      }>
+      fieldAccessFacts?: Array<{
+        id: string; ownerQualifiedName: string | null; receiverExpression: string; fieldName: string
+        access: 'read' | 'write' | 'read-write'; sourcePath: string; startLine: number; endLine: number
+        receiverType?: string; objectInstanceId?: string
+        confidence: 'syntax-only' | 'declared-on-current-class' | 'resolved-local-object-instance'
+      }>
+      fieldStateFlows?: Array<{
+        id: string; ownerQualifiedName: string; fieldName: string; objectInstanceId?: string
+        writerMethod: string; writerPath: string; writerLine: number
+        readerMethod: string; readerPath: string; readerLine: number
+        confidence: 'candidate'
+        evidence: 'same-owner-and-field-name' | 'same-local-allocation-site-and-field'
+        limitation: 'instance-identity-and-control-flow-unresolved' | 'aliasing-and-control-flow-unresolved'
+      }>
+      objectInstanceFacts?: Array<{
+        id: string; variableName: string; declaredType: string; allocatedType: string
+        methodName: string; sourcePath: string; startLine: number; endLine: number
+        bindingKind: 'allocation' | 'alias' | 'parameter'
+        confidence: 'resolved-local-constructor-binding' | 'resolved-local-alias-binding' | 'resolved-cross-method-parameter-binding'
+      }>
+      springDependencyFacts?: Array<{
+        id: string; ownerQualifiedName: string; dependencyName: string; dependencyType: string
+        injectionKind: 'field' | 'constructor' | 'resource'; injectionAnnotation: string
+        sourcePath: string; startLine: number; endLine: number
+        resolution: 'resolved' | 'ambiguous' | 'unresolved'
+        targetTypeQualifiedName?: string; implementationDeclarationIds: string[]; evidence: string
+        qualifierName?: string; beanCandidateDeclarationIds: string[]; selectedBeanDeclarationId?: string
+        beanResolution: 'resolved' | 'ambiguous' | 'unresolved'
+      }>
+    }
+  }>
+}
+
+function JavaAnalysisWorkspace(): ReactNode {
+  const [projects, setProjects] = useState<JavaAnalysisProject[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [pathsText, setPathsText] = useState('src/main/java/com/example/Application.java')
+  const [result, setResult] = useState<JavaAnalysisResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('选择项目并授权工作区，输入项目内 Java 源文件的相对路径后即可分析。')
+  const [coverageReports, setCoverageReports] = useState<JavaCoverageReportRecord[]>([])
+  const [selectedCoverage, setSelectedCoverage] = useState<JavaCoverageReportRecord | null>(null)
+  const [coverageStatus, setCoverageStatus] = useState('覆盖率来自真实 JaCoCo 运行时报告；静态分析不会生成覆盖率。')
+  const [classBuildDirectory, setClassBuildDirectory] = useState('target/classes')
+  const [classVerification, setClassVerification] = useState<JavaClassVerificationResult | null>(null)
+  const [classVerificationBusy, setClassVerificationBusy] = useState(false)
+  const [classVerificationStatus, setClassVerificationStatus] = useState('选择报告和编译产物目录后，可核对 JaCoCo class ID。')
+  const [savingRecommendationId, setSavingRecommendationId] = useState('')
+  const [savedRecommendationIds, setSavedRecommendationIds] = useState<string[]>([])
+  const [recommendationSaveStatus, setRecommendationSaveStatus] = useState('')
+  const [exportingRecommendationId, setExportingRecommendationId] = useState('')
+  const [draftExportStatus, setDraftExportStatus] = useState('')
+
+  const selectedProject = projects.find(item => item.id === projectId)
+
+  useEffect(() => {
+    if (!projectId) { setCoverageReports([]); setSelectedCoverage(null); return }
+    setCoverageReports([])
+    setSelectedCoverage(null)
+    setCoverageStatus('正在读取当前项目已导入的 JaCoCo 报告…')
+    let alive = true
+    void fetch(`/api/test-studio/projects/java-coverage?projectId=${encodeURIComponent(projectId)}`)
+      .then(async response => {
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.error ?? '读取 JaCoCo 报告失败')
+        return payload as { reports?: JavaCoverageReportRecord[] }
+      })
+      .then(payload => {
+        if (!alive) return
+        const reports = payload.reports ?? []
+        setCoverageReports(reports)
+        setSelectedCoverage(reports[0] ?? null)
+        setCoverageStatus(reports.length ? `已加载 ${reports.length} 份当前项目 JaCoCo 报告。` : '当前项目尚未导入 JaCoCo 运行时报告。')
+      })
+      .catch(error => { if (alive) setCoverageStatus(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [projectId])
+
+  useEffect(() => {
+    let alive = true
+    void fetch('/api/test-studio/projects').then(async response => {
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '读取测试项目失败')
+      return payload as { projects?: JavaAnalysisProject[] }
+    }).then(payload => {
+      if (!alive) return
+      const items = payload.projects ?? []
+      setProjects(items)
+      setProjectId(current => current || items[0]?.id || '')
+    }).catch(error => { if (alive) setMessage(error instanceof Error ? error.message : String(error)) })
+    return () => { alive = false }
+  }, [])
+
+  const chooseWorkspace = async () => {
+    if (!projectId) { setMessage('请先选择一个测试项目。'); return }
+    try {
+      const picker = window.__DSH_DIRECTORY_PICKER__
+      if (!picker) throw new Error('目录选择器仅在 AI-Test-Studio Desktop 版中可用。')
+      const workspacePath = await picker.pick()
+      if (!workspacePath) return
+      setBusy(true)
+      const response = await fetch('/api/test-studio/projects/workspace', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, workspacePath }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '授权项目工作区失败')
+      setProjects(previous => previous.map(item => item.id === projectId ? payload.project : item))
+      setMessage('工作区已由 Desktop 原生目录选择器授权。')
+      setResult(null)
+      setClassVerification(null)
+      setClassVerificationStatus('工作区授权已更新，请重新执行 class 文件核验。')
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const verifyClassFiles = async () => {
+    if (!projectId || !selectedCoverage || !classBuildDirectory.trim()) {
+      setClassVerificationStatus('请先选择项目、JaCoCo 报告和编译产物目录。')
+      return
+    }
+    setClassVerificationBusy(true)
+    setClassVerification(null)
+    setClassVerificationStatus('正在重新扫描编译产物并核对 class ID…')
+    try {
+      const response = await fetch('/api/test-studio/projects/java-class-files/verify', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, reportId: selectedCoverage.id, relativeDirectory: classBuildDirectory.trim() }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? 'class 文件核验失败')
+      setClassVerification(payload as JavaClassVerificationResult)
+      setClassVerificationStatus('核验完成。结果仅表示 JaCoCo class ID 与当前扫描到的字节码身份一致，不证明源码或构建来源可信。')
+    } catch (error) {
+      setClassVerificationStatus(error instanceof Error ? error.message : String(error))
+    } finally {
+      setClassVerificationBusy(false)
+    }
+  }
+
+  const importCoverage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    if (!projectId) { setCoverageStatus('请先选择测试项目。'); input.value = ''; return }
+    if (file.size > 20 * 1024 * 1024) { setCoverageStatus('JaCoCo XML 超过 20 MiB 导入上限。'); input.value = ''; return }
+    setBusy(true)
+    setCoverageStatus(`正在导入 ${file.name}…`)
+    try {
+      const xml = await file.text()
+      const response = await fetch('/api/test-studio/projects/java-coverage', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, xml }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? `JaCoCo 导入失败（HTTP ${response.status}）`)
+      const record = payload.report as JavaCoverageReportRecord
+      setCoverageReports(previous => [record, ...previous])
+      setSelectedCoverage(record)
+      setClassVerification(null)
+      setClassVerificationStatus('新报告已导入，请重新执行 class 文件核验。')
+      setCoverageStatus(`已导入真实运行时报告：${record.reportName} · ${record.report.totals.lines?.covered ?? 0}/${record.report.totals.lines?.total ?? 0} 行覆盖；构建身份与源码身份未验证`)
+    } catch (error) {
+      setCoverageStatus(`导入失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setBusy(false)
+      input.value = ''
+    }
+  }
+
+  const saveRecommendationAsScenario = async (item: ReturnType<typeof buildJavaTestGapRecommendations>[number]) => {
+    if (!selectedProject || !selectedCoverage || savedRecommendationIds.includes(item.id)) return
+    setSavingRecommendationId(item.id)
+    setRecommendationSaveStatus('正在保存测试用例草稿…')
+    try {
+      const response = await fetch('/api/test-studio/scenarios', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          projectId: selectedProject.id,
+          title: `Java 白盒缺口：${item.target}`,
+          description: item.objective + ' 本场景由白盒证据生成，需人工补充业务预期与可执行断言。',
+          scenarioType: 'mixed',
+          tags: ['java-whitebox', 'coverage-gap', 'review-required'],
+          preconditions: ['已导入关联的 JaCoCo 运行时报告；执行前需确认测试环境、输入数据及业务规则。'],
+          steps: item.suggestedChecks.map((instruction, index) => ({
+            id: `java-check-${index + 1}`, kind: 'custom', title: `验证建议 ${index + 1}`, instruction,
+          })),
+          inputs: {}, assertions: [], testDataRefs: [], assetRefs: [],
+          sourceRefs: [{ sourceType: 'agent', sourceId: selectedCoverage.id,
+            locator: `${item.target} · ${item.id}`, excerpt: [...item.evidence, item.rationale].join('；').slice(0, 4000) }],
+        }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '保存测试用例草稿失败')
+      setSavedRecommendationIds(previous => [...previous, item.id])
+      setRecommendationSaveStatus(`已保存为测试用例草稿：${payload.scenario?.title ?? item.target}（待人工评审）`)
+    } catch (error) {
+      setRecommendationSaveStatus(`保存失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally { setSavingRecommendationId('') }
+  }
+
+  const generateAndExportJavaDraft = async (item: ReturnType<typeof buildJavaTestGapRecommendations>[number]) => {
+    if (!selectedProject?.workspacePath || !result || exportingRecommendationId) return
+    const paths = pathsText.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
+    setExportingRecommendationId(item.id)
+    setDraftExportStatus(`正在为 ${item.target} 生成 JUnit 5 草稿…`)
+    try {
+      const generatedResponse = await fetch('/api/test-studio/java/test-drafts/generate', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId: selectedProject.id, paths, sourceFingerprint: result.sourceFingerprint, recommendation: item }),
+      })
+      const generated = await generatedResponse.json()
+      if (!generatedResponse.ok) throw new Error(generated.error ?? 'JUnit 草稿生成失败')
+      if (!Array.isArray(generated.drafts) || generated.drafts.length === 0) throw new Error('没有生成可导出的 JUnit 草稿')
+      const exportResponse = await fetch('/api/test-studio/java/test-drafts/export', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId: selectedProject.id, drafts: generated.drafts.map(draft => ({ fileName: draft.fileName, source: draft.source })) }),
+      })
+      const exported = await exportResponse.json()
+      if (!exportResponse.ok) throw new Error(exported.error ?? 'JUnit 草稿导出失败')
+      const files = (exported.files ?? []).map(file => file.path).join('；')
+      const warnings = generated.drafts.flatMap(draft => draft.warnings ?? [])
+      setDraftExportStatus(`已导出 ${exported.files?.length ?? 0} 个待审核 JUnit 草稿：${files}${warnings.length ? '。注意：' + [...new Set(warnings)].join('；') : ''}`)
+    } catch (error) {
+      setDraftExportStatus(`生成 / 导出失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally { setExportingRecommendationId('') }
+  }
+
+  const analyze = async () => {
+    const paths = pathsText.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
+    if (!projectId) { setMessage('请选择测试项目。'); return }
+    if (!selectedProject?.workspacePath) { setMessage('请先通过 Desktop 原生目录选择器授权项目工作区。'); return }
+    if (!paths.length) { setMessage('至少输入一个项目工作区内的 Java 相对路径。'); return }
+    setBusy(true); setResult(null); setMessage('正在读取选定源码并构建调用图…')
+    try {
+      const response = await fetch('/api/test-studio/projects/java-analysis', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, paths }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? `Java 分析失败（HTTP ${response.status}）`)
+      setResult(payload as JavaAnalysisResult)
+      const graph = payload.callGraph as JavaAnalysisResult['callGraph']
+      setMessage(`分析完成：${payload.files?.length ?? 0} 个文件，${graph.nodes.length} 个声明，${graph.resolvedCount} 条已解析调用，${graph.unresolvedCount} 条未解析，${graph.ambiguousCount} 条存在歧义。`)
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
+  }
+
+  const declarations = result?.callGraph.nodes ?? []
+  const declarationById = new Map(declarations.map(node => [node.id, node]))
+  const callSiteById = new Map((result?.files ?? []).flatMap(file => file.callSites.map(call => [call.id, { ...call, path: file.path }] as const)))
+  const lineForCall = (edgeId: string) => {
+    const callSiteId = result?.callGraph.edges.find(edge => edge.id === edgeId)?.callSiteId
+    const call = callSiteId ? callSiteById.get(callSiteId) : undefined
+    return call ? `${call.path}:${call.range.startLine}` : ''
+  }
+
+  return <div className={css.content}>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>Java 源码分析</h2><span>STATIC ANALYSIS · LOCAL ONLY</span></div>
+      <p>分析器只读取授权工作区内指定的 .java 文件，不运行 Maven / Gradle，不执行项目代码。路径必须是工作区相对路径；单次最多 100 个文件。</p>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} onChange={event => { setProjectId(event.target.value); setResult(null); setClassVerification(null); setClassVerificationStatus('项目已切换，请重新执行 class 文件核验。') }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+        <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== '' || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
+        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder="src/main/java/com/example/OrderController.java" /></div>
+      </div>
+      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== '' || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
+    </section>
+    <section className={css.panelCard}>
+      <div className={css.panelTitle}><h2>JaCoCo 运行时覆盖率</h2><span>IMPORTED RUNTIME EVIDENCE</span></div>
+      <p>导入测试执行后生成的 JaCoCo XML。报告会关联到当前测试项目并保存在本地项目数据中；静态源码分析不等于运行覆盖率。注意：标准 XML 导入本身不能证明报告对应当前源码或构建产物，除非另有可验证的构建身份；当前版本会将这两项身份明确标记为未验证。</p>
+      <div className={css.editorGrid}>
+        <div className={css.editorField}><label>导入 JaCoCo XML（最大 20 MiB）</label><input type="file" aria-label="导入 JaCoCo XML（最大 20 MiB）" accept=".xml,application/xml,text/xml" disabled={busy || !projectId} onChange={event => void importCoverage(event)} /></div>
+        <div className={css.editorField}><label>已关联报告</label><select value={selectedCoverage?.id ?? ''} onChange={event => { setSelectedCoverage(coverageReports.find(item => item.id === event.target.value) ?? null); setClassVerification(null); setClassVerificationStatus('报告已切换，请重新执行 class 文件核验。') }}><option value="">选择已导入报告</option>{coverageReports.map(item => <option key={item.id} value={item.id}>{item.reportName} · {new Date(item.importedAt).toLocaleString()}</option>)}</select></div>
+      </div>
+      <p className={css.apiStatus}>{coverageStatus}</p>
+      {selectedCoverage && <>
+        <p className={css.apiStatus} role="note">来源边界：此报告确实来自导入的 JaCoCo XML，但未携带可验证的构建 / 源码身份。方法名、描述符和源码位置匹配仅表示结构性关联，不足以证明覆盖率是在当前这份源码上执行得到。生成的缺口建议必须人工核对构建版本。</p>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>编译产物目录（工作区相对路径）</label><input value={classBuildDirectory} onChange={event => { setClassBuildDirectory(event.target.value); setClassVerification(null) }} placeholder="target/classes 或 build/classes" /></div>
+          <div className={css.editorField}><label>Class 文件核验</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={classVerificationBusy || busy || !selectedProject?.workspacePath || !selectedCoverage} onClick={() => void verifyClassFiles()}>{classVerificationBusy ? '核验中…' : '扫描并核验 class ID'}</button><span className={css.apiStatus}>{classVerificationStatus}</span></div></div>
+        </div>
+        {classVerification && <>
+          <p className={css.apiStatus}>本次扫描：{classVerification.buildDirectory} · class 文件 {classVerification.classFileCount} 个 · {classVerification.totalBytes.toLocaleString()} bytes · 匹配 {classVerification.summary.matched} · 缺少 class ID {classVerification.summary.missingClassId} · 缺少 class 文件 {classVerification.summary.missingClassFile} · 重复歧义 {classVerification.summary.ambiguous} · ID 不匹配 {classVerification.summary.mismatched}</p>
+          <p className={css.apiStatus} role="note">核验级别：bytecode identity only。扫描时间：{new Date(classVerification.scannedAt).toLocaleString()}。编译产物清单 SHA-256：{classVerification.classInventoryFingerprint}。报告指纹：{classVerification.reportFingerprint ?? '不可用'}。源码身份和构建身份仍未验证；文件变化后必须重新扫描。</p>
+          <div><table><thead><tr><th>类</th><th>状态</th><th>JaCoCo class ID</th><th>class 文件路径</th><th>class SHA-256</th></tr></thead><tbody>
+            {classVerification.matches.map((item, index) => <Fragment key={item.className + ':' + index}><tr><td>{item.className}</td><td>{({ matched: '匹配', 'missing-class-id': '报告缺少 ID', 'missing-class-file': '缺少 class 文件', 'ambiguous-class-file': '重复类歧义', 'class-id-mismatch': 'ID 不匹配' } as const)[item.status]}</td><td>{item.reportClassId ?? '—'}</td><td>{item.paths.join(', ') || '—'}</td><td>{item.classFileSha256 ?? '—'}</td></tr>{item.methods.map((method, methodIndex) => <tr key={item.className + ':' + method.name + method.descriptor + ':' + methodIndex}><td>↳ {method.name}{method.descriptor} · L{method.firstLine ?? '—'}</td><td>{method.status === 'matched' ? '方法签名匹配' : method.status === 'missing-method' ? '字节码中未找到方法' : ({ 'missing-class-id': '类 ID 缺失', 'missing-class-file': 'class 文件缺失', 'ambiguous-class-file': '类文件有歧义', 'class-id-mismatch': '类 ID 不匹配' } as const)[method.status]}</td><td>{method.kind === 'constructor' ? '构造方法' : method.kind === 'static-initializer' ? '静态初始化' : '普通方法'}{method.isBridge ? ' · bridge' : ''}{method.isSynthetic ? ' · synthetic' : ''} · ACC {method.accessFlags == null ? '—' : method.accessFlags.toString(16).padStart(4, '0')}</td><td colSpan={2}>方法签名匹配不代表源码行映射已验证</td></tr>)}</Fragment>)}
+          </tbody></table></div>
+          {classVerification.diagnostics.length > 0 && <div className={css.apiStatus}>扫描诊断：{classVerification.diagnostics.map(item => `${item.path}: ${item.reason}`).join('；')}</div>}
+        </>}
+        <p className={css.apiStatus}>报告 SHA-256：{selectedCoverage.reportFingerprint ?? '历史报告未保存原始 XML 指纹'} · 含 class ID 的类：{selectedCoverage.report.packages.flatMap(pkg => pkg.classes).filter(item => typeof item.classId === 'string').length} / {selectedCoverage.report.packages.flatMap(pkg => pkg.classes).length}。Class ID 可用于与相同 JaCoCo / class 文件证据交叉核对，但不是源码指纹。</p>
+        <div className={css.performanceMetricGrid}>
+          <article><small>行覆盖率</small><strong>{selectedCoverage.report.totals.lines?.percentage == null ? (selectedCoverage.report.totals.lines ? '—' : '未提供') : `${selectedCoverage.report.totals.lines.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.lines ? `覆盖 ${selectedCoverage.report.totals.lines.covered} / ${selectedCoverage.report.totals.lines.total}` : '报告未包含行计数器'}</small></article>
+          <article><small>分支覆盖率</small><strong>{selectedCoverage.report.totals.branches?.percentage == null ? (selectedCoverage.report.totals.branches ? '—' : '未提供') : `${selectedCoverage.report.totals.branches.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.branches ? `覆盖 ${selectedCoverage.report.totals.branches.covered} / ${selectedCoverage.report.totals.branches.total}` : '报告未包含分支计数器'}</small></article>
+          <article><small>指令覆盖率</small><strong>{selectedCoverage.report.totals.instructions?.percentage == null ? (selectedCoverage.report.totals.instructions ? '—' : '未提供') : `${selectedCoverage.report.totals.instructions.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.instructions ? `覆盖 ${selectedCoverage.report.totals.instructions.covered} / ${selectedCoverage.report.totals.instructions.total}` : '报告未包含指令计数器'}</small></article>
+          <article><small>方法覆盖率</small><strong>{selectedCoverage.report.totals.methods?.percentage == null ? (selectedCoverage.report.totals.methods ? '—' : '未提供') : `${selectedCoverage.report.totals.methods.percentage.toFixed(1)}%`}</strong></article>
+          <article><small>类覆盖率</small><strong>{selectedCoverage.report.totals.classes?.percentage == null ? (selectedCoverage.report.totals.classes ? '—' : '未提供') : `${selectedCoverage.report.totals.classes.percentage.toFixed(1)}%`}</strong></article>
+          <article><small>未覆盖方法</small><strong>{selectedCoverage.report.uncovered.methods.length}</strong></article>
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖方法（最多展示 20 项）</strong>
+          {selectedCoverage.report.uncovered.methods.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖方法记录。</p> : selectedCoverage.report.uncovered.methods.slice(0, 20).map((item, index) => <p key={`${item.className}:${item.methodName}:${item.descriptor}:${index}`}><b>{item.className.replaceAll('/', '.')}</b> · {item.methodName}{item.descriptor}</p>)}
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖源码行（最多展示 20 项）</strong>
+          {selectedCoverage.report.uncovered.lines.length === 0 ? <p className={css.apiStatus}>报告中没有未覆盖行记录。</p> : selectedCoverage.report.uncovered.lines.slice(0, 20).map((item, index) => <p key={`${item.sourceFile}:${item.line}:${index}`}>{item.className?.replaceAll('/', '.') ?? item.sourceFile} · 第 {item.line} 行</p>)}
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖源码行定位</strong>
+          {!result ? <p className={css.apiStatus}>执行 Java 源码分析后，可将 JaCoCo 未覆盖行关联到具体方法声明。</p> : (() => {
+            const lineMappings = mapUncoveredJavaLinesToDeclarations(selectedCoverage.report.uncovered.lines, result.files)
+            return lineMappings.length === 0
+              ? <p className={css.apiStatus}>报告中没有未覆盖源码行。</p>
+              : lineMappings.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                <span className={css.capabilityDot} />
+                <span>
+                  <strong>{(item.sourcePath ?? item.sourceFile) + ':' + item.line} · {item.status === 'matched' ? '方法已定位' : item.status === 'ambiguous' ? '定位有歧义' : '未定位到方法'}</strong>
+                  <small>{item.declaration ? item.declaration.qualifiedName + ' · 方法行 ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine : item.reason}</small>
+                  {item.status === 'ambiguous' && <small>候选方法：{item.candidates.map(candidate => candidate.qualifiedName).join('；') || '多个源码文件'}</small>}
+                </span>
+              </article>)
+          })()}
+        </div>
+        <div className={css.editorField}>
+          <strong>未覆盖方法与静态调用链</strong>
+          {!result ? <p className={css.apiStatus}>请先执行上方 Java 源码分析，再关联 JaCoCo 方法与静态调用图。</p> : (() => {
+            const mappings = mapJavaCoverageToDeclarations(selectedCoverage.report, result.files)
+            const correlated = correlateJavaCoverageWithCallGraph(mappings, result.callGraph,
+              result.files.flatMap(file => file.callSites.map(call => ({ ...call, path: file.path }))))
+            const uncovered = correlated.filter(item => item.coverageState === 'uncovered' || item.coverageState === 'partial')
+            const visible = uncovered.length ? uncovered : correlated
+            return visible.length === 0
+              ? <p className={css.apiStatus}>当前 JaCoCo 报告没有可关联的方法记录。</p>
+              : <>
+                <p className={css.apiStatus}>未覆盖 / 部分覆盖 {uncovered.length} 个方法；展示最多 100 项。调用图仅显示静态分析可确认的关系。</p>
+                {visible.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                  <span className={css.capabilityDot} />
+                  <span>
+                    <strong>{item.className}.{item.methodName}{item.descriptor} · {item.coverageState === 'uncovered' ? '未覆盖' : item.coverageState === 'partial' ? '部分覆盖' : item.coverageState === 'covered' ? '已覆盖' : '覆盖数据未知'} · {item.status === 'matched' ? '源码已匹配' : item.status === 'ambiguous' ? '源码匹配有歧义' : '源码未匹配'}</strong>
+                    <small>{item.declaration ? item.declaration.qualifiedName + ' · ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine + ' 行 · ' + (item.methodCounter ? '方法计数 ' + item.methodCounter.covered + '/' + item.methodCounter.total : '无运行时方法计数') : item.reason}</small>
+                    <small>JaCoCo class ID：{item.classId ?? '报告未提供'}（类身份线索，不代表源码构建已验证）</small>
+                    <small>调用者：{item.callers.length ? item.callers.map(caller => caller.name + '（' + caller.callSite + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已解析入边（可能是入口 / 孤立方法）' : '无法建立可靠关联'}</small>
+                    <small>被调用：{item.callees.length ? item.callees.map(callee => callee.name + '（' + callee.callSite + ' · ' + callee.resolution + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已识别出边' : '无法建立可靠关联'}</small>
+                  </span>
+                </article>)}
+              </>
+          })()}
+        </div>
+        <div className={css.editorField}>
+          <strong>测试缺口建议（草稿）</strong>
+          {!result ? <p className={css.apiStatus}>需要源码分析与真实 JaCoCo 方法计数，才会生成有证据的建议。</p> : (() => {
+            const mappings = mapJavaCoverageToDeclarations(selectedCoverage.report, result.files)
+            const correlated = correlateJavaCoverageWithCallGraph(mappings, result.callGraph,
+              result.files.flatMap(file => file.callSites.map(call => ({ ...call, path: file.path }))))
+            const recommendations = buildJavaTestGapRecommendations(correlated)
+            return recommendations.length === 0
+              ? <p className={css.apiStatus}>当前没有满足条件的测试缺口：需有未覆盖 / 部分覆盖的真实方法计数，且源码声明必须唯一匹配。歧义、未匹配或无运行时计数不会生成建议。</p>
+              : <>
+                <p className={css.apiStatus}>生成 {recommendations.length} 条待评审建议。它们是测试设计草稿，不是已生成或已执行的测试用例；业务预期需结合需求确认。</p>
+                {recommendationSaveStatus && <p className={css.apiStatus} role="status">{recommendationSaveStatus}</p>}
+                {draftExportStatus && <p className={css.apiStatus} role="status">{draftExportStatus}</p>}
+                {recommendations.slice(0, 100).map(item => <article className={css.historyItem} key={item.id}>
+                  <span className={css.capabilityDot} />
+                  <span>
+                    <strong>{item.target} · 待评审草稿</strong>
+                    <small>{item.objective}</small>
+                    {item.suggestedChecks.map((check, index) => <small key={index}>{index + 1}. {check}</small>)}
+                    <small>证据：{item.evidence.join('；')}</small>
+                    <small>{item.rationale}</small>
+                    <button className={css.secondaryButton} type="button" disabled={savingRecommendationId !== '' || savedRecommendationIds.includes(item.id)} onClick={() => void saveRecommendationAsScenario(item)}>{savedRecommendationIds.includes(item.id) ? '已保存为测试用例草稿' : savingRecommendationId === item.id ? '保存中…' : '保存为测试用例草稿'}</button>
+                    <button className={css.secondaryButton} type="button" disabled={busy || exportingRecommendationId !== '' || !selectedProject?.workspacePath} onClick={() => void generateAndExportJavaDraft(item)}>{exportingRecommendationId === item.id ? '生成 / 导出中…' : '生成 JUnit 5 并导出到项目'}</button>
+                  </span>
+                </article>)}
+              </>
+          })()}
+        </div>
+      </>}
+    </section>
+    {result && <>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>分析摘要</h2><span>{result.parser.id} · {result.parser.grammarVersion}</span></div>
+        <div className={css.performanceMetricGrid}>
+          <article><small>源码文件</small><strong>{result.files.length}</strong></article>
+          <article><small>类 / 方法 / 字段声明</small><strong>{result.callGraph.nodes.length}</strong></article>
+          <article><small>已解析调用</small><strong>{result.callGraph.resolvedCount}</strong></article>
+          <article><small>未解析 / 歧义</small><strong>{result.callGraph.unresolvedCount} / {result.callGraph.ambiguousCount}</strong></article>
+        </div>
+        <p className={css.apiStatus}>读取 {result.totalBytes.toLocaleString()} bytes。调用图采用保守静态解析，未解析或歧义调用不代表运行时一定失败。</p>
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>类、方法与字段</h2><span>{declarations.length} DECLARATIONS</span></div>
+        {result.files.map(file => <div className={css.editorField} key={file.path}>
+          <strong>{file.path}</strong><small>{file.packageName ? `package ${file.packageName}` : '未声明 package'}</small>
+          {file.declarations.map(declaration => <p key={declaration.id}><b>{declaration.kind}</b> · {declaration.qualifiedName}{declaration.signature ? ` · ${declaration.signature}` : ''} <small>行 {declaration.range.startLine}–{declaration.range.endLine}</small>{declaration.annotations.length ? ` · ${declaration.annotations.join(' ')}` : ''}</p>)}
+          {file.diagnostics.map((diagnostic, index) => <p key={index}>{diagnostic.code}：{diagnostic.message}</p>)}
+        </div>)}
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>Spring 接口映射</h2><span>{result.endpoints?.length ?? 0} ENDPOINTS</span></div>
+        {!result.endpoints?.length ? <p className={css.apiStatus}>当前所选源码未识别到明确的 Spring MVC 路由注解；自定义组合注解和其他 Web 框架暂不推断。</p> : <div className={css.capabilityList}>
+          {result.endpoints.map(endpoint => <article className={css.historyItem} key={endpoint.id}>
+            <span className={css.capabilityDot} />
+            <span><strong>{endpoint.httpMethod} {endpoint.path}</strong><small>{endpoint.qualifiedName} · {endpoint.sourcePath}:{endpoint.startLine}-{endpoint.endLine}</small><small>{endpoint.evidence.join(' · ')}</small>
+              {endpoint.callChain?.nodes.length ? <small>可达调用链：{endpoint.callChain.nodes.map(item => item.qualifiedName).join(' → ')}</small> : <small>尚无已解析的下游本地调用</small>}
+              {!!endpoint.callChain?.parameterFlows.length && endpoint.callChain.parameterFlows.map(flow => <small key={flow.edgeId}>{flow.confidence === 'resolved' ? '参数传递：' : '候选参数映射（实参类型证据不足）：'}{flow.sourceQualifiedName} → {flow.targetQualifiedName} · {flow.bindings.map(binding => `${binding.argumentExpression ?? `参数 #${binding.index + 1}`} → ${binding.parameterName ?? `参数 #${binding.index + 1}`}`).join('；')}</small>)}
+              {!!endpoint.callChain?.dataFlowRelations?.length && endpoint.callChain.dataFlowRelations.map(relation => <small key={relation.id}>数据依赖（{relation.kind === 'variable-initializer' ? '变量初始化' : relation.kind === 'variable-assignment' ? '变量赋值' : '返回值'}）：{relation.targetIdentifier ? `${relation.targetIdentifier} ← ` : 'return ← '}{relation.sourceIdentifiers.join('、') || '无可识别变量引用'} · {relation.sourcePath}:{relation.startLine}-{relation.endLine}</small>)}
+              {!!endpoint.callChain?.fieldStateFlows?.length && endpoint.callChain.fieldStateFlows.map(flow => <small key={flow.id}>候选字段状态关联：{flow.ownerQualifiedName}.{flow.fieldName}{flow.objectInstanceId ? '（同一局部构造分配点）' : ''} · {flow.writerMethod}（{flow.writerPath}:{flow.writerLine}）→ {flow.readerMethod}（{flow.readerPath}:{flow.readerLine}）· {flow.limitation === 'aliasing-and-control-flow-unresolved' ? '变量别名、重赋值及执行顺序尚未确认' : '同一对象实例及执行顺序尚未确认'}</small>)}
+              {!!endpoint.callChain?.objectInstanceFacts?.length && endpoint.callChain.objectInstanceFacts.map(fact => <small key={fact.id}>对象变量绑定：{fact.methodName} · {fact.variableName} : {fact.declaredType} = {fact.bindingKind === 'allocation' ? `new ${fact.allocatedType}` : fact.bindingKind === 'alias' ? `别名引用 ${fact.allocatedType}` : `方法参数接收 ${fact.allocatedType}`} · {fact.sourcePath}:{fact.startLine}-{fact.endLine} · {fact.bindingKind === 'alias' ? '局部简单赋值别名已关联；后续重赋值按位置失效' : fact.bindingKind === 'parameter' ? '已解析调用实参与目标方法形参；复用调用方对象身份' : '构造分配点已定位'}</small>)}
+              {!!endpoint.callChain?.springDependencyFacts?.length && endpoint.callChain.springDependencyFacts.map(fact => <small key={fact.id}>Spring 依赖注入：{fact.ownerQualifiedName}.{fact.dependencyName} : {fact.dependencyType} · {fact.injectionKind === 'constructor' ? '构造器注入' : fact.injectionKind === 'resource' ? '@Resource 字段注入' : '字段注入'}（{fact.injectionAnnotation}）· {fact.resolution === 'resolved' ? `目标类型已定位：${fact.targetTypeQualifiedName}` : fact.resolution === 'ambiguous' ? '目标类型存在歧义' : '目标类型未在当前分析文件中找到'} · ${fact.implementationDeclarationIds.length} 个实现类候选 · ${fact.qualifierName ? `限定 Bean：${fact.qualifierName}` : '未指定 Qualifier'} · ${fact.beanResolution === 'resolved' ? `Bean 已定位：${fact.selectedBeanDeclarationId}` : fact.beanResolution === 'ambiguous' ? `Bean 存在歧义（${fact.beanCandidateDeclarationIds.length} 个候选）` : '未找到匹配 Bean'} · ${fact.sourcePath}:${fact.startLine}-${fact.endLine}</small>)}
+              {!!endpoint.callChain?.fieldAccessFacts?.length && endpoint.callChain.fieldAccessFacts.map(fact => <small key={fact.id}>字段{fact.access === 'read' ? '读取' : fact.access === 'write' ? '写入' : '读写'}：{fact.ownerQualifiedName ?? '未知所属类'}.{fact.receiverExpression}.{fact.fieldName} · {fact.confidence === 'declared-on-current-class' ? '当前类声明已匹配' : fact.confidence === 'resolved-local-object-instance' ? `接收对象已定位：${fact.receiverType ?? '未知类型'}` : '仅语法证据'} · {fact.sourcePath}:{fact.startLine}-{fact.endLine}</small>)}
+              {!!endpoint.callChain?.crossMethodReturnFlows?.length && endpoint.callChain.crossMethodReturnFlows.map(flow => <small key={flow.id}>{flow.confidence === 'resolved' ? '跨方法返回值：' : '候选返回值关联：'}{flow.callee} return {flow.returnedExpression} → {flow.caller}.{flow.receiverVariable} · {flow.calleePath}:{flow.calleeLine} → {flow.callerPath}:{flow.callerLine}</small>)}
+              {!!endpoint.callChain?.crossMethodDataFlows?.length && endpoint.callChain.crossMethodDataFlows.map(flow => <small key={flow.id}>{flow.confidence === 'resolved' ? '跨方法数据依赖：' : '候选跨方法数据依赖：'}{flow.caller} 实参 {flow.argumentExpression ?? '未知'} → {flow.callee}.{flow.parameterName} → {flow.targetIdentifier ?? 'return'} ← {flow.sourceIdentifiers.join('、') || '无可识别变量引用'} · {flow.sourcePath}:{flow.startLine}-{flow.endLine}</small>)}
+              {!!endpoint.callChain?.unresolvedEdges.length && <small>未解析调用：{endpoint.callChain.unresolvedEdges.length}（不计入可达链路）</small>}
+            </span>
+          </article>)}
+        </div>}
+      </section>
+      <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>方法调用关系</h2><span>{result.callGraph.edges.length} EDGES</span></div>
+        {result.callGraph.edges.length === 0 ? <p className={css.apiStatus}>所选文件中没有可识别的方法或构造器调用。</p> : <div className={css.capabilityList}>
+          {result.callGraph.edges.map(edge => {
+            const source = declarationById.get(edge.sourceId)
+            const target = edge.targetId ? declarationById.get(edge.targetId) : undefined
+            const call = callSiteById.get(edge.callSiteId)
+            return <article className={css.historyItem} key={edge.id}>
+              <span className={css.capabilityDot} />
+              <span><strong>{source?.qualifiedName ?? '未知调用方'} → {target?.qualifiedName ?? call?.name ?? '外部 / 未解析目标'}</strong><small>{lineForCall(edge.callSiteId)} · {edge.resolution} · {edge.reason}{call?.receiver ? ` · receiver: ${call.receiver}` : ''}</small></span>
+            </article>
+          })}
+        </div>}
+      </section>
+      {(result.diagnostics.length > 0 || result.files.some(file => file.diagnostics.length > 0)) && <section className={css.panelCard}>
+        <div className={css.panelTitle}><h2>解析与文件诊断</h2><span>WARNINGS</span></div>
+        {[...result.diagnostics.map(item => `${item.path ?? 'workspace'} · ${item.code}: ${item.message}`), ...result.files.flatMap(file => file.diagnostics.map(item => `${file.path} · ${item.code}: ${item.message}`))].map((item, index) => <p key={index}>{item}</p>)}
+      </section>}
+    </>}
   </div>
 }

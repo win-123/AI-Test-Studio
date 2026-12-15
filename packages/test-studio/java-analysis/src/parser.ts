@@ -5,7 +5,7 @@ export type JavaSyntaxKind =
   | 'classDeclaration' | 'interfaceDeclaration' | 'enumDeclaration'
   | 'recordDeclaration' | 'annotationDeclaration' | 'methodDeclaration'
   | 'constructorDeclaration' | 'fieldDeclaration' | 'methodInvocation'
-  | 'objectCreationExpression' | 'annotation' | 'other';
+  | 'objectCreationExpression' | 'explicitConstructorInvocation' | 'methodReference' | 'annotation' | 'other';
 
 export interface JavaSourceRange {
   /** UTF-16 offsets, matching JavaScript string indexing. */
@@ -20,8 +20,14 @@ export interface JavaSyntaxNode {
   name?: string | null;
   type?: string;
   parameterTypes?: string[];
+  /** Whether the backend found and fully decoded the formal parameter list. */
+  parameterTypesComplete?: boolean;
+  parameterNames?: string[];
+  parameterAnnotations?: string[][];
   modifiers?: string[];
   annotations?: string[];
+  /** Original annotation expressions, including arguments, when exposed by the parser backend. */
+  annotationSources?: string[];
   isStatic?: boolean;
   isAbstract?: boolean;
   isDefault?: boolean;
@@ -32,12 +38,25 @@ export interface JavaSyntaxNode {
   interfaces?: string[];
   /** Backward-compatible flattened superclass/interface names. */
   superTypes?: string[];
-  /** Receiver expression text for method calls, when present. */
+  /** Method-reference target category; constructor references use the reserved name `new`. */
+  referenceKind?: 'method' | 'constructor';
+  /** Receiver expression text for method calls or method references, when present. */
   receiver?: string | null;
   /** Number of arguments, when the backend can determine it. */
   argumentCount?: number;
   /** Conservative compile-time type hints for arguments; null means unknown. */
   argumentTypes?: (string | null)[];
+  /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
+  argumentExpressions?: string[];
+  /** Exact identifier range for method/constructor names when exposed by the CST. */
+  nameRange?: JavaSourceRange;
+  /** Semantic category of an explicit this/super constructor invocation. */
+  constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
+  /** Constructor-body placement evidence supplied by the concrete syntax tree. */
+  constructorInvocationPosition?: 'first' | 'not-first';
+  /** Original Tree-sitter node kind and source text for selected statement/expression nodes. */
+  syntaxType?: string;
+  syntaxText?: string;
   range: JavaSourceRange;
   children?: JavaSyntaxNode[];
 }
@@ -57,14 +76,24 @@ export interface JavaImport {
 
 export interface JavaDeclaration {
   id: string;
-  kind: Exclude<JavaSyntaxKind, 'compilationUnit' | 'packageDeclaration' | 'importDeclaration' | 'methodInvocation' | 'objectCreationExpression' | 'annotation' | 'other'>;
+  kind: Exclude<JavaSyntaxKind, 'compilationUnit' | 'packageDeclaration' | 'importDeclaration' | 'methodInvocation' | 'objectCreationExpression' | 'explicitConstructorInvocation' | 'annotation' | 'other'>;
   name: string;
   ownerId: string | null;
   qualifiedName: string;
   signature: string | null;
   type: string | null;
+  /** Parameter types in declaration order, preserving generic syntax from the parser. */
+  parameterTypes?: string[];
+  /** True only when the parser backend explicitly supplied parameter type metadata. */
+  parameterTypesComplete: boolean;
+  /** Parameter names from the concrete syntax tree; absent when grammar metadata is incomplete. */
+  parameterNames?: string[];
+  /** Annotation text attached to each parameter, aligned with parameterNames. */
+  parameterAnnotations?: string[][];
   modifiers: string[];
   annotations: string[];
+  /** Original annotation expressions, including arguments, when exposed by the parser backend. */
+  annotationSources?: string[];
   isStatic: boolean;
   isAbstract: boolean;
   isDefault: boolean;
@@ -87,13 +116,40 @@ export interface JavaParseDiagnostic {
 
 export interface JavaCallSite {
   id: string;
-  kind: 'methodInvocation' | 'objectCreationExpression';
+  kind: 'methodInvocation' | 'objectCreationExpression' | 'explicitConstructorInvocation';
   callerDeclarationId: string | null;
   name: string;
   receiver: string | null;
   argumentCount: number | null;
   /** Literal/cast/constructor type hints; unknown expressions are represented by null. */
   argumentTypes?: (string | null)[];
+  /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
+  argumentExpressions?: string[];
+  /** Semantic category of an explicit this/super constructor invocation. */
+  constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
+  /** Constructor-body placement evidence supplied by the concrete syntax tree. */
+  constructorInvocationPosition?: 'first' | 'not-first';
+  /** Exact identifier range for the invoked/constructed name when exposed by the CST. */
+  nameRange?: JavaSourceRange;
+  range: JavaSourceRange;
+}
+
+export interface JavaMethodReference {
+  id: string;
+  kind: 'method' | 'constructor';
+  callerDeclarationId: string | null;
+  receiver: string;
+  name: string;
+  range: JavaSourceRange;
+}
+
+export interface JavaDataFlowFact {
+  id: string;
+  declarationId: string | null;
+  kind: 'variable-declaration' | 'assignment' | 'return' | 'field-access' | 'identifier-candidate';
+  syntaxType: string;
+  expression: string;
+  declaredType?: string;
   range: JavaSourceRange;
 }
 
@@ -104,6 +160,9 @@ export interface JavaParsedSource {
   imports: JavaImport[];
   declarations: JavaDeclaration[];
   callSites: JavaCallSite[];
+  /** Deferred method/constructor references; absent on legacy externally-created parse snapshots. */
+  methodReferences?: JavaMethodReference[];
+  dataFlowFacts?: JavaDataFlowFact[];
   diagnostics: JavaParseDiagnostic[];
 }
 
@@ -120,7 +179,7 @@ const TYPE_KINDS = new Set<JavaSyntaxKind>([
 const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
   ...TYPE_KINDS, 'methodDeclaration', 'constructorDeclaration', 'fieldDeclaration',
 ]);
-const CALL_SITE_KINDS = new Set<JavaSyntaxKind>(['methodInvocation', 'objectCreationExpression']);
+const CALL_SITE_KINDS = new Set<JavaSyntaxKind>(['methodInvocation', 'objectCreationExpression', 'explicitConstructorInvocation']);
 
 function isCallSiteKind(kind: JavaSyntaxKind): kind is JavaCallSite['kind'] {
   return CALL_SITE_KINDS.has(kind);
@@ -157,7 +216,7 @@ export function parseJavaSource(
 
   const result: JavaParsedSource = {
     path: source.path, parser: { id: backend.id, grammarVersion: backend.grammarVersion },
-    packageName: null, imports: [], declarations: [], callSites: [], diagnostics: [],
+    packageName: null, imports: [], declarations: [], callSites: [], methodReferences: [], dataFlowFacts: [], diagnostics: [],
   };
   let root: JavaSyntaxNode;
   try {
@@ -179,7 +238,7 @@ export function parseJavaSource(
 
   let visited = 0;
   let stopped = false;
-  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, callerId: string | null, parentRange: JavaSourceRange | null): void => {
+  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, callerId: string | null, parentRange: JavaSourceRange | null, suppressDeclarations = false): void => {
     if (stopped) return;
     visited += 1;
     if (visited > maxNodes) {
@@ -194,6 +253,8 @@ export function parseJavaSource(
     }
     const validStringArray = (value: unknown): boolean =>
       value === undefined || (Array.isArray(value) && value.every(item => typeof item === 'string'));
+    const validOptionalStringArray = (value: unknown): boolean =>
+      value === undefined || (Array.isArray(value) && value.every(item => typeof item === 'string'));
     const validOptionalString = (value: unknown): boolean =>
       value === undefined || value === null || typeof value === 'string';
     const validOptionalBoolean = (value: unknown): boolean =>
@@ -206,15 +267,25 @@ export function parseJavaSource(
       || (parentRange !== null && (node.range.startOffset < parentRange.startOffset || node.range.endOffset > parentRange.endOffset))
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
         'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
-        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'annotation', 'other'].includes(node.kind)
+        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'explicitConstructorInvocation', 'methodReference', 'annotation', 'other'].includes(node.kind)
       || !validOptionalString(node.name)
       || !validOptionalString(node.type)
       || !validOptionalString(node.receiver)
+      || (node.referenceKind !== undefined && node.referenceKind !== 'method' && node.referenceKind !== 'constructor')
       || !validOptionalCount(node.argumentCount)
       || !validOptionalTypeHints(node.argumentTypes)
+      || !validOptionalStringArray(node.argumentExpressions)
+      || (node.constructorInvocationPosition !== undefined && node.constructorInvocationPosition !== 'first' && node.constructorInvocationPosition !== 'not-first')
+      || (node.constructorInvocationKind !== undefined && !['this-delegation', 'super-initialization', 'qualified-super-initialization'].includes(node.constructorInvocationKind))
       || !validStringArray(node.parameterTypes)
+      || !validOptionalBoolean(node.parameterTypesComplete)
+      || !validStringArray(node.parameterNames)
+      || (node.parameterAnnotations !== undefined && (!Array.isArray(node.parameterAnnotations) || node.parameterAnnotations.some(items => !validStringArray(items))))
+      || (node.parameterNames !== undefined && node.parameterTypes !== undefined && node.parameterNames.length !== node.parameterTypes.length)
+      || (node.parameterAnnotations !== undefined && node.parameterTypes !== undefined && node.parameterAnnotations.length !== node.parameterTypes.length)
       || !validStringArray(node.modifiers)
       || !validStringArray(node.annotations)
+      || !validStringArray(node.annotationSources)
       || !validStringArray(node.superTypes)
       || !validOptionalString(node.superClass)
       || !validStringArray(node.interfaces)
@@ -225,7 +296,7 @@ export function parseJavaSource(
       || (node.children !== undefined && !Array.isArray(node.children))) {
       result.diagnostics.push({
         code: 'INVALID_SYNTAX_TREE', path: source.path,
-        message: 'Parser backend returned a node with invalid fields or source range',
+        message: `Parser backend returned invalid ${String(node?.kind ?? 'unknown')} node (range ${String(node?.range?.startOffset ?? '?')}-${String(node?.range?.endOffset ?? '?')}; parent ${parentRange ? `${parentRange.startOffset}-${parentRange.endOffset}` : 'root'})`,
       });
       stopped = true;
       return;
@@ -241,7 +312,7 @@ export function parseJavaSource(
     let nextOwnerId = ownerId;
     let nextOwnerName = ownerName;
     let nextCallerId = callerId;
-    if (DECLARATION_KINDS.has(node.kind)) {
+    if (DECLARATION_KINDS.has(node.kind) && !suppressDeclarations) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Declaration node ${node.kind} has no name`, range: node.range });
         stopped = true;
@@ -254,7 +325,12 @@ export function parseJavaSource(
       result.declarations.push({
         id, kind: node.kind as JavaDeclaration['kind'], name: node.name, ownerId,
         qualifiedName, signature, type: node.type ?? null,
+        parameterTypes: [...(node.parameterTypes ?? [])],
+        parameterTypesComplete: node.parameterTypesComplete ?? node.parameterTypes !== undefined,
+        parameterNames: [...(node.parameterNames ?? [])],
+        ...(node.parameterAnnotations === undefined ? {} : { parameterAnnotations: node.parameterAnnotations.map(items => [...items]) }),
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
+        ...(node.annotationSources === undefined ? {} : { annotationSources: [...node.annotationSources] }),
         isStatic: node.isStatic === true, isAbstract: node.isAbstract === true,
         isDefault: node.isDefault === true, isVarargs: node.isVarargs === true,
         ...(node.superClass === undefined ? {} : { superClass: node.superClass }),
@@ -266,6 +342,36 @@ export function parseJavaSource(
         nextOwnerName = qualifiedName;
       }
       if (node.kind === 'methodDeclaration' || node.kind === 'constructorDeclaration') nextCallerId = id;
+    }
+    if (node.kind === 'other' && node.syntaxType && node.syntaxText !== undefined && callerId) {
+      const factKind = node.syntaxType === 'variable_declarator' ? 'variable-declaration'
+        : node.syntaxType === 'assignment_expression' ? 'assignment'
+        : node.syntaxType === 'return_statement' ? 'return'
+        : node.syntaxType === 'field_access' ? 'field-access'
+        : node.syntaxType === 'identifier' ? 'identifier-candidate' : null;
+      if (factKind) (result.dataFlowFacts ??= []).push({
+        id: `${source.path}#data-flow:${node.syntaxType}:${node.range.startOffset}`,
+        declarationId: callerId, kind: factKind, syntaxType: node.syntaxType,
+        expression: node.syntaxText,
+        ...(node.type === undefined ? {} : { declaredType: node.type }),
+        range: node.range,
+      });
+    }
+
+    if (node.kind === 'methodReference') {
+      if (!node.name || !node.receiver || (node.referenceKind !== 'method' && node.referenceKind !== 'constructor')) {
+        result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: 'Method-reference node must include a receiver, target name, and reference kind', range: node.range });
+        stopped = true;
+        return;
+      }
+      result.methodReferences?.push({
+        id: `${source.path}#methodReference:${node.name}:${node.range.startOffset}`,
+        kind: node.referenceKind,
+        callerDeclarationId: callerId,
+        receiver: node.receiver,
+        name: node.name,
+        range: node.range,
+      });
     }
     if (isCallSiteKind(node.kind)) {
       if (!node.name) {
@@ -281,10 +387,17 @@ export function parseJavaSource(
         receiver: node.receiver ?? null,
         argumentCount: node.argumentCount ?? null,
         ...(node.argumentTypes === undefined ? {} : { argumentTypes: [...node.argumentTypes] }),
+        ...(node.argumentExpressions === undefined ? {} : { argumentExpressions: [...node.argumentExpressions] }),
+        ...(node.constructorInvocationKind === undefined ? {} : { constructorInvocationKind: node.constructorInvocationKind }),
+        ...(node.constructorInvocationPosition === undefined ? {} : { constructorInvocationPosition: node.constructorInvocationPosition }),
+        ...(node.nameRange === undefined ? {} : { nameRange: node.nameRange }),
         range: node.range,
       });
     }
-    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName, nextCallerId, node.range);
+    const anonymousBody = node.kind === 'other' && node.syntaxType === 'anonymous_class_body';
+    for (const child of node.children ?? []) visit(child, depth + 1,
+      anonymousBody ? null : nextOwnerId, anonymousBody ? '' : nextOwnerName,
+      anonymousBody ? null : nextCallerId, node.range, suppressDeclarations || anonymousBody);
   };
   visit(root, 0, null, '', null, null);
   return result;

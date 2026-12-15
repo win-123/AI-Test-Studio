@@ -43,9 +43,17 @@ export class MemoryMediaPool {
    * untouched after a durability failure.
    */
   failNextWrites = 0
+  /** Mutation numbers (1-based) that should fail once; useful for targeting rollback. */
+  readonly failOnMutationNumbers = new Set<number>()
+  /** Number of actual mutation attempts observed by this pool. */
+  mutationCount = 0
 
   /** Consume one injected failure, throwing in a rejected write's place. */
   consumeInjectedFailure(): void {
+    this.mutationCount += 1
+    if (this.failOnMutationNumbers.delete(this.mutationCount)) {
+      throw new Error(`injected write failure at mutation ${this.mutationCount}`)
+    }
     if (this.failNextWrites > 0) {
       this.failNextWrites -= 1
       throw new Error('injected write failure')

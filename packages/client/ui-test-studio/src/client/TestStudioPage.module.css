@@ -147,3 +147,42 @@
 .performanceCompareTable th:first-child,.performanceCompareTable td:first-child { text-align:left; }
 .performanceCompareTable th { color:var(--studio-muted); font-weight:600; }
 @media (max-width:650px) { .performanceMetricGrid { grid-template-columns:repeat(2,minmax(0,1fr)); } .performanceCompareTable { font-size:9px; } }
+
+.executionEvent { padding:12px 0; border-top:1px solid var(--studio-line); }
+.executionEventHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:11px; }
+.executionEventHeading > span { flex:none; color:var(--studio-muted); font-size:10px; }
+.executionPassed { color:var(--dsw-alias-state-success-primary) !important; }
+.executionFailed { color:var(--dsw-alias-state-danger-primary,var(--dsw-alias-state-warn-primary)) !important; font-weight:700; }
+.executionCancelled { color:var(--studio-muted) !important; }
+.executionEventMeta { margin-top:5px; color:var(--studio-muted); font-size:10px; }
+.executionFailureMessage { margin:8px 0; padding:9px 10px; border-left:2px solid var(--dsw-alias-state-warn-primary); background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 7%,transparent); color:var(--studio-ink); font-size:10px; line-height:1.6; overflow-wrap:anywhere; }
+.executionEvent .secondaryButton { margin-top:7px; }
+.stepFocused { border-color:var(--dsw-alias-state-warn-primary) !important; box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-warn-primary) 18%,transparent); }
+
+.reportPagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 0 2px; border-top:1px solid var(--studio-line); color:var(--studio-muted); font-size:10px; }
+.reportPagination > div { display:flex; gap:8px; }
+.reportPagination .secondaryButton:disabled { opacity:.45; cursor:not-allowed; }
+@media (max-width:560px) { .reportPagination { align-items:flex-start; flex-direction:column; } }
+
+.reportDetail { margin-top:18px; padding:16px; border:1px solid var(--studio-line); border-radius:12px; background:var(--studio-panel); }
+.reportDetail pre { max-height:560px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:14px; border-radius:8px; background:var(--studio-code, rgba(0,0,0,.04)); font:11px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reportDetail .panelTitle h3 { margin:0; font-size:14px; }
+
+.reportMetricGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:9px; margin:14px 0; }
+.reportMetricGrid article { display:flex; flex-direction:column; gap:6px; min-width:0; padding:11px; border:1px solid var(--studio-line); border-radius:9px; }
+.reportMetricGrid small,.reportEvidenceRow small { color:var(--studio-muted); font-size:10px; overflow-wrap:anywhere; }
+.reportMetricGrid strong { font-size:16px; font-variant-numeric:tabular-nums; }
+.reportEvidenceGroup { display:flex; flex-direction:column; gap:8px; margin-top:16px; }
+.reportEvidenceGroup h4 { margin:0 0 2px; font-size:12px; }
+.reportEvidenceRow { display:grid; grid-template-columns:74px minmax(120px,1fr) minmax(100px,1.5fr); align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--studio-line); border-radius:8px; font-size:11px; }
+.reportEvidenceRow > span { color:var(--studio-muted); }
+.reportEvidenceRow > strong { overflow-wrap:anywhere; }
+.reportEvidenceRow a { color:var(--dsw-alias-brand-primary-new-colorprimary-new-color); text-decoration:underline; }
+.reportRawDetails { margin-top:16px; }
+.reportRawDetails summary { color:var(--studio-muted); font-size:11px; cursor:pointer; }
+@media (max-width:620px) { .reportEvidenceRow { grid-template-columns:1fr; gap:5px; } }
+
+.reportScreenshot { display:block; width:min(100%,680px); max-height:420px; object-fit:contain; object-position:left center; margin-top:8px; border:1px solid var(--studio-line); border-radius:8px; background:var(--studio-card); }
+.reportEvidenceRow details { grid-column:1 / -1; min-width:0; }
+.reportEvidenceRow details summary { color:var(--studio-muted); cursor:pointer; font-size:10px; }
+.reportEvidenceRow details pre { max-height:280px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; border-radius:7px; background:var(--studio-code, rgba(0,0,0,.04)); font:10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
