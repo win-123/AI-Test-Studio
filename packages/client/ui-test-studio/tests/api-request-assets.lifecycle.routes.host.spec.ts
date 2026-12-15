@@ -997,17 +997,34 @@ describe('API request asset lifecycle HTTP routes', () => {
     const keyReuse = await call('/api/test-studio/api-request-assets', changedPayload)
     expect(keyReuse.status).toBe(409)
 
+    // A later edit must not rewrite the immutable result associated with the original batch.
+    const updated = await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual',
+      requests: [requestAsset(1, 'https://example.test/idempotent?v=2')],
+    })
+    expect(updated.status).toBe(200)
+    expect((await updated.json() as { assets: Array<{ id: string; version: number }> }).assets)
+      .toMatchObject([{ id: assetId, version: 2 }])
+    const replayAfterEdit = await call('/api/test-studio/api-request-assets', payload)
+    expect(replayAfterEdit.status).toBe(200)
+    expect((await replayAfterEdit.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
+
     await close()
     const reopened = await mountedRoutes(pool)
     const afterRestart = await reopened.call('/api/test-studio/api-request-assets', payload)
     expect(afterRestart.status).toBe(200)
     expect((await afterRestart.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
+    const currentAfterRestart = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
+    )
+    expect((await currentAfterRestart.json() as { assets: Array<{ id: string; version: number }> }).assets)
+      .toMatchObject([{ id: assetId, version: 2 }])
 
     const history = await reopened.call(
       `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
     )
     expect(history.status).toBe(200)
-    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([2, 1])
   })
 
 
