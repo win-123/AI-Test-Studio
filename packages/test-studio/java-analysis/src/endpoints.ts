@@ -34,7 +34,7 @@ function annotationPaths(source: string): string[] {
   const args = source.match(/^[^(]*\(([\s\S]*)\)\s*$/)?.[1] ?? ''
   if (!args) return ['']
   const named = args.match(/(?:value|path)\s*=\s*(\{[^}]*\}|"[^"]*"|'[^']*')/)
-  const candidate = named?.[1] ?? (args.trim().startsWith('"') || args.trim().startsWith("'") || args.trim().startsWith('{') ? args.trim().split(/,\s*(?=[A-Za-z_$][\w$]*\s*=)/, 1)[0] : '')
+  const candidate = named?.[1] ?? (args.trim().startsWith('"') || args.trim().startsWith("'") || args.trim().startsWith('{') ? args.trim().split(/,\s*(?=[A-Za-z_$][\w$]*\s*=)/, 1)[0] ?? '' : '')
   const values = [...candidate.matchAll(/["']([^"']*)["']/g)].map(match => match[1] ?? '')
   return values.length ? [...new Set(values)] : ['']
 }
