@@ -1700,11 +1700,15 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const projectId = new URL(request.url).searchParams.get('projectId')
       if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
-      const runs = [...ui_automation_runs.entries()].map(([, run]) => run)
-        .filter(run => run.projectId === projectId)
-        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
+      const candidates = [...ui_automation_runs.entries()].map(([id, value]) => ({ id, parsed: uiAutomationRunSchema.safeParse(value) }))
+      const validRuns = candidates.flatMap(({ id, parsed }) => {
+        if (!parsed.success) return []
+        return parsed.data.projectId === projectId ? [parsed.data] : []
+      })
+      const runs = validRuns.sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
         .map(({ events: _events, ...summary }) => summary)
-      return Response.json({ runs: await redactStoredValue(runs) }, { headers: { 'cache-control': 'no-store' } })
+      const skippedCorruptRecords = candidates.filter(({ parsed }) => !parsed.success).length
+      return Response.json({ runs: await redactStoredValue(runs), skippedCorruptRecords }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation run history.', 500) }
   }), 'ai-test-studio: UI automation run history')
 
@@ -1776,9 +1780,11 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const id = new URL(request.url).searchParams.get('id')
       if (!id) return jsonError('Run id is required.')
-      const run = ui_automation_runs.get(id)
-      if (!run) return jsonError('UI automation run was not found.', 404)
-      return Response.json({ run: await redactStoredValue(run) }, { headers: { 'cache-control': 'no-store' } })
+      const stored = ui_automation_runs.get(id)
+      if (!stored) return jsonError('UI automation run was not found.', 404)
+      const parsed = uiAutomationRunSchema.safeParse(stored)
+      if (!parsed.success) return jsonError('UI automation run history is corrupt and cannot be displayed safely.', 409)
+      return Response.json({ run: await redactStoredValue(parsed.data) }, { headers: { 'cache-control': 'no-store' } })
     } catch { return jsonError('Unable to read UI automation run.', 500) }
   }), 'ai-test-studio: UI automation run detail')
 
