@@ -583,6 +583,10 @@ function runtimeDispatchTargets(
     const baseIsPackagePrivate = !target.modifiers.some(modifier =>
       modifier === 'public' || modifier === 'protected' || modifier === 'private');
     if (baseIsPackagePrivate && basePackage !== (candidateSource.packageName ?? '')) return false;
+    const visibility = (modifiers: string[]): number =>
+      modifiers.includes('public') ? 3 : modifiers.includes('protected') ? 2
+        : modifiers.includes('private') ? 0 : 1;
+    if (visibility(method.modifiers) < visibility(target.modifiers)) return false;
     const parameters = signatureParameterTypes(method.signature);
     if (!parameters || erasedParameterKey(parameters) !== baseKey) return false;
     if (target.type && method.type) {
