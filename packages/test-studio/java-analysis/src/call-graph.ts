@@ -23,7 +23,7 @@ export interface JavaCallGraphEdge {
   resolution: JavaCallResolution;
   /** Preserves the semantic direction of explicit Java constructor chaining. */
   constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'cyclic-constructor-delegation' | 'inaccessible-constructor' | 'insufficient-argument-type-information';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'cyclic-constructor-delegation' | 'inaccessible-constructor' | 'inaccessible-method' | 'static-instance-mismatch' | 'inherited-method-match' | 'insufficient-argument-type-information';
 }
 
 export interface JavaCallGraph {
@@ -427,10 +427,78 @@ function resolveInjectedFieldType(
   return resolveReceiverType(source, field.type!, sources)
 }
 
+function methodAccessible(method: JavaDeclaration, targetType: JavaDeclaration, caller: JavaDeclaration, source: JavaParsedSource, sources: readonly JavaParsedSource[], byId: Map<string, JavaDeclaration>): boolean {
+  const modifiers = method.modifiers;
+  if (modifiers.includes('public')) return true;
+  const declaringSource = sourceForDeclaration(targetType, sources);
+  const samePackage = !!declaringSource && declaringSource.packageName === source.packageName;
+  const callerType = enclosingType(caller, byId);
+  if (modifiers.includes('private')) return callerType?.id === targetType.id;
+  if (modifiers.includes('protected')) {
+    if (samePackage) return true;
+    let current = callerType;
+    const visited = new Set<string>();
+    while (current && !visited.has(current.id)) {
+      if (current.id === targetType.id) return true;
+      visited.add(current.id);
+      current = current.superClass ? resolveReceiverType(source, current.superClass, sources).type : null;
+    }
+    return false;
+  }
+  return samePackage;
+}
+
+function inheritedMethodCandidates(
+  sources: readonly JavaParsedSource[], source: JavaParsedSource, targetType: JavaDeclaration,
+  caller: JavaDeclaration, call: JavaCallSite, byId: Map<string, JavaDeclaration>,
+  receiverKind: 'implicit' | 'this' | 'super' | 'type' | 'instance',
+): { candidates: JavaDeclaration[]; inaccessible: boolean; staticMismatch: boolean } {
+  const queue: Array<{ type: JavaDeclaration; depth: number }> = [{ type: targetType, depth: 0 }];
+  const visited = new Set<string>();
+  while (queue.length) {
+    const depth = queue[0]!.depth;
+    const level = queue.splice(0, queue.findIndex(item => item.depth !== depth) < 0 ? queue.length : queue.findIndex(item => item.depth !== depth));
+    const matches = level.flatMap(({ type }) => sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
+      candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === type.id
+      && (call.argumentCount === null || constructorParameterTypes(candidate, call) !== null)
+      && constructorArgumentTypesCompatible(call, candidate)
+    )));
+    if (matches.length) {
+      const accessible = matches.filter(method => methodAccessible(method, byId.get(method.ownerId ?? '') ?? targetType, caller, source, sources, byId));
+      const staticCompatible = accessible.filter(method => {
+        if (receiverKind === 'type') return method.isStatic;
+        if (receiverKind === 'this' || receiverKind === 'super' || receiverKind === 'instance') return !method.isStatic;
+        if (receiverKind === 'implicit' && caller.isStatic) return method.isStatic;
+        return true;
+      });
+      return { candidates: staticCompatible, inaccessible: accessible.length === 0, staticMismatch: accessible.length > 0 && staticCompatible.length === 0 };
+    }
+    for (const { type } of level) {
+      if (visited.has(type.id)) continue;
+      visited.add(type.id);
+      const parentNames = [...(type.superClass ? [type.superClass] : []), ...(type.interfaces ?? [])];
+      for (const parentName of parentNames) {
+        const parent = resolveReceiverType(source, parentName, sources);
+        if (parent.type && !visited.has(parent.type.id)) queue.push({ type: parent.type, depth: depth + 1 });
+      }
+    }
+  }
+  return { candidates: [], inaccessible: false, staticMismatch: false };
+}
+
+function selectMethodOverload(call: JavaCallSite, candidates: JavaDeclaration[], source: JavaParsedSource, sources: readonly JavaParsedSource[]): JavaDeclaration[] {
+  if (candidates.length < 2) return candidates;
+  const scores = candidates.map(candidate => constructorConversionScore(call, candidate, source, sources));
+  if (scores.some(score => score === null)) return candidates;
+  const minimum = Math.min(...scores as number[]);
+  const best = candidates.filter((_, index) => scores[index] === minimum);
+  return best.length === 1 ? best : candidates;
+}
 function candidateMethods(sources: readonly JavaParsedSource[], source: JavaParsedSource, caller: JavaDeclaration, call: JavaCallSite, byId: Map<string, JavaDeclaration>): { candidates: JavaDeclaration[]; reason: JavaCallGraphEdge['reason'] } {
   const receiver = call.receiver?.trim();
   let targetType: JavaDeclaration | null = null;
   let crossFile = false;
+  let receiverKind: 'implicit' | 'this' | 'super' | 'type' | 'instance' = 'implicit';
   if (receiver === 'super') {
     const owner = enclosingType(caller, byId);
     if (!owner?.superClass) return { candidates: [], reason: 'unsupported-super-dispatch' };
@@ -438,34 +506,29 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
     if (resolvedParent.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
     if (!resolvedParent.type) return { candidates: [], reason: 'unsupported-super-dispatch' };
     targetType = resolvedParent.type;
-    const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
-      candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetType?.id
-      && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)
-      && argumentTypesAreCompatible(call, candidate.signature)));
-    return {
-      candidates,
-      reason: candidates.length > 1 ? 'multiple-overloads'
-        : candidates.length === 1 ? 'superclass-declaration-match' : 'no-local-target',
-    };
-  }
-  if (!receiver || receiver === 'this') targetType = enclosingType(caller, byId);
-  else {
+    receiverKind = 'super';
+  } else if (!receiver || receiver === 'this') {
+    targetType = enclosingType(caller, byId);
+    receiverKind = receiver === 'this' ? 'this' : 'implicit';
+  } else {
     const resolved = resolveReceiverType(source, receiver, sources);
-    const injected = resolved.type || resolved.ambiguous
-      ? { type: null, ambiguous: false }
+    const injected = resolved.type || resolved.ambiguous ? { type: null, ambiguous: false }
       : resolveInjectedFieldType(source, caller, receiver, sources, byId);
     if (resolved.ambiguous || injected.ambiguous) return { candidates: [], reason: 'ambiguous-type-receiver' };
     targetType = resolved.type ?? injected.type;
+    receiverKind = resolved.type ? 'type' : 'instance';
     crossFile = !!targetType && !source.declarations.some(declaration => declaration.id === targetType?.id);
     if (!targetType) return { candidates: [], reason: 'external-or-dynamic-receiver' };
   }
   if (!targetType) return { candidates: [], reason: 'no-local-target' };
-  const targetTypeId = targetType.id;
-  const candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
-    candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === targetTypeId
-    && (call.argumentCount === null || signatureArity(candidate.signature) === call.argumentCount)
-    && argumentTypesAreCompatible(call, candidate.signature)));
-  return { candidates, reason: candidates.length > 1 ? 'multiple-overloads' : candidates.length === 1 ? (crossFile ? 'cross-file-type-match' : 'same-type-match') : 'no-local-target' };
+  const found = inheritedMethodCandidates(sources, source, targetType, caller, call, byId, receiverKind);
+  if (!found.candidates.length) return { candidates: [], reason: found.inaccessible ? 'inaccessible-method' : found.staticMismatch ? 'static-instance-mismatch' : 'no-local-target' };
+  const candidates = selectMethodOverload(call, found.candidates, source, sources);
+  const inherited = candidates.some(candidate => candidate.ownerId !== targetType?.id);
+  return { candidates, reason: candidates.length > 1 ? 'multiple-overloads'
+    : receiverKind === 'super' ? 'superclass-declaration-match'
+      : inherited ? 'inherited-method-match'
+        : crossFile ? 'cross-file-type-match' : 'same-type-match' };
 }
 
 /**
