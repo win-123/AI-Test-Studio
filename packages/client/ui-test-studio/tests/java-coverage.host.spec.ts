@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { handleJavaCoverageRequest } from '../src/java-coverage-host.js'
 import type { StoredJavaCoverageReport } from '../src/java-coverage-host.js'
@@ -5,7 +6,7 @@ import type { StoredJavaCoverageReport } from '../src/java-coverage-host.js'
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <report name="payments-runtime">
   <package name="com/example">
-    <class name="com/example/PaymentService" sourcefilename="PaymentService.java">
+    <class id="0123456789abcdef" name="com/example/PaymentService" sourcefilename="PaymentService.java">
       <method name="pay" desc="()V" line="12"><counter type="METHOD" missed="0" covered="1"/></method>
       <method name="refund" desc="()V" line="30"><counter type="METHOD" missed="1" covered="0"/></method>
       <counter type="CLASS" missed="0" covered="1"/>
@@ -48,6 +49,8 @@ describe('Java JaCoCo project coverage route', () => {
     expect(response.status).toBe(200)
     expect(payload.report.projectId).toBe('payments')
     expect(payload.report.reportName).toBe('payments-runtime')
+    expect(payload.report.reportFingerprint).toBe(createHash('sha256').update(xml, 'utf8').digest('hex'))
+    expect(payload.report.report.packages[0]?.classes[0]?.classId).toBe('0123456789abcdef')
     expect(payload.report.provenance).toEqual({
       format: 'jacoco-xml', buildIdentity: 'unverified', sourceIdentity: 'unverified',
     })
