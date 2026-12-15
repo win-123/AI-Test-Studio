@@ -38,7 +38,7 @@ import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
-import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, containsSecretReference } from './domain-store.js'
+import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, executionRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredApiRequestAsset, StoredApiWorkflowAsset, StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -2481,10 +2481,18 @@ export async function apply(ctx: Context): Promise<void> {
       reports.push({ id: run.id, projectId, category: 'ui', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: 'UI automation', scenarioId: run.scenarioId, assetVersion: run.assetVersion, passed: run.passed, failed: run.failed, message: run.message })
     }
     const skippedCorruptUiRuns = uiRunCandidates.filter(candidate => !candidate.parsed.success).length
-    for (const [, run] of executions.entries()) {
-      if (run.projectId !== projectId) continue
+    const apiRunCandidates = [...executions.entries()].map(([id, value]) => ({
+      id,
+      projectId: isRecord(value) && typeof value.projectId === 'string' ? value.projectId : undefined,
+      parsed: executionRecordSchema.safeParse(value),
+    })).filter(candidate => candidate.projectId === projectId)
+    for (const { parsed } of apiRunCandidates) {
+      if (!parsed.success) continue
+      const run = parsed.data
       reports.push({ id: run.id, projectId, category: 'api', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow', scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion, total: run.total, passed: run.passed, failed: run.failed, message: run.message })
     }
+    const skippedCorruptApiRuns = apiRunCandidates.filter(candidate => !candidate.parsed.success).length
+    let skippedCorruptPerformanceReports = 0
     if (project.workspacePath) {
       try {
         const root = await realpath(project.workspacePath)
@@ -2502,9 +2510,16 @@ export async function apply(ctx: Context): Promise<void> {
               const info = await stat(actualPath)
               if (!info.isFile() || info.size > 256 * 1024) continue
               const report = JSON.parse(await readFile(actualPath, 'utf8')) as unknown
-              if (!isRecord(report) || report.projectId !== projectId || !isRecord(report.run)) continue
-              reports.push({ id: report.run.id, projectId, category: 'performance', status: report.outcome ?? report.run.status, startedAt: report.run.startedAt, finishedAt: report.run.finishedAt, durationMs: report.run.durationMs, title: report.scenarioName, engine: report.engine, metrics: report.metrics ?? null, qualityGate: report.qualityGate ?? null })
-            } catch { /* Ignore incomplete or unsafe report files. */ }
+              if (!isRecord(report) || report.projectId !== projectId || report.schemaVersion !== 1 || !isRecord(report.run)
+                || typeof report.run.id !== 'string' || typeof report.run.status !== 'string'
+                || typeof report.run.startedAt !== 'string' || typeof report.run.durationMs !== 'number'
+                || !Number.isFinite(report.run.durationMs) || report.run.durationMs < 0
+                || typeof (report.outcome ?? report.run.status) !== 'string') {
+                skippedCorruptPerformanceReports++
+                continue
+              }
+              reports.push({ id: report.run.id, projectId, category: 'performance', status: report.outcome ?? report.run.status, startedAt: report.run.startedAt, finishedAt: report.run.finishedAt, durationMs: report.run.durationMs, title: typeof report.scenarioName === 'string' ? report.scenarioName : 'Performance test', engine: report.engine, metrics: report.metrics ?? null, qualityGate: report.qualityGate ?? null })
+            } catch { skippedCorruptPerformanceReports++ /* Ignore incomplete or unsafe report files. */ }
           }
         }
       } catch (error) {
@@ -2513,7 +2528,10 @@ export async function apply(ctx: Context): Promise<void> {
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
     try {
-      return Response.json(await redactStoredValue({ reports: reports.slice(0, 100), skippedCorruptUiRuns, availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only validated UI automation records and API executions with a validated project association are included; older unlinked API runs remain in API history.' }), { headers: { 'cache-control': 'no-store' } })
+      const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0)
+      const limit = Number(new URL(request.url).searchParams.get('limit') ?? 100)
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return jsonError('Report offset and limit are invalid.')
+      return Response.json(await redactStoredValue({ reports: reports.slice(offset, offset + limit), total: reports.length, offset, limit, hasMore: offset + limit < reports.length, skippedCorruptUiRuns, skippedCorruptApiRuns, skippedCorruptPerformanceReports, availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only validated UI and API execution records and structurally valid performance reports are included.' }), { headers: { 'cache-control': 'no-store' } })
     } catch {
       return jsonError('Unable to safely redact historical execution data.', 422)
     }
