@@ -15,7 +15,7 @@ export interface JavaFieldReferenceRead {
   sourceAllocationSiteId: string
   objectIdentity: 'allocation-site-only'
   confidence: 'candidate'
-  evidence: 'unique-same-class-this-field-write-and-read'
+  evidence: 'unique-instance-field-declaration-write-and-read'
   limitations: readonly [
     'enclosing-this-instance-identity-unresolved',
     'field-write-read-order-and-control-flow-unresolved',
@@ -68,7 +68,7 @@ export function analyzeJavaFieldReferenceReads(
   const unresolved: JavaFieldReferenceReadUnresolved[] = []
   const declarations = sources.flatMap(source => source.declarations)
   const supportedReceiver = (value: string): boolean =>
-    value === 'this' || value === 'this (implicit)'
+    value === 'this' || value === 'this (implicit)' || value === 'super'
 
   for (const read of accesses) {
     if (read.access !== 'read') continue
