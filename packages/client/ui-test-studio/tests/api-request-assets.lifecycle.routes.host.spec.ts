@@ -727,4 +727,37 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(acceptedAfterRecovery.status).toBe(200)
   })
 
+  it('blocks further mutations when both durable repair-journal writes fail', async () => {
+    const pool = new MemoryMediaPool()
+    const { call } = await mountedRoutes(pool)
+    const isolatedProjectId = 'api-history-journal-failure'
+    expect((await call('/api/test-studio/projects', { id: isolatedProjectId, name: 'Journal failure project' })).status).toBe(200)
+
+    const firstMutation = pool.mutationCount
+    // Fail the second asset write, two compensating restores, and both
+    // attempts to persist the only durable repair instructions.
+    for (const offset of [4, 5, 7, 8, 9]) pool.failOnMutationNumbers.add(firstMutation + offset)
+    const failedImport = await call('/api/test-studio/api-request-assets', {
+      projectId: isolatedProjectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [
+        requestAsset(0, 'https://example.test/journal-a?v=1'),
+        { ...requestAsset(0, 'https://example.test/journal-b?v=1'), id: 'api-journal-failure-second', name: 'Read second' },
+      ],
+    })
+    expect(failedImport.status).not.toBe(200)
+    expect(await failedImport.json()).toMatchObject({
+      error: expect.stringContaining('repair journal could not be persisted after retry'),
+    })
+
+    const blockedWrite = await call('/api/test-studio/api-request-assets', {
+      projectId: isolatedProjectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [requestAsset(0, 'https://example.test/must-not-write?v=1')],
+    })
+    expect(blockedWrite.status).toBe(503)
+  })
+
 })
