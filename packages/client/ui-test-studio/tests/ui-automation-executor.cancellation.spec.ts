@@ -55,6 +55,7 @@ describe('Playwright cancellation evidence', () => {
     } as UiAutomationAsset
 
     const execution = executeUiAutomationAsset(asset, {
+      runId: 'uir-00000000-0000-4000-8000-000000000001',
       workspaceRoot,
       allowedOrigins: ['https://example.test'],
       signal: controller.signal,
