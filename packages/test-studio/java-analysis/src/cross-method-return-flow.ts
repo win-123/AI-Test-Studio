@@ -26,14 +26,14 @@ export interface JavaCrossMethodReturnFlow {
  * This is syntax-level evidence; it does not prove runtime path reachability.
  */
 function containsUniqueCallExpression(expression: string, call: JavaCallSite): boolean {
-  const invocations = [...expression.matchAll(/([A-Za-z_$][\\w$]*)\\s*\\(/g)]
+  const invocations = [...expression.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)]
   const matches = invocations.filter(match => match[1] === call.name)
   if (matches.length !== 1) return false
   if (!call.receiver) return true
   const index = matches[0]?.index ?? -1
   if (index < 0) return false
   const receiverPrefix = expression.slice(0, index).trimEnd()
-  const receiver = call.receiver.replace(/^this\\./, '')
+  const receiver = call.receiver.replace(/^this\./, '')
   return receiverPrefix.endsWith(receiver)
 }
 
