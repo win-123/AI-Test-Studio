@@ -1,3 +1,4 @@
+import type { JavaParsedSource } from './parser.js'
 import type { JavaFieldAccessFact } from './field-access-flow.js'
 import type { JavaFieldReferenceWrite } from './field-reference-flow.js'
 
@@ -30,15 +31,23 @@ export interface JavaFieldReferenceRead {
  * enclosing this instance and runtime write/read ordering are not proven.
  */
 export function traceJavaFieldReferenceReads(
+  sources: readonly JavaParsedSource[],
   writes: readonly JavaFieldReferenceWrite[],
   accesses: readonly JavaFieldAccessFact[],
 ): JavaFieldReferenceRead[] {
   const output: JavaFieldReferenceRead[] = []
+  const declarations = sources.flatMap(source => source.declarations)
   const supportedReceiver = (value: string): boolean =>
     value === 'this' || value === 'this (implicit)'
 
   for (const read of accesses) {
     if (read.access !== 'read' || !read.ownerQualifiedName || !supportedReceiver(read.receiverExpression)) continue
+    const owner = declarations.find(item => item.kind === 'classDeclaration' || item.kind === 'recordDeclaration' || item.kind === 'enumDeclaration' || item.kind === 'interfaceDeclaration')
+    const fieldDeclarations = declarations.filter(item =>
+      item.kind === 'fieldDeclaration'
+      && item.name === read.fieldName
+      && declarations.some(type => type.id === item.ownerId && type.qualifiedName === read.ownerQualifiedName))
+    if (fieldDeclarations.length !== 1 || fieldDeclarations[0]!.modifiers.includes('static')) continue
     const matchingWrites = writes.filter(write =>
       write.ownerQualifiedName === read.ownerQualifiedName
       && write.fieldName === read.fieldName
