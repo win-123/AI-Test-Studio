@@ -584,4 +584,24 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([multidimensionalArrayTyped])).toEqual([])
   })
 
+  it('resolves package-relative nested class names without global simple-name guessing', () => {
+    const nested = {
+      ...source,
+      declarations: [...source.declarations, {
+        id: 'outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'outer',
+        qualifiedName: 'com.acme.Outer.Inner', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Outer.Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Outer.Inner()', declaredType: 'Outer.Inner',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([nested])).toMatchObject([{
+      variableName: 'service', declaredType: 'Outer.Inner', allocatedType: 'Outer.Inner',
+      bindingKind: 'allocation',
+    }])
+  })
+
 })
