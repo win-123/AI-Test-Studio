@@ -221,7 +221,6 @@ function referenceDistance(source: JavaParsedSource, actualValue: string, expect
     const distance = referenceDistance(source, actualBase, expectedBase, sources);
     return distance === null ? null : distance + 1;
   }
-  if ((expected === 'Object' || expected === 'java.lang.Object') && !PRIMITIVE_TYPES.has(actual)) return 1;
   const knownParents: Record<string, string[]> = {
     String: ['java.lang.Object', 'java.lang.CharSequence', 'java.io.Serializable', 'java.lang.Comparable'],
     'java.lang.String': ['java.lang.Object', 'java.lang.CharSequence', 'java.io.Serializable', 'java.lang.Comparable'],
@@ -232,9 +231,9 @@ function referenceDistance(source: JavaParsedSource, actualValue: string, expect
     Short: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Short': ['java.lang.Number', 'java.lang.Object'],
     Byte: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Byte': ['java.lang.Number', 'java.lang.Object'],
   };
-  if ((knownParents[actual] ?? []).includes(expected)) return 1;
+  if ((knownParents[actual] ?? []).some(parent => sameJavaTypeName(parent, expected))) return 1;
   const actualType = resolveReferenceTypeName(source, actual, sources);
-  if (!actualType) return null;
+  if (!actualType) return (expected === 'Object' || expected === 'java.lang.Object') && !PRIMITIVE_TYPES.has(actual) ? 1 : null;
   const queue: Array<{ type: JavaDeclaration; distance: number }> = [{ type: actualType, distance: 0 }];
   const visited = new Set<string>();
   while (queue.length) {
@@ -242,7 +241,7 @@ function referenceDistance(source: JavaParsedSource, actualValue: string, expect
     if (visited.has(current.type.id)) continue;
     visited.add(current.type.id);
     for (const parentName of [...(current.type.superClass ? [current.type.superClass] : []), ...(current.type.interfaces ?? [])]) {
-      if (normalizeTypeName(parentName) === expected) return current.distance + 1;
+      if (sameJavaTypeName(parentName, expected)) return current.distance + 1;
       const parent = resolveReferenceTypeName(source, parentName, sources);
       if (parent && !visited.has(parent.id)) queue.push({ type: parent, distance: current.distance + 1 });
     }
