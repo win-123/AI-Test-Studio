@@ -27,6 +27,25 @@ function minimalClassFile(): Uint8Array {
   ])
 }
 
+function classFileWithRunMethod(): Uint8Array {
+  return Uint8Array.from([
+    0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34,
+    0x00, 0x07,
+    0x01, 0x00, 0x01, 0x41,
+    0x07, 0x00, 0x01,
+    0x01, 0x00, 0x10,
+    0x6a, 0x61, 0x76, 0x61, 0x2f, 0x6c, 0x61, 0x6e,
+    0x67, 0x2f, 0x4f, 0x62, 0x6a, 0x65, 0x63, 0x74,
+    0x07, 0x00, 0x03,
+    0x01, 0x00, 0x03, 0x72, 0x75, 0x6e,
+    0x01, 0x00, 0x03, 0x28, 0x29, 0x56,
+    0x00, 0x21, 0x00, 0x02, 0x00, 0x04,
+    0x00, 0x00, 0x00, 0x00,
+    0x00, 0x01, 0x00, 0x01, 0x00, 0x05, 0x00, 0x06, 0x00, 0x00,
+    0x00, 0x00,
+  ])
+}
+
 describe('scanAuthorizedJavaClassDirectory', () => {
   it('scans nested class files and returns class identity plus SHA-256', async () => {
     const root = await workspace()
@@ -129,6 +148,37 @@ describe('Java class-file verification HTTP route', () => {
       summary: { matched: 1, mismatched: 0 },
       matches: [{ className: 'java/lang/Object', status: 'matched' }],
     })
+  })
+
+  it('correlates JaCoCo method name and descriptor with class-file signatures', async () => {
+    const root = await workspace()
+    await mkdir(path.join(root, 'build/classes'), { recursive: true })
+    await writeFile(path.join(root, 'build/classes/A.class'), classFileWithRunMethod())
+    const reportId = 'coverage-12345678-1234-1234-1234-123456789abc'
+    const response = await handleJavaClassFileVerificationRequest(new Request('http://localhost/verify', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'payments', reportId, relativeDirectory: 'build/classes' }),
+    }), {
+      getProject: id => ({ id, workspacePath: root }),
+      getReport: id => id === reportId ? {
+        id, projectId: 'payments', reportFingerprint: 'c'.repeat(64),
+        report: { reportName: 'test', packages: [{ name: 'java/lang', classes: [{
+          name: 'java/lang/Object', classId: inspectJavaClassFile(classFileWithRunMethod()).classId,
+          sourceFile: 'Object.java',
+          methods: [
+            { name: 'run', descriptor: '()V', firstLine: 12, counters: [] },
+            { name: 'missing', descriptor: '()V', firstLine: 20, counters: [] },
+          ],
+          lines: [], counters: [],
+        }] }] },
+      } as never : undefined,
+    })
+    expect(response.status).toBe(200)
+    const payload = await response.json() as { matches: Array<{ methods: Array<{ name: string; status: string; accessFlags: number | null }> }> }
+    expect(payload.matches[0]?.methods).toEqual([
+      { name: 'run', descriptor: '()V', firstLine: 12, status: 'matched', accessFlags: 0x0001 },
+      { name: 'missing', descriptor: '()V', firstLine: 20, status: 'missing-method', accessFlags: null },
+    ])
   })
 
   it('changes the inventory fingerprint when class-file paths change', async () => {
