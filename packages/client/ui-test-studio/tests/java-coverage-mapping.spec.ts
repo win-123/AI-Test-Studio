@@ -398,6 +398,17 @@ describe('JaCoCo source declaration mapping', () => {
     expect(result?.reason).toContain('no matching parsed Java type')
   })
 
+  it('preserves dollar characters in a top-level Java type name', () => {
+    const dollarType = { id: 'dollar-type', kind: 'classDeclaration', name: 'PaymentService$1', ownerId: null,
+      qualifiedName: 'com.example.PaymentService$1', signature: null, range: { startLine: 1, endLine: 20 } }
+    const dollarMethod = { id: 'dollar-run', kind: 'methodDeclaration', name: 'run', ownerId: dollarType.id,
+      qualifiedName: 'com.example.PaymentService$1.run', signature: 'run()',
+      parameterTypes: [], parameterTypesComplete: true, range: { startLine: 5, endLine: 10 } }
+    const report = coverage('run', '()V')
+    report.packages[0]!.classes[0]!.name = 'com/example/PaymentService$1'
+    const [result] = mapJavaCoverageToDeclarations(report, [{ ...file, declarations: [dollarType, dollarMethod] }])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'dollar-run' } })
+  })
   it('maps a named nested class using its JVM binary name, not the dotted source spelling', () => {
     const nested = { id: 'payment-inner', kind: 'classDeclaration', name: 'Inner', ownerId: owner.id,
       qualifiedName: 'com.example.PaymentService.Inner', signature: null, range: { startLine: 5, endLine: 20 } }
