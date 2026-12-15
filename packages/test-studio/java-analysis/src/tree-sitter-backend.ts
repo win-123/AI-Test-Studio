@@ -53,7 +53,7 @@ function rangeOf(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSourceR
   const startOffset = utf8Offsets[node.startIndex];
   const endOffset = utf8Offsets[node.endIndex];
   if (startOffset === undefined || endOffset === undefined || startOffset < 0 || endOffset < 0) {
-    throw new RangeError('Tree-sitter node range is not aligned to UTF-8 character boundaries');
+    throw new RangeError(`Tree-sitter ${node.type} range ${node.startIndex}-${node.endIndex} is not aligned to UTF-8 character boundaries (source bytes: ${utf8Offsets.length - 1})`);
   }
   return {
     // Tree-sitter indices are UTF-8 byte offsets; the analysis contract uses JS UTF-16 offsets.
