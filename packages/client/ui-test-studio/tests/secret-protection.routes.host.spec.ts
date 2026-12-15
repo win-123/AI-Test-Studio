@@ -574,4 +574,99 @@ describe('Secret-reference mutation HTTP routes', () => {
     }
   })
 
+  it('cancels an active UI automation run only from its owning project and persists the cancelled terminal record', async () => {
+    const { call, workspaceRoot } = await mountedRoutes()
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://ui.example.test'
+    const runId = 'uir-00000000-0000-4000-8000-000000000001'
+    let notifyStarted!: () => void
+    const started = new Promise<void>(resolve => { notifyStarted = resolve })
+    uiAutomationExecutionMock.mockImplementationOnce(async (asset, options) => {
+      notifyStarted()
+      await new Promise<void>(resolve => {
+        if (options.signal.aborted) return resolve()
+        options.signal.addEventListener('abort', () => resolve(), { once: true })
+      })
+      const now = new Date().toISOString()
+      return {
+        id: options.runId, status: 'cancelled', startedAt: now, finishedAt: now, durationMs: 1,
+        total: asset.steps.length, passed: 0, failed: 0, message: 'Execution cancelled by user.',
+        evidence: [], events: [{ type: 'run_finished', status: 'cancelled', total: asset.steps.length, passed: 0, failed: 0 }],
+      }
+    })
+
+    try {
+      expect((await call('/api/test-studio/projects', { id: 'ui-cancel-project', name: 'UI cancel project' })).status).toBe(200)
+      expect((await call('/api/test-studio/projects', { id: 'ui-cancel-other', name: 'Other project' })).status).toBe(200)
+      expect((await call('/api/test-studio/projects/workspace', {
+        projectId: 'ui-cancel-project', workspacePath: workspaceRoot,
+      })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios', {
+        id: 'ui-cancel-scenario', projectId: 'ui-cancel-project', title: 'Cancel flow',
+        scenarioType: 'ui', steps: [{ id: 'open', kind: 'navigate', title: 'Open', target: 'https://ui.example.test/' }],
+      })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios/review', {
+        id: 'ui-cancel-scenario', expectedVersion: 1, reviewStatus: 'approved',
+      })).status).toBe(200)
+
+      const invalid = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-cancel-asset', projectId: 'ui-cancel-project', scenarioId: 'ui-cancel-scenario',
+        name: 'Invalid steps', steps: [{ id: 'bad', kind: 'navigate', title: 'Missing URL' }],
+      })
+      expect(invalid.status).toBe(422)
+
+      const duplicateIds = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-cancel-asset', projectId: 'ui-cancel-project', scenarioId: 'ui-cancel-scenario',
+        name: 'Duplicate step IDs', steps: [
+          { id: 'same', kind: 'navigate', title: 'Open one', url: 'https://ui.example.test/one' },
+          { id: 'same', kind: 'navigate', title: 'Open two', url: 'https://ui.example.test/two' },
+        ],
+      })
+      expect(duplicateIds.status).toBe(422)
+
+      const saved = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'ui-cancel-asset', projectId: 'ui-cancel-project', scenarioId: 'ui-cancel-scenario',
+        name: 'Cancelable flow', steps: [{ id: 'open', kind: 'navigate', title: 'Open', url: 'https://ui.example.test/' }],
+      })
+      expect(saved.status).toBe(200)
+      const reviewed = await call('/api/test-studio/ui-automation/assets/review', {
+        assetId: 'ui-cancel-asset', expectedVersion: 1, reviewStatus: 'approved',
+      })
+      expect(reviewed.status).toBe(200)
+      const revisionId = (await reviewed.json() as { asset: { id: string } }).asset.id
+
+      const execution = call('/api/test-studio/ui-automation/execute', { assetRevisionId: revisionId, runId })
+      await started
+      const wrongProject = await call('/api/test-studio/ui-automation/runs/cancel', {
+        projectId: 'ui-cancel-other', runId,
+      })
+      expect(wrongProject.status).toBe(404)
+
+      const cancelled = await call('/api/test-studio/ui-automation/runs/cancel', {
+        projectId: 'ui-cancel-project', runId,
+      })
+      expect(cancelled.status).toBe(200)
+      expect(await cancelled.json()).toMatchObject({ cancellationRequested: true, runId })
+
+      const executionResponse = await execution
+      expect(executionResponse.status).toBe(200)
+      const executionBody = await executionResponse.json() as { run: { status: string; failed: number; passed: number; id: string } }
+      expect(executionBody.run).toMatchObject({ id: runId, status: 'cancelled', passed: 0, failed: 0 })
+
+      const history = await call('/api/test-studio/ui-automation/runs?projectId=ui-cancel-project', undefined, 'GET')
+      expect(history.status).toBe(200)
+      expect((await history.json() as { runs: Array<{ id: string; status: string }> }).runs)
+        .toContainEqual(expect.objectContaining({ id: runId, status: 'cancelled' }))
+
+      const afterFinish = await call('/api/test-studio/ui-automation/runs/cancel', {
+        projectId: 'ui-cancel-project', runId,
+      })
+      expect(afterFinish.status).toBe(404)
+    } finally {
+      uiAutomationExecutionMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
 })
