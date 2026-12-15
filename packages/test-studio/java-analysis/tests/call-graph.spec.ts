@@ -564,6 +564,19 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('retains a unique constructor candidate when argument count metadata is absent', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const target = { ...caller, id: 'A#constructor:target', signature: 'A(String)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, target];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-unknown-arity', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: null, argumentTypes: undefined }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, candidateTargetId: target.id,
+      reason: 'insufficient-argument-type-information',
+    });
+  });
+
   it('selects the most-specific reference constructor for a null literal when hierarchy is known', () => {
     const parsed = source();
     const owner = parsed.declarations[0]!;
