@@ -58,7 +58,7 @@ describe('traceJavaFieldReferenceWrites', () => {
       writeLine: 5,
       confidence: 'candidate',
       evidence: 'simple-local-reference-assignment-and-live-allocation-binding',
-      limitation: 'allocation-site-may-represent-multiple-runtime-objects',
+      limitations: ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved'],
     }])
   })
 
