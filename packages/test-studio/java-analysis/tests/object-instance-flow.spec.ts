@@ -504,4 +504,37 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(facts.some(item => item.variableName === 'copy')).toBe(false)
   })
 
+  it('does not merge same-named locals when lexical shadowing cannot be represented', () => {
+    const shadowedLocal = {
+      ...source,
+      callSites: [
+        ...source.callSites,
+        {
+          id: 'new-inner-service', kind: 'objectCreationExpression' as const,
+          callerDeclarationId: 'handle-method', name: 'OrderService', receiver: null,
+          argumentCount: 0,
+          range: { startOffset: 160, endOffset: 183, startLine: 8, endLine: 8 },
+        },
+      ],
+      dataFlowFacts: [
+        ...source.dataFlowFacts!,
+        {
+          id: 'inner-service-declarator', declarationId: 'handle-method',
+          kind: 'variable-declaration' as const, syntaxType: 'variable_declarator',
+          expression: 'service = new OrderService()', declaredType: 'OrderService',
+          range: { startOffset: 140, endOffset: 184, startLine: 8, endLine: 8 },
+        },
+        {
+          id: 'copy-declarator', declarationId: 'handle-method',
+          kind: 'variable-declaration' as const, syntaxType: 'variable_declarator',
+          expression: 'copy = service', declaredType: 'OrderService',
+          range: { startOffset: 190, endOffset: 204, startLine: 9, endLine: 9 },
+        },
+      ],
+    }
+
+    // Without lexical scope IDs, the two service declarations may be an outer
+    // local and a nested shadow. Neither allocation nor a later alias is proven.
+    expect(traceJavaObjectInstanceFacts([shadowedLocal])).toEqual([])
+  })
 })
