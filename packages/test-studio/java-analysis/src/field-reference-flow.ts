@@ -90,9 +90,10 @@ export function traceJavaFieldReferenceWrites(
         supersession: (source.dataFlowFacts ?? []).some(later => {
           if (later.kind !== 'assignment' || later.declarationId !== assignment.declarationId
             || later.range.startOffset <= assignment.range.startOffset) return false
-          const laterMatch = later.expression.trim().replace(/;$/, '').match(/^(.+?)\s*(?:\+=|-=|\*=|\\/=|%=|&=|\|=|\\^=|=)/)
-          if (!laterMatch) return false
-          const laterLeft = laterMatch[1]!.trim()
+          const laterExpression = later.expression.trim().replace(/;$/, '')
+          const equalsIndex = laterExpression.indexOf('=')
+          if (equalsIndex < 0) return false
+          const laterLeft = laterExpression.slice(0, equalsIndex).replace(/[+\\-*/%&|^]\\s*$/, '').trim()
           return laterLeft === left
         }) ? 'possible-later-overwrite' : 'none-observed',
         confidence: 'candidate',
