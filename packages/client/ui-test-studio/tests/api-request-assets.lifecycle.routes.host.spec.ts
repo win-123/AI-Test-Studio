@@ -1011,6 +1011,33 @@ describe('API request asset lifecycle HTTP routes', () => {
   })
 
 
+  it('validates the entire import batch before persisting any request or history row', async () => {
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Import validation atomicity' })).status).toBe(200)
+    const validFirst = { ...requestAsset(0, 'https://example.test/valid-first'), id: 'api-import-valid-first' }
+    const invalidSecond = {
+      ...requestAsset(0, 'https://example.test/invalid-second'),
+      id: 'api-import-invalid-second',
+      headers: [{ name: 'Authorization', value: 'plaintext-secret-must-not-persist' }],
+    }
+    const rejected = await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', batchId: 'batch-invalid-second',
+      requests: [validFirst, invalidSecond],
+    })
+    expect(rejected.status).toBe(400)
+
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { assets: unknown[] }).assets).toEqual([])
+    for (const id of [validFirst.id, invalidSecond.id]) {
+      const history = await call(
+        `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${id}`, undefined, 'GET',
+      )
+      expect(history.status).toBe(404)
+    }
+  })
+
+
   it('compensates asset and history writes when durable batch receipt persistence fails', async () => {
     const pool = new MemoryMediaPool()
     const { call } = await mountedRoutes(pool)
