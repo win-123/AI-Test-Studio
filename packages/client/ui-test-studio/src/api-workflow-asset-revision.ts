@@ -85,7 +85,9 @@ export function resolveApiWorkflowAssetRevision(
   const matches = revisions.filter(item => item.projectId === projectId && item.assetId === assetId && item.version === version)
   if (matches.length === 0) return { status: 'missing' }
   if (matches.length !== 1) return { status: 'ambiguous' }
-  const snapshot = matches[0].snapshot
+  const match = matches[0]
+  if (!match) return { status: 'missing' }
+  const snapshot = match.snapshot
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return { status: 'invalid' }
   const record = snapshot as Record<string, unknown>
   if (record.id !== assetId || record.projectId !== projectId || record.version !== version
