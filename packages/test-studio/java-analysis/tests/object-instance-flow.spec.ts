@@ -604,4 +604,27 @@ describe('traceJavaObjectInstanceFacts', () => {
     }])
   })
 
+  it('erases nested generic arguments when resolving a package-relative nested class', () => {
+    const nestedGeneric = {
+      ...source,
+      declarations: [...source.declarations, {
+        id: 'outer-inner-generic', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'outer',
+        qualifiedName: 'com.acme.Outer.Inner', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Outer<String>.Inner<Integer>' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Outer<String>().new Inner<Integer>()',
+        declaredType: 'Outer<List<String>>.Inner<Integer>',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([nestedGeneric])).toMatchObject([{
+      variableName: 'service',
+      declaredType: 'Outer<List<String>>.Inner<Integer>',
+      allocatedType: 'Outer<String>.Inner<Integer>',
+      bindingKind: 'allocation',
+    }])
+  })
+
 })
