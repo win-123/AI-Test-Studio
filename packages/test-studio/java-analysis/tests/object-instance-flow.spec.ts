@@ -335,4 +335,20 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([unrelated])).toEqual([])
   })
 
+
+  it('does not resolve an unimported type from another package by globally unique simple name', () => {
+    const foreignPackageOnly = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'foreign-order-service', kind: 'classDeclaration' as const, name: 'OrderService', ownerId: null,
+          qualifiedName: 'com.other.OrderService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+        },
+      ],
+    }
+    expect(traceJavaObjectInstanceFacts([foreignPackageOnly])).toEqual([])
+  })
+
 })
