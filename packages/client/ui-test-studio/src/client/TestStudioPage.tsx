@@ -2743,10 +2743,10 @@ function JavaAnalysisWorkspace(): ReactNode {
       <p>分析器只读取授权工作区内指定的 .java 文件，不运行 Maven / Gradle，不执行项目代码。路径必须是工作区相对路径；单次最多 100 个文件。</p>
       <div className={css.editorGrid}>
         <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-        <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
-        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder="src/main/java/com/example/OrderController.java" /></div>
+        <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== '' || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
+        <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder="src/main/java/com/example/OrderController.java" /></div>
       </div>
-      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
+      <div className={css.apiActions}><button className={css.primaryButton} type="button" disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== '' || !selectedProject?.workspacePath || !pathsText.trim()} onClick={() => void analyze()}>{busy ? '分析中…' : '分析源码并生成调用图'}</button><span className={css.apiStatus}>{message}</span></div>
     </section>
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>JaCoCo 运行时覆盖率</h2><span>IMPORTED RUNTIME EVIDENCE</span></div>
