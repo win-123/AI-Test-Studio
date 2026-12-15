@@ -524,6 +524,104 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('selects an exact primitive constructor overload ahead of a widening overload', () => {
+    const parsed = source();
+    const type = parsed.declarations[0]!;
+    const caller = {
+      ...parsed.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: type.id, signature: 'A()',
+    };
+    const intCtor = { ...caller, id: 'A#constructor:int', signature: 'A(int)', modifiers: ['public'] };
+    const longCtor = { ...caller, id: 'A#constructor:long', signature: 'A(long)', modifiers: ['public'] };
+    parsed.declarations = [type, caller, intCtor, longCtor];
+    parsed.callSites = [{
+      ...parsed.callSites[0]!, id: 'this-int', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'this', receiver: null,
+      constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['int'],
+    }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: intCtor.id, reason: 'this-constructor-delegation-match',
+    });
+  });
+
+  it('keeps primitive overloads ambiguous when widening candidates have no unique best match', () => {
+    const parsed = source();
+    const type = parsed.declarations[0]!;
+    const caller = {
+      ...parsed.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: type.id, signature: 'A()',
+    };
+    const longCtor = { ...caller, id: 'A#constructor:long', signature: 'A(long)', modifiers: ['public'] };
+    const doubleCtor = { ...caller, id: 'A#constructor:double', signature: 'A(double)', modifiers: ['public'] };
+    parsed.declarations = [type, caller, longCtor, doubleCtor];
+    parsed.callSites = [{
+      ...parsed.callSites[0]!, id: 'this-short', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'this', receiver: null,
+      constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['short'],
+    }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
+      resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads',
+    });
+  });
+
+  it('rejects a private superclass constructor from a subclass', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const caller = {
+      ...child.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: childType.id, signature: 'A()',
+    };
+    child.declarations = [childType, caller];
+    const parentType = { ...childType, id: 'Base#class:0', name: 'Base', qualifiedName: 'demo.Base' };
+    const privateCtor = {
+      ...caller, id: 'Base#constructor:private', name: 'Base', ownerId: parentType.id,
+      qualifiedName: 'demo.Base.Base', signature: 'Base()', modifiers: ['private'],
+    };
+    const parent = { ...source(), path: 'src/Base.java', declarations: [parentType, privateCtor], callSites: [] };
+    child.callSites = [{
+      ...child.callSites[0]!, id: 'private-super', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'super', receiver: null,
+      constructorInvocationKind: 'super-initialization', argumentCount: 0, argumentTypes: [],
+    }];
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'inaccessible-constructor',
+    });
+  });
+
+  it('allows a protected superclass constructor for a subclass across packages', () => {
+    const child = source();
+    child.packageName = 'demo.child';
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const caller = {
+      ...child.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: childType.id, signature: 'A()',
+    };
+    child.declarations = [childType, caller];
+    child.imports = [{
+      name: 'demo.parent.Base', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
+    }];
+    const parentType = { ...childType, id: 'Base#class:0', name: 'Base', qualifiedName: 'demo.parent.Base' };
+    const protectedCtor = {
+      ...caller, id: 'Base#constructor:protected', name: 'Base', ownerId: parentType.id,
+      qualifiedName: 'demo.parent.Base.Base', signature: 'Base()', modifiers: ['protected'],
+    };
+    const parent = {
+      ...source(), path: 'src/Base.java', packageName: 'demo.parent',
+      declarations: [parentType, protectedCtor], callSites: [],
+    };
+    child.callSites = [{
+      ...child.callSites[0]!, id: 'protected-super', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'super', receiver: null,
+      constructorInvocationKind: 'super-initialization', argumentCount: 0, argumentTypes: [],
+    }];
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: protectedCtor.id, reason: 'superclass-constructor-match',
+    });
+  });
+
   it('marks every edge in a resolved this(...) delegation cycle as unresolved', () => {
     const parsed = source();
     const type = parsed.declarations[0]!;
