@@ -61,8 +61,28 @@ describe('traceJavaObjectInstanceFacts', () => {
       }],
     }
     expect(traceJavaObjectInstanceFacts([inferred])[0]).toMatchObject({
-      variableName: 'service', declaredType: 'var', allocatedType: 'OrderService',
+      variableName: 'service', declaredType: 'OrderService', allocatedType: 'OrderService',
     })
+  })
+
+
+  it('uses the inferred compile-time type for var allocations and aliases', () => {
+    const inferred = {
+      ...source,
+      dataFlowFacts: [
+        { ...source.dataFlowFacts![0]!, declaredType: 'var' },
+        {
+          id: 'copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'copy = service', declaredType: 'var',
+          range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
+        },
+      ],
+    }
+    const facts = traceJavaObjectInstanceFacts([inferred])
+    expect(facts).toMatchObject([
+      { variableName: 'service', declaredType: 'OrderService', allocatedType: 'OrderService' },
+      { variableName: 'copy', declaredType: 'OrderService', allocatedType: 'OrderService', bindingKind: 'alias' },
+    ])
   })
 
   it('tracks a simple local alias and expires it when the target is reassigned', () => {
