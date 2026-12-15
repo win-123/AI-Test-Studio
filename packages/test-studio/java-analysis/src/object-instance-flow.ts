@@ -50,11 +50,14 @@ export function traceJavaObjectInstanceFacts(
       const allocatedType = creation.name.replace(/\s+/g, '')
       const normalizedDeclared = declaredType.replace(/\s+/g, '')
       if (normalizedDeclared !== 'var' && normalizedDeclared !== allocatedType) continue
+      // `var` has an inferred compile-time type; do not propagate the literal token
+      // into later receiver resolution as though it were a Java type name.
+      const effectiveDeclaredType = normalizedDeclared === 'var' ? allocatedType : declaredType
 
       result.push({
         id: source.path + '#object-instance:' + creation.range.startOffset + ':' + variableName,
         variableName,
-        declaredType,
+        declaredType: effectiveDeclaredType,
         allocatedType,
         creationCallSiteId: creation.id,
         declarationId: fact.declarationId,
@@ -108,7 +111,8 @@ export function traceJavaObjectInstanceFacts(
               ...sourceBinding,
               id: source.path + '#object-alias:' + event.fact.range.startOffset + ':' + event.target,
               variableName: event.target,
-              declaredType: event.fact.declaredType?.trim() || sourceBinding.declaredType,
+              declaredType: !event.fact.declaredType || event.fact.declaredType.trim() === 'var'
+                ? sourceBinding.declaredType : event.fact.declaredType.trim(),
               startOffset: event.fact.range.startOffset,
               endOffset: event.fact.range.endOffset,
               startLine: event.fact.range.startLine,
