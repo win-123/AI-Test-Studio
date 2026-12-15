@@ -149,6 +149,26 @@ export function extractJavaFieldAccessFacts(
         if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
       }
 
+      if (!implicit && receiverExpression === 'super') {
+        let parent = owner.superClass ? resolveType(owner.superClass, source) : undefined
+        const visited = new Set<string>([owner.id])
+        let resolvedSuperField: (typeof allDeclarations)[number] | undefined
+        let ambiguousSuperField = false
+        while (parent && !visited.has(parent.id)) {
+          visited.add(parent.id)
+          const fields = allDeclarations.filter(item =>
+            item.kind === 'fieldDeclaration' && item.ownerId === parent!.id && item.name === fieldName)
+          if (fields.length > 1) { ambiguousSuperField = true; break }
+          if (fields.length === 1) { resolvedSuperField = fields[0]; break }
+          parent = parent.superClass ? resolveType(parent.superClass, source) : undefined
+        }
+        if (ambiguousSuperField || !resolvedSuperField) continue
+        const declaringType = allDeclarations.find(item => item.id === resolvedSuperField!.ownerId)
+        if (!declaringType) continue
+        implicitFieldOwner = declaringType.qualifiedName
+        implicitFieldIsInherited = true
+      }
+
       if (!implicit && receiverExpression === 'this') {
         const currentFields = source.declarations.filter(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName)
