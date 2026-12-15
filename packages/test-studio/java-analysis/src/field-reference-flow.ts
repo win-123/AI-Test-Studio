@@ -1,6 +1,7 @@
 import type { JavaParsedSource } from './parser.js'
 import type { JavaFieldAccessFact } from './field-access-flow.js'
 import type { JavaObjectInstanceFact } from './object-instance-flow.js'
+import { analyzeJavaFieldAccessVisibilityDiagnostics } from './field-visibility.js'
 
 export interface JavaFieldReferenceWrite {
   id: string
@@ -38,6 +39,8 @@ export function traceJavaFieldReferenceWrites(
   instances: readonly JavaObjectInstanceFact[],
 ): JavaFieldReferenceWrite[] {
   const output: JavaFieldReferenceWrite[] = []
+  const blockedAccessIds = new Set(analyzeJavaFieldAccessVisibilityDiagnostics(sources, fieldAccesses)
+    .map(item => item.id.slice(0, item.id.lastIndexOf(':visibility:'))))
   for (const source of sources) {
     for (const assignment of source.dataFlowFacts ?? []) {
       if (assignment.kind !== 'assignment' || !assignment.declarationId) continue
@@ -65,6 +68,7 @@ export function traceJavaFieldReferenceWrites(
             : access.receiverExpression === receiver))
       if (writes.length !== 1) continue
       const access = writes[0]!
+      if (blockedAccessIds.has(access.id)) continue
       const matching = instances.filter(instance =>
         instance.sourcePath === source.path
         && instance.declarationId === assignment.declarationId
