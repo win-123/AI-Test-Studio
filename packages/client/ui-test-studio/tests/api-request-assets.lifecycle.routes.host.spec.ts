@@ -766,6 +766,48 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect((await history.json() as { revisions: Array<{ version: number; snapshot: { name: string } }> }).revisions)
       .toEqual([expect.objectContaining({ version: 1, snapshot: expect.objectContaining({ name: 'Workflow revision v1' }) })])
   })
+  it('repairs all four request and workflow tables after an interrupted workflow restore', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Four-table workflow restore project' })).status).toBe(200)
+    const requestUrl = 'https://example.test/four-table-restore?v=1'
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, requestUrl)],
+    })).status).toBe(200)
+    const step = { id: assetId, method: 'GET', url: requestUrl }
+    const created = await call('/api/test-studio/api-workflows', {
+      projectId, name: 'Source workflow', steps: [step], expectedVersion: 0,
+    })
+    expect(created.status).toBe(200)
+    const workflowId = (await created.json() as { workflow: { id: string } }).workflow.id
+
+    // Restore writes request history, request asset, workflow history, then workflow asset.
+    // Fail the last write and two compensations; recovery must replay before-images for all tables.
+    const firstMutation = pool.mutationCount
+    for (const offset of [4, 5, 7]) pool.failOnMutationNumbers.add(firstMutation + offset)
+    const failedRestore = await call('/api/test-studio/api-workflows/restore', {
+      projectId, assetId: workflowId, version: 1,
+    })
+    expect(failedRestore.status).not.toBe(201)
+    expect(await failedRestore.json()).toMatchObject({ error: expect.stringContaining('rollback was incomplete') })
+
+    await close()
+    const reopened = await mountedRoutes(pool)
+    const assets = await reopened.call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(assets.status).toBe(200)
+    expect((await assets.json() as { assets: Array<{ id: string }> }).assets.map(item => item.id)).toEqual([assetId])
+    const workflows = await reopened.call(`/api/test-studio/api-workflows?projectId=${projectId}`, undefined, 'GET')
+    expect(workflows.status).toBe(200)
+    expect((await workflows.json() as { workflows: Array<{ id: string }> }).workflows.map(item => item.id)).toEqual([workflowId])
+    const requestHistory = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    expect((await requestHistory.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+    const workflowHistory = await reopened.call(
+      `/api/test-studio/api-workflows?projectId=${projectId}&assetId=${workflowId}`, undefined, 'GET',
+    )
+    expect((await workflowHistory.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+  })
   it('blocks further mutations when both durable repair-journal writes fail', async () => {
     const pool = new MemoryMediaPool()
     const { call } = await mountedRoutes(pool)
