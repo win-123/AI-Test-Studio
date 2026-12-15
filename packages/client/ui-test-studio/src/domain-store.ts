@@ -309,8 +309,8 @@ export type StoredRun = z.infer<typeof executionRecordSchema>
  */
 export const apiTestStudioDomain = defineDomain({
   name: 'ai_test_studio',
-  version: 14,
-  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+  version: 15,
+  compatibleVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
   layout: 'per-record',
   legacyTables: {
     requirementAnalyses: 'requirement_analyses',
