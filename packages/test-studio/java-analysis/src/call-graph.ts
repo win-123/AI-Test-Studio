@@ -546,7 +546,7 @@ function runtimeDispatchTargets(
   sources: readonly JavaParsedSource[],
   byId: Map<string, JavaDeclaration>,
 ): string[] {
-  if (target.kind !== 'methodDeclaration' || target.isStatic || target.isAbstract
+  if (target.kind !== 'methodDeclaration' || target.isStatic
     || target.modifiers.includes('private') || target.modifiers.includes('final')) return [];
   const baseOwner = target.ownerId ? byId.get(target.ownerId) : undefined;
   if (!baseOwner) return [];
@@ -831,7 +831,7 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         id: call.id, sourceId: caller.id, callSiteId: call.id,
         targetId: target?.id ?? null,
         ...(target && call.kind === 'methodInvocation' && call.receiver !== 'super' && !receiverIsType
-          && target.kind === 'methodDeclaration' && !target.isStatic && !target.isAbstract
+          && target.kind === 'methodDeclaration' && !target.isStatic
           && !target.modifiers.includes('private') && !target.modifiers.includes('final')
           ? { dispatchScope: 'selected-sources' as const, dispatchComplete: false } : {}),
         ...(dispatchTargets.length > 0 ? { dispatchTargetIds: [...new Set([target!.id, ...dispatchTargets])] } : {}),
