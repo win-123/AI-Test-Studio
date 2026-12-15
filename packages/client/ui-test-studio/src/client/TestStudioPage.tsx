@@ -380,7 +380,7 @@ function ReportsWorkspace(): ReactNode {
           const kind = String(item.kind ?? '')
           const evidencePath = String(item.path ?? '')
           const href = `/api/test-studio/ui-automation/evidence?runId=${encodeURIComponent(detail.id)}&path=${encodeURIComponent(evidencePath)}`
-          return <div className={css.reportEvidenceRow} key={`evidence-${index}`}><strong>{kind === 'screenshot' ? '执行截图' : kind === 'trace' ? 'Playwright Trace' : '日志证据'}</strong>{kind === 'screenshot' && <a href={href} target="_blank" rel="noreferrer">打开截图</a>}{kind === 'trace' && <a href={href} download>下载 Trace</a>}<small>{evidencePath}</small></div>
+          return <div className={css.reportEvidenceRow} key={`evidence-${index}`}><strong>{kind === 'screenshot' ? '执行截图' : kind === 'trace' ? 'Playwright Trace' : '日志证据'}</strong>{kind === 'screenshot' && <><a href={href} target="_blank" rel="noreferrer">打开原图</a><img className={css.reportScreenshot} src={href} alt={`执行截图 ${index + 1}`} loading="lazy" /></>}{kind === 'trace' && <a href={href} download>下载 Trace</a>}<small>{evidencePath}</small></div>
         })}</div>}
         <details className={css.reportRawDetails}><summary>查看完整原始数据</summary><pre>{JSON.stringify(detail.value, null, 2)}</pre></details>
       </section>}
