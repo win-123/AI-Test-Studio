@@ -619,13 +619,19 @@ function runtimeDispatchTargets(
         if (visited.has(contract.id)) continue;
         visited.add(contract.id);
         const contractSource = sourceByTypeId.get(contract.id) ?? runtimeSource;
-        defaults.push(...contractSource.declarations.filter(method =>
+        const matchingDeclarations = contractSource.declarations.filter(method =>
           method.ownerId === contract.id && method.kind === 'methodDeclaration'
-          && method.name === target.name && method.isDefault && !method.isAbstract
-          && !method.isStatic && !method.modifiers.includes('private')
+          && method.name === target.name && !method.isStatic && !method.modifiers.includes('private')
           && signatureParameterTypes(method.signature) !== null
-          && erasedParameterKey(signatureParameterTypes(method.signature)!) === baseKey));
-        next.push(...parentTypes(contract).filter(parent => parent.kind === 'interfaceDeclaration'));
+          && erasedParameterKey(signatureParameterTypes(method.signature)!) === baseKey);
+        defaults.push(...matchingDeclarations.filter(method => method.isDefault && !method.isAbstract));
+        // A declaration on a child interface shadows the same-signature declaration
+        // on its parent along this inheritance branch. In particular, an abstract
+        // redeclaration cancels the inherited default; unrelated branches are still
+        // evaluated independently.
+        if (matchingDeclarations.length === 0) {
+          next.push(...parentTypes(contract).filter(parent => parent.kind === 'interfaceDeclaration'));
+        }
       }
       if (defaults.length) {
         // A more-specific interface default wins. Unrelated defaults remain ambiguous
