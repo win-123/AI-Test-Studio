@@ -11,6 +11,9 @@ export interface JavaClassFileMethod {
   accessFlags: number
   name: string
   descriptor: string
+  kind: 'constructor' | 'static-initializer' | 'method'
+  isBridge: boolean
+  isSynthetic: boolean
 }
 
 export interface JavaClassFileIdentity {
@@ -202,7 +205,12 @@ function validateMembers(
     const accessFlags = reader.readU2()
     const name = utf8(pool, reader.readU2())
     const descriptor = utf8(pool, reader.readU2())
-    if (collectMethods) methods.push({ accessFlags, name, descriptor })
+    if (collectMethods) methods.push({
+      accessFlags, name, descriptor,
+      kind: name === '<init>' ? 'constructor' : name === '<clinit>' ? 'static-initializer' : 'method',
+      isBridge: (accessFlags & 0x0040) !== 0,
+      isSynthetic: (accessFlags & 0x1000) !== 0,
+    })
     validateAttributes(reader, pool)
   }
   return methods
