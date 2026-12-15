@@ -177,10 +177,21 @@ function constructorAccessible(
 function primitiveWideningDistance(actualValue: string, expectedValue: string): number | null {
   const actual = BOXED_TYPES[normalizeTypeName(actualValue)] ?? normalizeTypeName(actualValue);
   const expected = BOXED_TYPES[normalizeTypeName(expectedValue)] ?? normalizeTypeName(expectedValue);
-  if (actual === expected) return 0;
+  if (sameJavaTypeName(actual, expected)) return 0;
   const path = NUMERIC_WIDENING[actual] ?? [];
   const index = path.indexOf(expected);
   return index < 0 ? null : index + 1;
+}
+
+function sameJavaTypeName(leftValue: string, rightValue: string): boolean {
+  const left = normalizeTypeName(leftValue), right = normalizeTypeName(rightValue);
+  if (left === right) return true;
+  const leftBase = left.replace(/(\\[\\])+$/, ''), rightBase = right.replace(/(\\[\\])+$/, '');
+  const leftDimensions = left.length - leftBase.length, rightDimensions = right.length - rightBase.length;
+  if (leftDimensions !== rightDimensions) return false;
+  const leftSimple = leftBase.split('.').at(-1), rightSimple = rightBase.split('.').at(-1);
+  return leftSimple === rightSimple
+    && (leftBase.startsWith('java.lang.') || rightBase.startsWith('java.lang.'));
 }
 
 function resolveReferenceTypeName(source: JavaParsedSource, typeName: string, sources: readonly JavaParsedSource[]): JavaDeclaration | null {
