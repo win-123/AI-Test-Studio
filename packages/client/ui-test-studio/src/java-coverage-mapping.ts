@@ -217,6 +217,9 @@ export function mapJavaCoverageToDeclarations(
   for (const pkg of report.packages) {
     for (const coverageClass of pkg.classes) {
       const expectedClass = normalizeClassName(coverageClass.name)
+      // Preserve literal '$' characters: Java identifiers may contain '$', while
+      // nested JVM binary names use '$' as a structural separator.
+      const expectedInternalName = coverageClass.name.replaceAll('.', '/')
       // JaCoCo's SourceFile attribute is part of the class-to-source identity.
       // Several types may legitimately share one source file, but a type parsed
       // from a different file must never be selected solely by its FQCN.
@@ -225,7 +228,7 @@ export function mapJavaCoverageToDeclarations(
           || sourceBasename(file.path) === sourceBasename(coverageClass.sourceFile))
         .flatMap(file => file.declarations.filter(declaration =>
           ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(declaration.kind)
-          && normalizeClassName(declaration.qualifiedName) === expectedClass))
+          && internalTypeName(declaration, files) === expectedInternalName))
       for (const method of coverageClass.methods) {
         const methodName = method.name === '<init>'
           ? classCandidates.length === 1 ? classCandidates[0]!.name : '<init>'
