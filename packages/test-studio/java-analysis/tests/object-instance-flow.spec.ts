@@ -648,4 +648,61 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([importedNestedType])).toEqual([])
   })
 
+  it('resolves a nested class by its explicit single-type import and simple name', () => {
+    const importingNestedType = {
+      ...source,
+      imports: [{
+        name: 'com.other.Outer.Inner', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 35, startLine: 1, endLine: 1 },
+      }],
+      declarations: [...source.declarations, {
+        id: 'other-outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'other-outer',
+        qualifiedName: 'com.other.Outer.Inner', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Inner()', declaredType: 'Inner',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([importingNestedType])).toMatchObject([{
+      variableName: 'service',
+      declaredType: 'Inner',
+      allocatedType: 'Inner',
+      bindingKind: 'allocation',
+    }])
+  })
+
+  it('keeps a simple nested type name unresolved when explicit imports are ambiguous', () => {
+    const ambiguousNestedImports = {
+      ...source,
+      imports: [
+        { name: 'com.first.Outer.Inner', isStatic: false, isWildcard: false,
+          range: { startOffset: 1, endOffset: 30, startLine: 1, endLine: 1 } },
+        { name: 'com.second.Outer.Inner', isStatic: false, isWildcard: false,
+          range: { startOffset: 31, endOffset: 62, startLine: 2, endLine: 2 } },
+      ],
+      declarations: [...source.declarations,
+        {
+          id: 'first-outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'first-outer',
+          qualifiedName: 'com.first.Outer.Inner', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 270, startLine: 14, endLine: 18 },
+        },
+        {
+          id: 'second-outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'second-outer',
+          qualifiedName: 'com.second.Outer.Inner', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 280, endOffset: 340, startLine: 19, endLine: 23 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Inner()', declaredType: 'Inner',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([ambiguousNestedImports])).toEqual([])
+  })
+
 })
