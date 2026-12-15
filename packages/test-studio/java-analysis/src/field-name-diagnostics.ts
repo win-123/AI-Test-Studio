@@ -99,13 +99,13 @@ export function analyzeJavaFieldNameDiagnostics(
       let current = owner
       if (receiver === 'super') {
         if (!owner.superClass) {
-          emit(source, fact.declarationId, fieldName, receiver, 'missing-field', [], 'candidate', fact)
+          emit(source, fact.declarationId, fieldName, receiver, 'missing-field', [], 'candidate', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
           continue
         }
         const parentSource = sourceByTypeId.get(owner.id) ?? source
         const parent = resolveType(owner.superClass, parentSource)
         if (!parent) {
-          emit(source, fact.declarationId, fieldName, receiver, 'unresolved-inheritance', [], 'unresolved', fact)
+          emit(source, fact.declarationId, fieldName, receiver, 'unresolved-inheritance', [], 'unresolved', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
           continue
         }
         current = parent
@@ -118,7 +118,7 @@ export function analyzeJavaFieldNameDiagnostics(
         const fields = declarations.filter(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === current.id && item.name === fieldName)
         if (fields.length > 1) {
-          emit(source, fact.declarationId, fieldName, receiver, 'ambiguous-field', fields.map(item => item.id), 'candidate', fact)
+          emit(source, fact.declarationId, fieldName, receiver, 'ambiguous-field', fields.map(item => item.id), 'candidate', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
           found = true
           break
         }
@@ -130,13 +130,13 @@ export function analyzeJavaFieldNameDiagnostics(
         const currentSource = sourceByTypeId.get(current.id) ?? source
         const parent = resolveType(current.superClass, currentSource)
         if (!parent) {
-          emit(source, fact.declarationId, fieldName, receiver, 'unresolved-inheritance', [], 'unresolved')
+          emit(source, fact.declarationId, fieldName, receiver, 'unresolved-inheritance', [], 'unresolved', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
           found = true
           break
         }
         current = parent
       }
-      if (!found) emit(source, fact.declarationId, fieldName, receiver, 'missing-field', [], 'candidate', fact)
+      if (!found) emit(source, fact.declarationId, fieldName, receiver, 'missing-field', [], 'candidate', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
     }
   }
 
@@ -151,7 +151,7 @@ export function analyzeJavaFieldNameDiagnostics(
     const parsedSource = sources.find(source => source.path === item.sourcePath)!
     const fact = (parsedSource.dataFlowFacts ?? []).find(candidate => candidate.id === access.id)
     emit(parsedSource, access.declarationId, item.fieldName, access.receiverExpression,
-      'inaccessible-field', [item.fieldDeclarationId], 'candidate', fact)
+      'inaccessible-field', [item.fieldDeclarationId], 'candidate', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
   }
   return diagnostics
 }
