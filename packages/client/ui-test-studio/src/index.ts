@@ -1380,6 +1380,13 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || typeof value.projectId !== 'string' || typeof value.scenarioId !== 'string'
         || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 240
         || !Array.isArray(value.steps)) return jsonError('Project, scenario, name, and steps are required.')
+      if (value.steps.length < 1 || value.steps.length > 500) return jsonError('UI automation assets must contain 1–500 steps.', 422)
+      const stepIds = new Set<string>()
+      for (const step of value.steps) {
+        if (!isRecord(step) || typeof step.id !== 'string') continue
+        if (stepIds.has(step.id)) return jsonError('UI automation step identifiers must be unique.', 422)
+        stepIds.add(step.id)
+      }
       const project = projects.get(value.projectId)
       const scenario = scenarios.get(value.scenarioId)
       if (!project) return jsonError('Project was not found.', 404)
