@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -55,6 +56,14 @@ export async function scanAuthorizedJavaClassDirectory(
   let totalBytes = 0
 
   async function visit(directory: string): Promise<void> {
+    const directoryInfo = await lstat(directory)
+    const canonicalDirectory = await realpath(directory)
+    const directoryRel = relative(buildRoot, canonicalDirectory)
+    if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory() || !directoryRel
+      || directoryRel === '..' || directoryRel.startsWith(`..${sep}`) || isAbsolute(directoryRel)) {
+      diagnostics.push({ path: relative(buildRoot, directory).split(sep).join('/'), reason: 'Directory changed or escaped the selected build output.' })
+      return
+    }
     const entries = await readdir(directory, { withFileTypes: true })
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
@@ -93,7 +102,6 @@ export async function scanAuthorizedJavaClassDirectory(
           throw new Error('Class file changed or exceeded its size limit while being read.')
         }
         const identity = inspectJavaClassFile(bytes)
-        const { createHash } = await import('node:crypto')
         classes.push({
           path: relativePath,
           ...identity,
