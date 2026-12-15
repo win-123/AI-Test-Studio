@@ -51,7 +51,10 @@ describe('inspectJavaClassFile', () => {
 
   it('extracts method names, JVM descriptors and access flags', () => {
     const identity = inspectJavaClassFile(classFileWithRunMethod())
-    expect(identity.methods).toEqual([{ name: 'run', descriptor: '()V', accessFlags: 0x0001 }])
+    expect(identity.methods).toEqual([{
+      name: 'run', descriptor: '()V', accessFlags: 0x0001,
+      kind: 'method', isBridge: false, isSynthetic: false,
+    }])
   })
 
   it('rejects truncated structures and trailing bytes', () => {
