@@ -80,7 +80,7 @@ async function mountedRoutes(failurePool?: MemoryMediaPool) {
       }),
     }), connection.browserPeer)
   }
-  return { call, failurePool }
+  return { call, failurePool, close: async () => { await domains.closeAll(); await backend.close() } }
 }
 
 const projectId = 'api-history-project'
@@ -539,7 +539,7 @@ describe('API request asset lifecycle HTTP routes', () => {
 
   it('compensates a real Host batch import when the storage backend fails on a later current-asset write', async () => {
     const pool = new MemoryMediaPool()
-    const { call } = await mountedRoutes(pool)
+    const { call, close } = await mountedRoutes(pool)
     expect((await call('/api/test-studio/projects', { id: projectId, name: 'Storage failure import project' })).status).toBe(200)
 
     // The batch writes two immutable history rows first, then current assets.
@@ -574,6 +574,7 @@ describe('API request asset lifecycle HTTP routes', () => {
 
     // Reopen the same durable medium with a fresh Host context to ensure the
     // compensated state is not merely an in-memory view of the first domain.
+    await close()
     const reopened = await mountedRoutes(pool)
     const afterRestart = await reopened.call(
       `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
