@@ -265,6 +265,7 @@ function constructorParameterTypes(candidate: JavaDeclaration, call: JavaCallSit
 }
 
 function constructorArgumentTypesCompatible(call: JavaCallSite, candidate: JavaDeclaration): boolean {
+  if (call.argumentCount === null) return true;
   const parameters = constructorParameterTypes(candidate, call);
   if (!parameters) return false;
   if (!call.argumentTypes) return true;
