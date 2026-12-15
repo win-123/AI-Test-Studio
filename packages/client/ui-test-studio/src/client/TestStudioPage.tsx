@@ -2468,6 +2468,7 @@ type JavaCoverageReportRecord = {
 type JavaAnalysisResult = {
   projectId: string
   parser: { id: string; grammarVersion: string }
+  sourceFingerprint: string
   files: Array<{
     path: string; packageName: string | null
     declarations: Array<{ id: string; kind: string; name: string; ownerId: string | null; qualifiedName: string; signature: string | null; range: { startLine: number; endLine: number }; annotations: string[] }>
@@ -2689,7 +2690,7 @@ function JavaAnalysisWorkspace(): ReactNode {
     try {
       const generatedResponse = await fetch('/api/test-studio/java/test-drafts/generate', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId: selectedProject.id, paths, recommendation: item }),
+        body: JSON.stringify({ projectId: selectedProject.id, paths, sourceFingerprint: result.sourceFingerprint, recommendation: item }),
       })
       const generated = await generatedResponse.json()
       if (!generatedResponse.ok) throw new Error(generated.error ?? 'JUnit 草稿生成失败')
