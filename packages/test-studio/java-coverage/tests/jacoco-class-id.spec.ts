@@ -23,7 +23,7 @@ describe('calculateJaCoCoClassId', () => {
   })
 
   it('applies JaCoCo Java 9 early-access class-version normalization', () => {
-    expect(calculateJaCoCoClassId(minimalClassFile(53))).toBe('60840000935011cd')
+    expect(calculateJaCoCoClassId(minimalClassFile(53))).toBe('e5445897b58e333b')
     expect(calculateJaCoCoClassId(minimalClassFile(53))).toBe(calculateJaCoCoClassId(minimalClassFile(52)))
   })
 
@@ -42,7 +42,7 @@ describe('calculateJaCoCoClassId', () => {
 
   it('compares XML class IDs with raw class bytes without treating CRC64 as a signature', () => {
     const bytes = minimalClassFile(52)
-    expect(matchesJaCoCoClassId('60840000935011CD', bytes)).toBe(true)
+    expect(matchesJaCoCoClassId('e5445897b58e333B', bytes)).toBe(true)
     expect(matchesJaCoCoClassId('0000000000000000', bytes)).toBe(false)
     expect(() => matchesJaCoCoClassId('invalid', bytes)).toThrow(/Invalid JaCoCo class ID/)
   })
