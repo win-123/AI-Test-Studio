@@ -1028,4 +1028,34 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('records selected-source overriding implementations as runtime dispatch candidates', () => {
+    const parsed = source();
+    const baseType = parsed.declarations[0]!;
+    const baseMethod = parsed.declarations[2]!;
+    parsed.callSites[0]!.receiver = 'this';
+    const childType = {
+      ...baseType, id: 'Child#type', name: 'Child', qualifiedName: 'demo.Child',
+      superClass: 'A', interfaces: [],
+    };
+    const override = {
+      ...baseMethod, id: 'Child#method:work', ownerId: childType.id,
+      qualifiedName: 'demo.Child.work', modifiers: ['public'], isStatic: false,
+    };
+    const childSource = { ...source(), path: 'src/Child.java', declarations: [childType, override], callSites: [] };
+    const graph = buildJavaCallGraph([parsed, childSource]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: baseMethod.id,
+      dispatchTargetIds: [baseMethod.id, override.id],
+    });
+  });
+
+  it('does not expand private methods into runtime dispatch candidates', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'this';
+    parsed.declarations[2]!.modifiers = ['private'];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).not.toHaveProperty('dispatchTargetIds');
+  });
+
+
 });
