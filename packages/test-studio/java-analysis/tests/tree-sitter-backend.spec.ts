@@ -729,3 +729,49 @@ describe('Explicit Java constructor invocation extraction', () => {
   })
 })
 
+describe('Nested calls in explicit Java constructor arguments', () => {
+  it('retains argument call sites alongside the constructor delegation', () => {
+    const sourceText = 'class Child extends Base { Child() { super(factory()); } }'
+    const at = (value: string, from = 0) => {
+      const index = sourceText.indexOf(value, from)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const invocationAt = at('super')
+    const invocationEnd = sourceText.indexOf(')', invocationAt) + 1
+    const superName = node('super', 'super', invocationAt, invocationAt + 5)
+    const argumentStart = at('factory()', invocationAt)
+    const factoryName = node('identifier', 'factory', argumentStart, argumentStart + 7)
+    const factoryArgs = node('argument_list', '()', argumentStart + 7, argumentStart + 9)
+    const nestedCall = node('method_invocation', 'factory()', argumentStart, argumentStart + 9,
+      [factoryArgs], { name: factoryName, arguments: factoryArgs })
+    const outerArgsStart = sourceText.indexOf('(', invocationAt)
+    const outerArgs = node('argument_list', sourceText.slice(outerArgsStart, invocationEnd),
+      outerArgsStart, invocationEnd, [nestedCall])
+    const explicit = node('explicit_constructor_invocation', sourceText.slice(invocationAt, invocationEnd),
+      invocationAt, invocationEnd, [superName, outerArgs], { constructor: superName, arguments: outerArgs })
+    const ctorAt = at('Child()')
+    const ctorName = node('identifier', 'Child', ctorAt, ctorAt + 5)
+    const params = node('formal_parameters', '()', ctorAt + 5, ctorAt + 7)
+    const bodyAt = sourceText.indexOf('{', ctorAt + 7)
+    const body = node('constructor_body', sourceText.slice(bodyAt, sourceText.lastIndexOf('}')),
+      bodyAt, sourceText.lastIndexOf('}'), [explicit])
+    const constructor = node('constructor_declaration', sourceText.slice(ctorAt, sourceText.lastIndexOf('}')),
+      ctorAt, sourceText.lastIndexOf('}'), [ctorName, params, body],
+      { name: ctorName, parameters: params, body })
+    const className = node('identifier', 'Child', at('Child'), at('Child') + 5)
+    const classBodyAt = sourceText.indexOf('{')
+    const classBody = node('class_body', sourceText.slice(classBodyAt), classBodyAt, sourceText.length, [constructor])
+    const type = node('class_declaration', sourceText, 0, sourceText.length,
+      [className, classBody], { name: className, body: classBody })
+    const parsed = parseJavaSource({ path: 'src/Child.java', content: sourceText,
+      byteLength: Buffer.byteLength(sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', sourceText, 0, sourceText.length, [type]))))
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.callSites).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'explicitConstructorInvocation', name: 'super', callerDeclarationId: expect.any(String) }),
+      expect.objectContaining({ kind: 'methodInvocation', name: 'factory', callerDeclarationId: expect.any(String) }),
+    ]))
+  })
+})
+
