@@ -901,23 +901,30 @@ describe('traceJavaObjectInstanceFacts', () => {
       variableName: 'service', allocatedType: 'Outer.Middle.Inner', bindingKind: 'allocation',
     }])
 
-    const inaccessibleMiddle = {
-      ...nestedSource,
-      declarations: nestedSource.declarations.map(item =>
-        item.id === 'middle-nested' ? { ...item, modifiers: [] } : item),
+    const inaccessibleMiddleImporter = {
+      ...source,
       packageName: 'com.consumer',
       imports: [{
         name: 'com.acme.Outer.Middle.Inner', isStatic: false, isWildcard: false,
         range: { startOffset: 1, endOffset: 45, startLine: 1, endLine: 1 },
       }],
-      callSites: [{ ...nestedSource.callSites[0]!, name: 'Inner' }],
-      dataFlowFacts: [{ ...nestedSource.dataFlowFacts![0]!,
+      callSites: [{ ...source.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
         expression: 'service = new Inner()', declaredType: 'Inner',
       }],
     }
-    expect(traceJavaObjectInstanceFacts([inaccessibleMiddle, {
-      ...nestedSource, callSites: [], dataFlowFacts: [],
-    }])).toEqual([])
+    const inaccessibleMiddleDeclaration: JavaParsedSource = {
+      ...nestedSource,
+      path: 'src/com/acme/Outer.java',
+      packageName: 'com.acme',
+      declarations: nestedSource.declarations.map(item =>
+        item.id === 'middle-nested' ? { ...item, modifiers: [] } : item),
+      callSites: [],
+      dataFlowFacts: [],
+    }
+    expect(traceJavaObjectInstanceFacts([
+      inaccessibleMiddleImporter, inaccessibleMiddleDeclaration,
+    ])).toEqual([])
   })
 
   it('does not resolve a package-relative nested type through a same-named outer type in another package', () => {
