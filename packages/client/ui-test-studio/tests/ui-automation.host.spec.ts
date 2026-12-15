@@ -114,6 +114,7 @@ describe('UI automation asset schema', () => {
     const run = {
       id: 'ui-run-1', projectId: 'project-1', scenarioId: 'scenario-1',
       assetId: 'ui-asset-1', assetRevisionId: 'ui-asset-1-v1', assetVersion: 1,
+      assetSnapshot: { name: 'Sign in', version: 1, steps: [{ id: 'step-1', kind: 'navigate', title: 'Open sign-in', url: 'https://example.test/login' }] },
       executorId: 'playwright', executorVersion: '1.61.1', status: 'passed', startedAt: now, finishedAt: now, durationMs: 1200,
       total: 2, passed: 2, failed: 0, message: 'All steps passed',
       evidence: [{ kind: 'screenshot', path: 'artifacts/ui/run-1/step-1.png', createdAt: now }],
