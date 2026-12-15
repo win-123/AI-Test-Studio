@@ -21,7 +21,7 @@ import type { ExecutionEvent, ExecutionInput, Requirement, TestScenario } from '
 import { createTreeSitterJavaBackend } from '@ai-test-studio/java-analysis'
 import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { handleJavaAnalysisRequest } from './java-analysis-host.js'
-import { handleJavaClassFileScanRequest } from './java-class-file-host.js'
+import { handleJavaClassFileScanRequest, handleJavaClassFileVerificationRequest } from './java-class-file-host.js'
 import { resolveApiFindingSource } from './api-finding-source.js'
 import { resolveApiCorrectionExecutionProvenance } from './api-correction-execution-provenance.js'
 import { resolveApiRequestAssetRevision } from './api-request-asset-revision.js'
@@ -355,6 +355,13 @@ export async function apply(ctx: Context): Promise<void> {
       isParserInitializationFailed: () => javaParserInitializationFailed,
     }),
   ), 'ai-test-studio: workspace-confined Java source analysis')
+
+  ctx.effect(() => register('/api/test-studio/projects/java-class-files/verify', ['POST'], request =>
+    handleJavaClassFileVerificationRequest(request, {
+      getProject: id => projects.get(id),
+      getReport: id => java_coverage_reports.get(id),
+    }),
+  ), 'ai-test-studio: correlate JaCoCo report with authorized class-file evidence')
 
   ctx.effect(() => register('/api/test-studio/projects/java-class-files/scan', ['POST'], request =>
     handleJavaClassFileScanRequest(request, {
