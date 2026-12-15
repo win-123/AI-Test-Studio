@@ -154,7 +154,8 @@ export function analyzeJavaFieldNameDiagnostics(
     const parsedSource = sources.find(source => source.path === item.sourcePath)!
     const fact = (parsedSource.dataFlowFacts ?? []).find(candidate => candidate.id === access.id)
     emit(parsedSource, access.declarationId, item.fieldName, access.receiverExpression,
-      'inaccessible-field', [item.fieldDeclarationId], 'candidate', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
+      item.reason, [item.fieldDeclarationId], item.confidence,
+      fact ? { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset } : undefined)
   }
   return diagnostics
 }
