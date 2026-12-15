@@ -257,7 +257,7 @@ export function extractJavaFieldAccessFacts(
           let inheritedField: (typeof allDeclarations)[number] | undefined
           let ambiguous = false
           while (currentType.superClass) {
-            const parent = resolveType(currentType.superClass, source)
+            const parent = resolveType(currentType.superClass, sourceByTypeId.get(currentType.id) ?? source)
             if (!parent || visited.has(parent.id)) break
             visited.add(parent.id)
             const parentFields = allDeclarations.filter(item =>
@@ -330,7 +330,7 @@ export function extractJavaFieldAccessFacts(
                 break
               }
               if (!currentType.superClass) break
-              const parent = resolveType(currentType.superClass, source)
+              const parent = resolveType(currentType.superClass, sourceByTypeId.get(currentType.id) ?? source)
               if (!parent) break
               currentType = parent
             }
