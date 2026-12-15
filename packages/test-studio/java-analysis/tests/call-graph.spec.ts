@@ -1130,9 +1130,10 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]?.dispatchTargetIds).not.toContain(abstractMiddleMethod.id);
   });
 
-  it('finds a concrete class implementation of an interface method', () => {
+  it('finds a concrete class implementation of an abstract interface method', () => {
     const parsed = source();
-    parsed.callSites[0]!.receiver = 'this';
+    parsed.callSites[0]!.receiver = 'service';
+    const caller = parsed.declarations[1]!;
     const contract = {
       ...parsed.declarations[0]!, id: 'Contract#type', kind: 'interfaceDeclaration' as const,
       name: 'Contract', qualifiedName: 'demo.Contract',
@@ -1141,18 +1142,33 @@ describe('Java source-local call graph', () => {
       ...parsed.declarations[2]!, id: 'Contract#method', ownerId: contract.id,
       modifiers: ['public'], isAbstract: true, isDefault: false,
     };
-    parsed.declarations[0]!.interfaces = ['Contract'];
+    const field = {
+      ...parsed.declarations[1]!, id: 'A#field:service', kind: 'fieldDeclaration' as const,
+      name: 'service', ownerId: caller.ownerId, qualifiedName: 'demo.A.service',
+      signature: null, type: 'Contract',
+    };
+    const implementationType = {
+      ...parsed.declarations[0]!, id: 'Impl#type', name: 'Impl', qualifiedName: 'demo.Impl',
+      interfaces: ['Contract'],
+    };
     const implementation = {
-      ...parsed.declarations[2]!, id: 'Impl#method', ownerId: parsed.declarations[0]!.id,
+      ...parsed.declarations[2]!, id: 'Impl#method', ownerId: implementationType.id,
       modifiers: ['public'], isAbstract: false,
     };
+    parsed.declarations = [parsed.declarations[0]!, caller, field];
     const contractSource = {
       ...source(), path: 'src/Contract.java', declarations: [contract, contractMethod], callSites: [],
     };
-    parsed.declarations = [parsed.declarations[0]!, parsed.declarations[1]!, implementation];
-    const graph = buildJavaCallGraph([parsed, contractSource]);
-    expect(graph.edges[0]?.dispatchTargetIds).toContain(implementation.id);
+    const implementationSource = {
+      ...source(), path: 'src/Impl.java', declarations: [implementationType, implementation], callSites: [],
+    };
+    const graph = buildJavaCallGraph([parsed, contractSource, implementationSource]);
+    expect(graph.edges[0]).toMatchObject({
+      targetId: contractMethod.id,
+      dispatchTargetIds: [implementation.id],
+      dispatchScope: 'selected-sources',
+      dispatchComplete: false,
+    });
   });
-
 
 });
