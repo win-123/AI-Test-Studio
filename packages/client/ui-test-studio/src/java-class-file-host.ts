@@ -240,6 +240,20 @@ export async function handleJavaClassFileVerificationRequest(
         classFileSha256: entries.length === 1 ? entries[0]!.sha256 : null,
         status,
         paths: entries.map(entry => entry.path),
+        methods: item.methods.map(method => {
+          const classFileMethods = entries.length === 1 ? entries[0]!.methods : []
+          const candidates = classFileMethods.filter(candidate =>
+            candidate.name === method.name && candidate.descriptor === method.descriptor)
+          const methodStatus = status !== 'matched' ? status
+            : candidates.length === 1 ? 'matched' : 'missing-method'
+          return {
+            name: method.name,
+            descriptor: method.descriptor,
+            firstLine: method.firstLine,
+            status: methodStatus,
+            accessFlags: candidates.length === 1 ? candidates[0]!.accessFlags : null,
+          }
+        }),
       }
     })
     return Response.json({
