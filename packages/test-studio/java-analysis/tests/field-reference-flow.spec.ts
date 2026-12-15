@@ -186,6 +186,21 @@ describe('analyzeJavaFieldReferenceWriteConflicts', () => {
     ])).toEqual([])
   })
 
+  it('reports multiple ordinary method writers as an unresolved conflict', () => {
+    const declarations = [
+      ...source.declarations,
+      { ...source.declarations[0]!, id: 'method-replace', name: 'replace', qualifiedName: 'com.acme.OrderService.replace' },
+    ]
+    expect(analyzeJavaFieldReferenceWriteConflicts([{ ...source, declarations }], [
+      candidate('write-a', 'method-store'),
+      candidate('write-b', 'method-replace'),
+    ])).toMatchObject([{
+      writerDeclarationIds: ['method-replace', 'method-store'],
+      writerKinds: ['method', 'method'],
+      kind: 'multiple-writer-methods',
+    }])
+  })
+
   it('keeps different owners and fields in separate conflict groups', () => {
     expect(analyzeJavaFieldReferenceWriteConflicts([source], [
       candidate('write-a', 'method-store'),
