@@ -455,35 +455,42 @@ function inheritedMethodCandidates(
 ): { candidates: JavaDeclaration[]; inaccessible: boolean; staticMismatch: boolean } {
   const queue: Array<{ type: JavaDeclaration; depth: number }> = [{ type: targetType, depth: 0 }];
   const visited = new Set<string>();
+  const discovered: Array<{ method: JavaDeclaration; depth: number; owner: JavaDeclaration }> = [];
   while (queue.length) {
-    const depth = queue[0]!.depth;
-    const level = queue.splice(0, queue.findIndex(item => item.depth !== depth) < 0 ? queue.length : queue.findIndex(item => item.depth !== depth));
-    const matches = level.flatMap(({ type }) => sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
-      candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === type.id
+    const current = queue.shift()!;
+    if (visited.has(current.type.id)) continue;
+    visited.add(current.type.id);
+    const methods = sources.flatMap(candidateSource => candidateSource.declarations.filter(candidate =>
+      candidate.kind === 'methodDeclaration' && candidate.name === call.name && candidate.ownerId === current.type.id
+      && (current.depth === 0 || !candidate.modifiers.includes('private'))
+      && !(current.depth > 0 && current.type.kind === 'interfaceDeclaration' && candidate.isStatic)
       && (call.argumentCount === null || constructorParameterTypes(candidate, call) !== null)
       && constructorArgumentTypesCompatible(call, candidate)
-    )));
-    if (matches.length) {
-      const accessible = matches.filter(method => methodAccessible(method, byId.get(method.ownerId ?? '') ?? targetType, caller, source, sources, byId));
-      const staticCompatible = accessible.filter(method => {
-        if (receiverKind === 'type') return method.isStatic;
-        if (receiverKind === 'this' || receiverKind === 'super' || receiverKind === 'instance') return !method.isStatic;
-        if (receiverKind === 'implicit' && caller.isStatic) return method.isStatic;
-        return true;
-      });
-      return { candidates: staticCompatible, inaccessible: accessible.length === 0, staticMismatch: accessible.length > 0 && staticCompatible.length === 0 };
-    }
-    for (const { type } of level) {
-      if (visited.has(type.id)) continue;
-      visited.add(type.id);
-      const parentNames = [...(type.superClass ? [type.superClass] : []), ...(type.interfaces ?? [])];
-      for (const parentName of parentNames) {
-        const parent = resolveReceiverType(source, parentName, sources);
-        if (parent.type && !visited.has(parent.type.id)) queue.push({ type: parent.type, depth: depth + 1 });
-      }
+    ));
+    for (const method of methods) discovered.push({ method, depth: current.depth, owner: current.type });
+    const parentNames = [...(current.type.superClass ? [current.type.superClass] : []), ...(current.type.interfaces ?? [])];
+    for (const parentName of parentNames) {
+      const parent = resolveReceiverType(source, parentName, sources);
+      if (parent.type && !visited.has(parent.type.id)) queue.push({ type: parent.type, depth: current.depth + 1 });
     }
   }
-  return { candidates: [], inaccessible: false, staticMismatch: false };
+  discovered.sort((left, right) => left.depth - right.depth);
+  const signatures = new Set<string>();
+  const inherited = discovered.filter(({ method }) => {
+    const parameters = signatureParameterTypes(method.signature);
+    if (!parameters) return true;
+    const key = parameters.map(normalizeTypeName).join(',');
+    if (signatures.has(key)) return false;
+    signatures.add(key);
+    return true;
+  });
+  const accessible = inherited.filter(({ method, owner }) => methodAccessible(method, owner, caller, source, sources, byId));
+  const staticCompatible = accessible.filter(({ method }) => {
+    if (receiverKind === 'type') return method.isStatic;
+    if (receiverKind === 'implicit' && caller.isStatic) return method.isStatic;
+    return true;
+  });
+  return { candidates: staticCompatible.map(item => item.method), inaccessible: inherited.length > 0 && accessible.length === 0, staticMismatch: accessible.length > 0 && staticCompatible.length === 0 };
 }
 
 function selectMethodOverload(call: JavaCallSite, candidates: JavaDeclaration[], source: JavaParsedSource, sources: readonly JavaParsedSource[]): JavaDeclaration[] {
