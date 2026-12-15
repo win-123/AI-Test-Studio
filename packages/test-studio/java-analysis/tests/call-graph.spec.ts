@@ -337,6 +337,95 @@ describe('Java source-local call graph', () => {
     expect(graph.resolvedCount).toBe(0);
   });
 
+  it('resolves this(...) delegation to another constructor of the same type', () => {
+    const parsed = source();
+    const type = parsed.declarations[0]!;
+    const caller = parsed.declarations[1]!;
+    const delegated = {
+      ...caller, id: 'A#constructor:delegated', kind: 'constructorDeclaration' as const,
+      name: 'A', ownerId: type.id, signature: 'A(String)',
+    };
+    parsed.declarations = [type, {
+      ...caller, id: 'A#constructor:caller', kind: 'constructorDeclaration',
+      name: 'A', ownerId: type.id, signature: 'A()',
+    }, delegated];
+    parsed.callSites = [{
+      ...parsed.callSites[0]!, id: 'this-delegation', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: 'A#constructor:caller', name: 'this', receiver: null,
+      constructorInvocationKind: 'this-delegation', argumentCount: 1,
+      argumentTypes: ['java.lang.String'],
+    }];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: delegated.id,
+      constructorInvocationKind: 'this-delegation', reason: 'this-constructor-delegation-match',
+    });
+  });
+
+  it('resolves super(...) and qualified outer.super(...) to the direct superclass constructor with distinct semantics', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const caller = {
+      ...child.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: childType.id, signature: 'A(String)',
+    };
+    child.declarations = [childType, caller];
+    const parentType = {
+      ...childType, id: 'Base#class:0', name: 'Base', qualifiedName: 'demo.Base',
+    };
+    const parentConstructor = {
+      ...caller, id: 'Base#constructor:0', name: 'Base', ownerId: parentType.id,
+      qualifiedName: 'demo.Base.Base', signature: 'Base(String)',
+    };
+    const parent = {
+      ...source(), path: 'src/Base.java', declarations: [parentType, parentConstructor], callSites: [],
+    };
+    child.callSites = [
+      { ...child.callSites[0]!, id: 'super-call', kind: 'explicitConstructorInvocation',
+        callerDeclarationId: caller.id, name: 'super', receiver: null,
+        constructorInvocationKind: 'super-initialization', argumentCount: 1,
+        argumentTypes: ['java.lang.String'] },
+      { ...child.callSites[0]!, id: 'qualified-super-call', kind: 'explicitConstructorInvocation',
+        callerDeclarationId: caller.id, name: 'super', receiver: 'outer',
+        constructorInvocationKind: 'qualified-super-initialization', argumentCount: 1,
+        argumentTypes: ['java.lang.String'] },
+    ];
+    const graph = buildJavaCallGraph([child, parent]);
+    expect(graph.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        callSiteId: 'super-call', resolution: 'resolved', targetId: parentConstructor.id,
+        constructorInvocationKind: 'super-initialization', reason: 'superclass-constructor-match',
+      }),
+      expect.objectContaining({
+        callSiteId: 'qualified-super-call', resolution: 'resolved', targetId: parentConstructor.id,
+        constructorInvocationKind: 'qualified-super-initialization', reason: 'qualified-super-constructor-match',
+      }),
+    ]));
+  });
+
+  it('does not resolve constructor chaining without complete argument type evidence', () => {
+    const parsed = source();
+    const type = parsed.declarations[0]!;
+    const caller = {
+      ...parsed.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: type.id, signature: 'A()',
+    };
+    const target = {
+      ...caller, id: 'A#constructor:target', signature: 'A(String)',
+    };
+    parsed.declarations = [type, caller, target];
+    parsed.callSites = [{
+      ...parsed.callSites[0]!, id: 'unknown-this', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'this', receiver: null,
+      constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: [null],
+    }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, candidateTargetId: target.id,
+      constructorInvocationKind: 'this-delegation', reason: 'insufficient-argument-type-information',
+    });
+  });
+
   it('keeps call sites without a caller declaration out of the graph', () => {
     const parsed = source();
     const call = parsed.callSites[0];
