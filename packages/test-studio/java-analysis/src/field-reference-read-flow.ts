@@ -71,7 +71,7 @@ export function analyzeJavaFieldReferenceReads(
       readId: read.id,
       sourcePath: read.sourcePath,
       readerDeclarationId: read.declarationId,
-      ownerQualifiedName: read.ownerQualifiedName,
+      ownerQualifiedName: read.ownerQualifiedName ?? null,
       fieldName: read.fieldName,
     }
     const report = (
