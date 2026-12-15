@@ -201,6 +201,14 @@ describe('analyzeJavaFieldReferenceWriteConflicts', () => {
     }])
   })
 
+  it('keeps distinct field declaration identities in separate conflict groups', () => {
+    const conflicts = analyzeJavaFieldReferenceWriteConflicts([source], [
+      { ...candidate('write-base', 'method-store'), fieldDeclarationId: 'base-field-id' },
+      { ...candidate('write-child', 'method-replace'), fieldDeclarationId: 'child-field-id' },
+    ])
+    expect(conflicts).toEqual([])
+  })
+
   it('keeps different owners and fields in separate conflict groups', () => {
     expect(analyzeJavaFieldReferenceWriteConflicts([source], [
       candidate('write-a', 'method-store'),
