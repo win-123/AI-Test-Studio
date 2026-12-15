@@ -269,4 +269,70 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([multiple])).toEqual([])
     expect(traceJavaObjectInstanceFacts([outside])).toEqual([])
   })
+
+  it('follows extended interface chains and every implemented interface without accepting unrelated types', () => {
+    const contracts = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'base-contract', kind: 'interfaceDeclaration' as const, name: 'BaseContract', ownerId: null,
+          qualifiedName: 'com.acme.BaseContract', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 270, startLine: 14, endLine: 18 },
+        },
+        {
+          id: 'child-contract', kind: 'interfaceDeclaration' as const, name: 'ChildContract', ownerId: null,
+          qualifiedName: 'com.acme.ChildContract', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+          interfaces: ['BaseContract'],
+          range: { startOffset: 280, endOffset: 340, startLine: 19, endLine: 23 },
+        },
+        {
+          id: 'audit-contract', kind: 'interfaceDeclaration' as const, name: 'AuditContract', ownerId: null,
+          qualifiedName: 'com.acme.AuditContract', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+          range: { startOffset: 350, endOffset: 410, startLine: 24, endLine: 28 },
+        },
+        {
+          id: 'unrelated-contract', kind: 'interfaceDeclaration' as const, name: 'UnrelatedContract', ownerId: null,
+          qualifiedName: 'com.acme.UnrelatedContract', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+          range: { startOffset: 420, endOffset: 480, startLine: 29, endLine: 33 },
+        },
+        {
+          id: 'multi-contract-service', kind: 'classDeclaration' as const, name: 'MultiContractService', ownerId: null,
+          qualifiedName: 'com.acme.MultiContractService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          interfaces: ['ChildContract', 'AuditContract'],
+          range: { startOffset: 490, endOffset: 570, startLine: 34, endLine: 40 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'MultiContractService' }],
+      dataFlowFacts: [{
+        ...source.dataFlowFacts![0]!,
+        expression: 'service = new MultiContractService()',
+        declaredType: 'BaseContract',
+      }],
+    }
+
+    expect(traceJavaObjectInstanceFacts([contracts])).toMatchObject([{
+      variableName: 'service', declaredType: 'BaseContract',
+      allocatedType: 'MultiContractService', bindingKind: 'allocation',
+    }])
+
+    const secondImplementedInterface = {
+      ...contracts,
+      dataFlowFacts: [{ ...contracts.dataFlowFacts![0]!, declaredType: 'AuditContract' }],
+    }
+    expect(traceJavaObjectInstanceFacts([secondImplementedInterface])).toMatchObject([{
+      declaredType: 'AuditContract', allocatedType: 'MultiContractService',
+    }])
+
+    const unrelated = {
+      ...contracts,
+      dataFlowFacts: [{ ...contracts.dataFlowFacts![0]!, declaredType: 'UnrelatedContract' }],
+    }
+    expect(traceJavaObjectInstanceFacts([unrelated])).toEqual([])
+  })
+
 })
