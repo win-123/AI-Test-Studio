@@ -90,7 +90,7 @@ describe('traceJavaFieldReferenceWrites', () => {
           annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
           superClass: 'com.acme.BaseService',
           range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
-        source.declarations[0]!,
+        { ...source.declarations[0]!, ownerId: 'child-class', qualifiedName: 'com.acme.ChildService.store' },
       ],
       dataFlowFacts: source.dataFlowFacts,
     }
