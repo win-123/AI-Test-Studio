@@ -153,7 +153,9 @@ export function traceJavaObjectInstanceFacts(
         } else if (/^[A-Za-z_$][\w$]*$/.test(event.rhs)) {
           const sourceBinding = live.get(event.rhs)
           const declaredType = event.fact.declaredType?.trim().replace(/\s+/g, '')
-          if (sourceBinding && (!declaredType || declaredType === 'var' || declaredType === sourceBinding.allocatedType)) {
+          if (sourceBinding && (!declaredType || declaredType === 'var'
+            || declaredType === sourceBinding.allocatedType
+            || isKnownAssignable(sourceBinding.allocatedType, declaredType, source))) {
             next = {
               ...sourceBinding,
               id: source.path + '#object-alias:' + event.fact.range.startOffset + ':' + event.target,
