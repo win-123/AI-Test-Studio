@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { importJaCoCoXml } from '@ai-test-studio/java-coverage'
 import { handleJavaCoverageRequest } from '../src/java-coverage-host.js'
 import type { StoredJavaCoverageReport } from '../src/java-coverage-host.js'
 
@@ -71,7 +72,7 @@ describe('Java JaCoCo project coverage route', () => {
     const { saved, deps } = dependencies()
     saved.push({
       id: 'legacy', projectId: 'payments', reportName: 'legacy-report', importedAt: '2026-01-01T00:00:00.000Z',
-      report: { ...((await import('@ai-test-studio/java-coverage')).importJaCoCoXml(xml)), packages: [
+      report: { ...(importJaCoCoXml(xml)), packages: [
         { name: 'com/example', classes: [{ name: 'com/example/PaymentService', sourceFile: 'PaymentService.java', methods: [], lines: [], counters: [] }], sourceFiles: [], counters: [] },
       ] },
     } as unknown as StoredJavaCoverageReport)
