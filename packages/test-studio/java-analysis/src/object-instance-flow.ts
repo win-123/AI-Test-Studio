@@ -33,7 +33,18 @@ export function traceJavaObjectInstanceFacts(
   const sourceByTypeId = new Map(sources.flatMap(item => item.declarations
     .filter(declaration => typeKinds.includes(declaration.kind)).map(declaration => [declaration.id, item] as const)))
   const resolveType = (name: string, source: JavaParsedSource) => {
-    const normalized = name.trim().replace(/<.*$/, '').replace('[]', '')
+    const rawName = name.trim().replace(/\\s+/g, '')
+    // This resolver proves class/interface identity only. Array and varargs
+    // types are not interchangeable with their component class types.
+    if (rawName.endsWith('[]') || rawName.endsWith('...')) return undefined
+    let depth = 0
+    let erased = ''
+    for (const character of rawName) {
+      if (character === '<') { depth++; continue }
+      if (character === '>') { depth = Math.max(0, depth - 1); continue }
+      if (depth === 0) erased += character
+    }
+    const normalized = erased
     const simple = normalized.split('.').pop()!
     if (normalized.includes('.')) {
       const exact = allTypes.filter(item => item.qualifiedName === normalized)
