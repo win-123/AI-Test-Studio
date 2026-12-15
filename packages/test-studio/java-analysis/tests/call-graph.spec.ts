@@ -105,8 +105,10 @@ describe('Java source-local call graph', () => {
       ...owner, id: 'Service#class:0', name: 'OrderService', qualifiedName: 'demo.OrderService',
       range: { startOffset: 100, endOffset: 180, startLine: 12, endLine: 20 },
     }
+    const serviceMethodBase = controller.declarations.find(item => item.kind === 'methodDeclaration' && item.name === 'caller')
+    if (!serviceMethodBase) throw new Error('Controller method fixture is incomplete')
     const serviceMethod = {
-      ...caller, id: 'Service#method:work', name: 'work', ownerId: serviceType.id,
+      ...serviceMethodBase, id: 'Service#method:work', name: 'work', ownerId: serviceType.id,
       qualifiedName: 'demo.OrderService.work', signature: 'work(String)',
       range: { startOffset: 120, endOffset: 160, startLine: 14, endLine: 17 },
     }
