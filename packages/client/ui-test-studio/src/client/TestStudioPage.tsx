@@ -252,6 +252,9 @@ function ReportsWorkspace(): ReactNode {
     return () => { alive = false }
   }, [])
   useEffect(() => {
+    detailRequest.current++
+    setDetail(null)
+    setDetailError('')
     if (!projectId) {
       setReports([]); setTotal(0); setHasMore(false); setCorruptCounts({ ui: 0, api: 0, performance: 0 }); setDetail(null)
       return
