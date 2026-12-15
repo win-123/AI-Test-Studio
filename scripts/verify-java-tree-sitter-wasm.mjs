@@ -69,7 +69,7 @@ try {
 class Base { Base(Object value) {} }
 class Outer {
   class Inner extends Base {
-    Inner(Object value) { super(value); }
+    Inner(Object value) { /* leading comment */ super(value); }
     Inner() { this(factory()); }
     Inner(String value) { outer.super(value); }
     Object factory() { return null; }
@@ -105,7 +105,7 @@ record Compact(int value) {
       "qualified super invocation should preserve its receiver field");
     assert.equal(constructorBodies.length, 3);
     assert.ok(constructorBodies.every(body =>
-      body.namedChildren[0]?.type === "explicit_constructor_invocation"),
+      body.namedChildren.filter(child => child.type !== "line_comment" && child.type !== "block_comment")[0]?.type === "explicit_constructor_invocation"),
     "the Java grammar places explicit constructor invocation before ordinary constructor statements");
 
     assert.equal(compactConstructors.length, 1);
