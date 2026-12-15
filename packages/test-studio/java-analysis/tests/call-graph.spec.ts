@@ -524,6 +524,96 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('resolves an inherited public method when the selected subclass has no declaration', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const call = child.callSites[0]!;
+    call.receiver = 'this';
+    const parentType = { ...childType, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base' };
+    const parentMethod = { ...child.declarations[2]!, id: 'Base#method:work', ownerId: parentType.id, modifiers: ['public'] };
+    const parent = { ...source(), path: 'src/Base.java', declarations: [parentType, parentMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: parentMethod.id, reason: 'inherited-method-match' });
+  });
+
+  it('prefers a subclass override over the same inherited method signature', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const local = child.declarations[2]!;
+    local.modifiers = ['public'];
+    const parentType = { ...childType, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base' };
+    const parentMethod = { ...local, id: 'Base#method:work', ownerId: parentType.id, modifiers: ['public'] };
+    const parent = { ...source(), path: 'src/Base.java', declarations: [parentType, parentMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: local.id, reason: 'same-type-match' });
+  });
+
+  it('keeps inherited overloads alongside a subclass overload', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const local = child.declarations[2]!;
+    local.signature = 'work(Integer)';
+    const parentType = { ...childType, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base' };
+    const parentMethod = { ...local, id: 'Base#method:work', ownerId: parentType.id, signature: 'work(String)', modifiers: ['public'] };
+    const parent = { ...source(), path: 'src/Base.java', declarations: [parentType, parentMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: parentMethod.id, reason: 'inherited-method-match' });
+  });
+
+  it('does not expose an inherited private method to a subclass', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const call = child.callSites[0]!;
+    call.receiver = 'this';
+    const parentType = { ...childType, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base' };
+    const privateMethod = { ...child.declarations[2]!, id: 'Base#private:work', ownerId: parentType.id, modifiers: ['private'] };
+    const parent = { ...source(), path: 'src/Base.java', declarations: [parentType, privateMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'no-local-target' });
+  });
+
+  it('rejects a private method accessed from another selected type', () => {
+    const caller = source();
+    const call = caller.callSites[0]!;
+    call.receiver = 'BillingService';
+    const callerType = caller.declarations[0]!;
+    const targetType = { ...callerType, id: 'Billing#type', name: 'BillingService', qualifiedName: 'demo.BillingService' };
+    const privateMethod = { ...caller.declarations[2]!, id: 'Billing#private:work', ownerId: targetType.id, modifiers: ['private'] };
+    const target = { ...source(), path: 'src/Billing.java', declarations: [targetType, privateMethod], callSites: [] };
+    expect(buildJavaCallGraph([caller, target]).edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'inaccessible-method' });
+  });
+
+  it('does not resolve a type-qualified receiver to an instance method', () => {
+    const caller = source();
+    caller.callSites[0]!.receiver = 'BillingService';
+    const callerType = caller.declarations[0]!;
+    const targetType = { ...callerType, id: 'Billing#type', name: 'BillingService', qualifiedName: 'demo.BillingService' };
+    const instanceMethod = { ...caller.declarations[2]!, id: 'Billing#method:work', ownerId: targetType.id, isStatic: false };
+    const target = { ...source(), path: 'src/Billing.java', declarations: [targetType, instanceMethod], callSites: [] };
+    expect(buildJavaCallGraph([caller, target]).edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'static-instance-mismatch' });
+  });
+
+  it('resolves a type-qualified receiver to a static method', () => {
+    const caller = source();
+    caller.callSites[0]!.receiver = 'BillingService';
+    const callerType = caller.declarations[0]!;
+    const targetType = { ...callerType, id: 'Billing#type', name: 'BillingService', qualifiedName: 'demo.BillingService' };
+    const staticMethod = { ...caller.declarations[2]!, id: 'Billing#method:work', ownerId: targetType.id, isStatic: true };
+    const target = { ...source(), path: 'src/Billing.java', declarations: [targetType, staticMethod], callSites: [] };
+    expect(buildJavaCallGraph([caller, target]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: staticMethod.id, reason: 'cross-file-type-match' });
+  });
+
+  it('filters package-private inherited methods across package boundaries', () => {
+    const child = source();
+    child.packageName = 'demo.child';
+    child.imports = [{ name: 'demo.parent.Base', isStatic: false, isWildcard: false, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } }];
+    child.declarations[0]!.superClass = 'Base';
+    child.callSites[0]!.receiver = 'this';
+    const parentType = { ...child.declarations[0]!, id: 'Base#type', name: 'Base', qualifiedName: 'demo.parent.Base' };
+    const packageMethod = { ...child.declarations[2]!, id: 'Base#method:work', ownerId: parentType.id, modifiers: [] };
+    const parent = { ...source(), path: 'src/Base.java', packageName: 'demo.parent', declarations: [parentType, packageMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({ resolution: 'unresolved', targetId: null, reason: 'inaccessible-method' });
+  });
   it('selects an exact primitive constructor overload ahead of a widening overload', () => {
     const parsed = source();
     const type = parsed.declarations[0]!;
