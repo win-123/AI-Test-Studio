@@ -181,3 +181,8 @@
 .reportRawDetails { margin-top:16px; }
 .reportRawDetails summary { color:var(--studio-muted); font-size:11px; cursor:pointer; }
 @media (max-width:620px) { .reportEvidenceRow { grid-template-columns:1fr; gap:5px; } }
+
+.reportScreenshot { display:block; width:min(100%,680px); max-height:420px; object-fit:contain; object-position:left center; margin-top:8px; border:1px solid var(--studio-line); border-radius:8px; background:var(--studio-card); }
+.reportEvidenceRow details { grid-column:1 / -1; min-width:0; }
+.reportEvidenceRow details summary { color:var(--studio-muted); cursor:pointer; font-size:10px; }
+.reportEvidenceRow details pre { max-height:280px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; border-radius:7px; background:var(--studio-code, rgba(0,0,0,.04)); font:10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
