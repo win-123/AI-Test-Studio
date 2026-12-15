@@ -76,7 +76,7 @@ export async function persistApiAssetRevisionOperations(
  * written first so a visible current version never points at a missing revision.
  */
 export interface ApiAssetRepairSnapshot {
-  table: 'assets' | 'history'
+  table: ApiAssetRepairTable
   id: string
   existed: boolean
   previous?: unknown
