@@ -277,7 +277,7 @@ function constructorConversionScore(call: JavaCallSite, candidate: JavaDeclarati
     if (a === e) continue;
     if (a === 'null') {
       if (PRIMITIVE_TYPES.has(e)) return null;
-      continue;
+      return null;
     }
     const widening = primitiveWideningDistance(a, e);
     if (widening !== null) { score += widening; continue; }
@@ -297,6 +297,19 @@ function selectConstructorOverload(call: JavaCallSite, candidates: JavaDeclarati
     return best.length === 1 ? best : candidates;
   }
   if (!(call.argumentTypes ?? []).includes('null')) return candidates;
+  // Do not let null-specificity hide an unknown conversion in another argument position.
+  for (const candidate of candidates) {
+    const parameters = constructorParameterTypes(candidate, call)?.types ?? [];
+    for (let index = 0; index < (call.argumentTypes ?? []).length; index += 1) {
+      const actual = call.argumentTypes![index], expected = parameters[index];
+      if (actual === 'null') continue;
+      if (!actual || !expected) return candidates;
+      const a = normalizeTypeName(actual), e = normalizeTypeName(expected);
+      if (sameJavaTypeName(a, e) || primitiveWideningDistance(a, e) !== null
+        || referenceDistance(source, a, e, sources) !== null) continue;
+      return candidates;
+    }
+  }
   const mostSpecific = candidates.filter(candidate => candidates.every(other => {
     if (candidate === other) return true;
     const left = constructorParameterTypes(candidate, call)?.types ?? [];
