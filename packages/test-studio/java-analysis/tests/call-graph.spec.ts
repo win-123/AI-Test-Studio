@@ -616,6 +616,17 @@ describe('Java source-local call graph', () => {
     expect(buildJavaCallGraph([parsed, hierarchy]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: parentCtor.id, reason: 'this-constructor-delegation-match' });
   });
 
+  it('excludes primitive constructor overloads for a null literal', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const stringCtor = { ...caller, id: 'A#constructor:string', signature: 'A(String)', modifiers: ['public'] };
+    const primitiveCtor = { ...caller, id: 'A#constructor:int', signature: 'A(int)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, stringCtor, primitiveCtor];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-null-reference-only', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['null'] }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: stringCtor.id, reason: 'this-constructor-delegation-match' });
+  });
+
   it('keeps unrelated reference overloads ambiguous for a null literal', () => {
     const parsed = source();
     const owner = parsed.declarations[0]!;
