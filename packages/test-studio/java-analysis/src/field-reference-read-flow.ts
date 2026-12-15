@@ -51,6 +51,7 @@ export function traceJavaFieldReferenceReads(
       write.ownerQualifiedName === read.ownerQualifiedName
       && write.fieldName === read.fieldName
       && write.declarationId !== read.declarationId
+      && write.supersession === 'none-observed'
       && supportedReceiver(write.receiverExpression))
     if (matchingWrites.length !== 1) continue
     const write = matchingWrites[0]!
