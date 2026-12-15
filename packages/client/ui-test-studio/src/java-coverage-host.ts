@@ -11,6 +11,7 @@ export type StoredJavaCoverageReport = {
   projectId: string
   reportName: string
   importedAt: string
+  provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
   report: JavaCoverageReport
 }
 type Dependencies = {
@@ -104,6 +105,7 @@ export async function handleJavaCoverageRequest(request: Request, dependencies: 
       projectId: input.projectId,
       reportName: report.reportName || 'JaCoCo report',
       importedAt: new Date().toISOString(),
+      provenance: { format: 'jacoco-xml', buildIdentity: 'unverified', sourceIdentity: 'unverified' },
       report,
     }
     if (Buffer.byteLength(JSON.stringify(record), 'utf8') > MAX_REPORT_JSON_BYTES) {
