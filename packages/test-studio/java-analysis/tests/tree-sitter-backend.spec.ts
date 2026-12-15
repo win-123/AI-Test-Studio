@@ -775,3 +775,71 @@ describe('Nested calls in explicit Java constructor arguments', () => {
   })
 })
 
+describe('Explicit constructor invocation placement', () => {
+  function parseConstructor(sourceText: string, bodyChildren: ReturnType<typeof node>[]) {
+    const at = (value: string, from = 0) => {
+      const index = sourceText.indexOf(value, from)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const ctorAt = at('C()')
+    const ctorName = node('identifier', 'C', ctorAt, ctorAt + 1)
+    const params = node('formal_parameters', '()', ctorAt + 1, ctorAt + 3)
+    const bodyAt = sourceText.indexOf('{', ctorAt + 3)
+    const bodyEnd = sourceText.lastIndexOf('}') 
+    const body = node('constructor_body', sourceText.slice(bodyAt, bodyEnd),
+      bodyAt, bodyEnd, bodyChildren)
+    const constructor = node('constructor_declaration', sourceText.slice(ctorAt, bodyEnd),
+      ctorAt, bodyEnd, [ctorName, params, body], { name: ctorName, parameters: params, body })
+    const classNameAt = at('C')
+    const className = node('identifier', 'C', classNameAt, classNameAt + 1)
+    const classBodyAt = sourceText.indexOf('{')
+    const classBody = node('class_body', sourceText.slice(classBodyAt),
+      classBodyAt, sourceText.length, [constructor])
+    const type = node('class_declaration', sourceText, 0, sourceText.length,
+      [className, classBody], { name: className, body: classBody })
+    return parseJavaSource({ path: 'src/C.java', content: sourceText,
+      byteLength: Buffer.byteLength(sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', sourceText, 0, sourceText.length, [type]))))
+  }
+
+  it('ignores comments when deciding whether delegation is the first statement', () => {
+    const sourceText = 'class C extends B { C() { /* note */ super(); } }'
+    const commentAt = sourceText.indexOf('/* note */')
+    const invocationAt = sourceText.indexOf('super()')
+    const target = node('super', 'super', invocationAt, invocationAt + 5)
+    const argsAt = sourceText.indexOf('()', invocationAt)
+    const args = node('argument_list', '()', argsAt, argsAt + 2)
+    const invocation = node('explicit_constructor_invocation', 'super()', invocationAt, argsAt + 2,
+      [target, args], { constructor: target, arguments: args })
+    const parsed = parseConstructor(sourceText, [
+      node('block_comment', '/* note */', commentAt, commentAt + 9),
+      invocation,
+    ])
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.callSites).toEqual([expect.objectContaining({
+      kind: 'explicitConstructorInvocation', name: 'super', callerDeclarationId: expect.any(String),
+    })])
+  })
+
+  it('diagnoses delegation after an earlier constructor-body statement', () => {
+    const sourceText = 'class C extends B { C() { work(); super(); } }'
+    const statementAt = sourceText.indexOf('work();')
+    const statement = node('expression_statement', 'work();', statementAt, statementAt + 7)
+    const invocationAt = sourceText.indexOf('super()')
+    const target = node('super', 'super', invocationAt, invocationAt + 5)
+    const argsAt = sourceText.indexOf('()', invocationAt)
+    const args = node('argument_list', '()', argsAt, argsAt + 2)
+    const invocation = node('explicit_constructor_invocation', 'super()', invocationAt, argsAt + 2,
+      [target, args], { constructor: target, arguments: args })
+    const parsed = parseConstructor(sourceText, [statement, invocation])
+    expect(parsed.diagnostics).toEqual([expect.objectContaining({
+      code: 'INVALID_CONSTRUCTOR_INVOCATION_POSITION',
+      range: expect.objectContaining({ startOffset: invocationAt }),
+    })])
+    expect(parsed.callSites).toEqual([expect.objectContaining({
+      kind: 'explicitConstructorInvocation', name: 'super',
+    })])
+  })
+})
+
