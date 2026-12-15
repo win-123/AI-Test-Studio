@@ -157,6 +157,41 @@ describe('traceJavaObjectInstanceFacts', () => {
     })
   })
 
+
+  it('preserves a live alias with a proven superclass declared type', () => {
+    const polymorphicAlias = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'base-service', kind: 'classDeclaration' as const, name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+        },
+        {
+          id: 'child-service', kind: 'classDeclaration' as const, name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          superClass: 'BaseService',
+          range: { startOffset: 310, endOffset: 400, startLine: 21, endLine: 27 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'ChildService' }],
+      dataFlowFacts: [
+        { ...source.dataFlowFacts![0]!, expression: 'service = new ChildService()', declaredType: 'BaseService' },
+        {
+          id: 'base-copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'copy = service', declaredType: 'BaseService',
+          range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
+        },
+      ],
+    }
+    expect(traceJavaObjectInstanceFacts([polymorphicAlias])).toMatchObject([
+      { variableName: 'service', declaredType: 'BaseService', allocatedType: 'ChildService', bindingKind: 'allocation' },
+      { variableName: 'copy', declaredType: 'BaseService', allocatedType: 'ChildService', bindingKind: 'alias' },
+    ])
+  })
+
   it('does not create an alias when the source variable has no earlier allocation binding', () => {
     const unboundAlias = {
       ...source,
