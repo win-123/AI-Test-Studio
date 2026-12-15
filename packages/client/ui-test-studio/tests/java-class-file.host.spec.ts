@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { inspectJavaClassFile } from '@ai-test-studio/java-coverage'
 import { handleJavaClassFileScanRequest, handleJavaClassFileVerificationRequest, scanAuthorizedJavaClassDirectory } from '../src/java-class-file-host.js'
 
 const roots: string[] = []
@@ -115,7 +116,7 @@ describe('Java class-file verification HTTP route', () => {
       getReport: id => id === 'coverage-12345678-1234-1234-1234-123456789abc' ? {
         id, projectId: 'payments', reportFingerprint: 'a'.repeat(64),
         report: { reportName: 'test', packages: [{ name: 'java/lang', classes: [{
-          name: 'java/lang/Object', classId: 'e0505f09b58e333b', sourceFile: 'Object.java',
+          name: 'java/lang/Object', classId: inspectJavaClassFile(minimalClassFile()).classId, sourceFile: 'Object.java',
           methods: [], lines: [], counters: [],
         }] }] },
       } as never : undefined,
