@@ -498,7 +498,7 @@ export async function apply(ctx: Context): Promise<void> {
         const { batchId, ...payload } = value
         batchDigest = createHash('sha256').update(canonicalJson(payload)).digest('hex')
         batchReceiptId = 'api-import-' + createHash('sha256')
-          .update(String(value.projectId) + '\\0' + batchId).digest('hex')
+          .update(JSON.stringify([value.projectId, batchId])).digest('hex')
         const existingReceipt = api_import_batches.get(batchReceiptId)
         if (existingReceipt) {
           if (existingReceipt.projectId !== value.projectId || existingReceipt.batchId !== batchId
