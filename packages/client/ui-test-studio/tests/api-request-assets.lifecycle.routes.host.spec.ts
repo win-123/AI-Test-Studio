@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Storage, { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
+import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.js'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -34,13 +35,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
-async function mountedRoutes() {
+async function mountedRoutes(failurePool?: MemoryMediaPool) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Storage)
   const root = await mkdtemp(join(tmpdir(), 'ai-test-studio-api-assets-lifecycle-'))
   roots.push(root)
-  const backend = new JsonStorageBackend(root)
+  const backend = failurePool ? new MemoryStorageBackend(failurePool) : new JsonStorageBackend(root)
   const unregisterBackend = ctx.storage.backend.register('json', backend)
   const unregisterBackendService = ctx.provide(storageBackendServiceKey('json'), backend)
   const domains = new DomainFacility(ctx, { backend: 'json' })
@@ -79,7 +80,7 @@ async function mountedRoutes() {
       }),
     }), connection.browserPeer)
   }
-  return { call }
+  return { call, failurePool }
 }
 
 const projectId = 'api-history-project'
@@ -535,5 +536,53 @@ describe('API request asset lifecycle HTTP routes', () => {
       expect(revisions.map(revision => revision.version)).toEqual([1])
     }
   })
+
+  it('compensates a real Host batch import when the storage backend fails on a later current-asset write', async () => {
+    const pool = new MemoryMediaPool()
+    const { call } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Storage failure import project' })).status).toBe(200)
+
+    // The batch writes two immutable history rows first, then current assets.
+    // Let both history rows and the first current asset persist; fail the second
+    // current-asset write so Host must compensate across both domain tables.
+    pool.failNextWrites = 3
+    const failedImport = await call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [
+        requestAsset(0, 'https://example.test/orders?v=1'),
+        { ...requestAsset(0, 'https://example.test/customers?v=1'), id: 'api-history-request-second', name: 'Read customers' },
+      ],
+    })
+    expect(failedImport.status).not.toBe(200)
+    expect(await failedImport.json()).toMatchObject({
+      error: expect.stringContaining('injected write failure'),
+    })
+
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { assets: unknown[] }).assets).toEqual([])
+
+    for (const id of [assetId, 'api-history-request-second']) {
+      const history = await call(
+        `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${id}`, undefined, 'GET',
+      )
+      expect(history.status).toBe(200)
+      expect((await history.json() as { revisions: unknown[] }).revisions).toEqual([])
+    }
+
+    // Reopen the same durable medium with a fresh Host context to ensure the
+    // compensated state is not merely an in-memory view of the first domain.
+    const reopened = await mountedRoutes(pool)
+    const afterRestart = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
+    )
+    // Each mounted Host has its own project table handle over the same medium.
+    // The project itself survives; neither half of the failed import does.
+    expect(afterRestart.status).toBe(200)
+    expect((await afterRestart.json() as { assets: unknown[] }).assets).toEqual([])
+  })
+
 
 })
