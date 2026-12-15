@@ -440,4 +440,68 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([importingSource, first, second])).toEqual([])
   })
 
+
+  it('keeps an alias bound to the original object after its source variable is reassigned', () => {
+    const sourceReassignment = {
+      ...source,
+      dataFlowFacts: [
+        ...source.dataFlowFacts!,
+        {
+          id: 'copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'copy = service', declaredType: 'OrderService',
+          range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
+        },
+        {
+          id: 'service-reassignment', declarationId: 'handle-method', kind: 'assignment' as const,
+          syntaxType: 'assignment_expression', expression: 'service = resolveOther()',
+          range: { startOffset: 130, endOffset: 153, startLine: 8, endLine: 8 },
+        },
+      ],
+    }
+
+    const facts = traceJavaObjectInstanceFacts([sourceReassignment])
+    expect(facts).toHaveLength(2)
+    expect(facts.find(item => item.variableName === 'service')).toMatchObject({
+      bindingKind: 'allocation',
+      creationCallSiteId: 'new-service',
+      startOffset: 55,
+      endOffset: 130,
+    })
+    expect(facts.find(item => item.variableName === 'copy')).toMatchObject({
+      bindingKind: 'alias',
+      creationCallSiteId: 'new-service',
+      startOffset: 110,
+      endOffset: Number.MAX_SAFE_INTEGER,
+    })
+  })
+
+  it('does not revive an expired source binding through a later alias assignment', () => {
+    const expiredSource = {
+      ...source,
+      dataFlowFacts: [
+        ...source.dataFlowFacts!,
+        {
+          id: 'service-reassignment', declarationId: 'handle-method', kind: 'assignment' as const,
+          syntaxType: 'assignment_expression', expression: 'service = resolveOther()',
+          range: { startOffset: 110, endOffset: 133, startLine: 7, endLine: 7 },
+        },
+        {
+          id: 'copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'copy = service', declaredType: 'OrderService',
+          range: { startOffset: 140, endOffset: 154, startLine: 8, endLine: 8 },
+        },
+      ],
+    }
+
+    const facts = traceJavaObjectInstanceFacts([expiredSource])
+    expect(facts).toHaveLength(1)
+    expect(facts[0]).toMatchObject({
+      variableName: 'service',
+      bindingKind: 'allocation',
+      startOffset: 55,
+      endOffset: 110,
+    })
+    expect(facts.some(item => item.variableName === 'copy')).toBe(false)
+  })
+
 })
