@@ -53,9 +53,17 @@ describe('JaCoCo source declaration mapping', () => {
     const [result] = mapJavaCoverageToDeclarations(coverage('pay', '(I)V'), [file])
     expect(result).toMatchObject({
       status: 'matched',
+      classId: null,
       declaration: { id: 'pay-int', range: { startLine: 10 } },
       methodCounter: { covered: 1, total: 1 },
     })
+  })
+
+  it('retains the JaCoCo class ID as separate runtime identity evidence', () => {
+    const report = coverage('pay', '(I)V')
+    report.packages[0]!.classes[0]!.classId = '0123456789abcdef'
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'matched', classId: '0123456789abcdef' })
   })
 
   it('does not guess when overloaded methods cannot be matched to the descriptor', () => {
