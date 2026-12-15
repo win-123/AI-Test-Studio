@@ -1047,6 +1047,7 @@ function UiAutomationWorkspace(): ReactNode {
   const [busy, setBusy] = useState(false)
   const [running, setRunning] = useState(false)
   const [activeRunId, setActiveRunId] = useState('')
+  const [cancelling, setCancelling] = useState(false)
   const executionController = useRef<AbortController | null>(null)
   const selectedAsset = assets.find(asset => asset.id === selectedAssetRevisionId && asset.scenarioId === scenarioId)
   const selectedScenario = scenarios.find(scenario => scenario.id === scenarioId)
@@ -1284,6 +1285,7 @@ function UiAutomationWorkspace(): ReactNode {
     const runId = 'uir-' + crypto.randomUUID()
     executionController.current = controller
     setActiveRunId(runId)
+    setCancelling(false)
     setBusy(true); setRunning(true)
     try {
       const response = await fetch('/api/test-studio/ui-automation/execute', {
@@ -1305,12 +1307,14 @@ function UiAutomationWorkspace(): ReactNode {
     } finally {
       if (executionController.current === controller) executionController.current = null
       setActiveRunId('')
+      setCancelling(false)
       setRunning(false); setBusy(false)
     }
   }
 
   const cancelExecution = async () => {
     if (!projectId || !activeRunId || !running) return
+    setCancelling(true)
     try {
       const response = await fetch('/api/test-studio/ui-automation/runs/cancel', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -1321,6 +1325,7 @@ function UiAutomationWorkspace(): ReactNode {
       setMessage('已向 Host 提交取消请求，正在等待浏览器清理并保存最终执行记录…')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
+      setCancelling(false)
     }
   }
 
@@ -1328,11 +1333,11 @@ function UiAutomationWorkspace(): ReactNode {
     <div className={css.content}>
       <div className={css.apiToolbar}>
         <div><span className={css.sectionKicker}>PLAYWRIGHT · LOCAL HOST</span><h2>UI 自动化资产与执行</h2><p>编辑步骤、审核固定版本，再由 Desktop Host 在本地运行浏览器。</p></div>
-        <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={() => { setProjectId(''); setMessage('请选择一个项目。') }}>重置选择</button></div>
+        <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={running} onClick={() => { setProjectId(''); setMessage('请选择一个项目。') }}>重置选择</button></div>
       </div>
       <section className={css.panelCard}>
         <div className={css.editorGrid}>
-          <div className={css.editorField}><label>测试项目</label><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+          <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={running} onChange={event => setProjectId(event.target.value)}><option value="">选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
           <div className={css.editorField}><label>UI 测试场景</label><select value={scenarioId} onChange={event => setScenarioId(event.target.value)}><option value="">选择 UI 场景</option>{scenarios.map(item => <option key={item.id} value={item.id}>{item.title} · v{item.version} · {item.reviewStatus}</option>)}</select></div>
           <div className={css.editorField}><label>资产名称</label><input value={assetName} onChange={event => setAssetName(event.target.value)} maxLength={240} /></div>
           <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={!projectId || busy} onClick={() => void chooseWorkspace()}>选择项目工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权工作区'}</span></div>
@@ -1371,7 +1376,7 @@ function UiAutomationWorkspace(): ReactNode {
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('in_review')}>提交审核</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('approved')}>审核通过</button>
             {running
-              ? <button className={css.secondaryButton} type="button" disabled={!activeRunId} onClick={() => void cancelExecution()}>取消执行</button>
+              ? <button className={css.secondaryButton} type="button" disabled={!activeRunId || cancelling} onClick={() => void cancelExecution()}>{cancelling ? '正在取消…' : '取消执行'}</button>
               : <button className={css.primaryButton} type="button" disabled={busy || !browserStatus.available || !selectedAsset || selectedAsset.reviewStatus !== 'approved' || !selectedProject?.workspacePath} onClick={() => void executeAsset()}>运行 Playwright</button>}
           </div>
           <div className={css.apiStatus}>{message}</div>
