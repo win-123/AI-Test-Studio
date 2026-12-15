@@ -121,6 +121,10 @@ describe('UI automation asset schema', () => {
       events: [],
     }
     expect(uiAutomationRunSchema.parse(run)).toEqual(run)
+    const legacyRun = { ...run } as Record<string, unknown>
+    delete legacyRun.assetSnapshot
+    expect(uiAutomationRunSchema.parse(legacyRun)).not.toHaveProperty('assetSnapshot')
+    expect(uiAutomationRunSchema.safeParse({ ...run, assetSnapshot: { ...run.assetSnapshot, steps: [] } }).success).toBe(false)
     expect(uiAutomationRunSchema.safeParse({ ...run, evidence: [{ ...run.evidence[0], path: '../outside.png' }] }).success).toBe(false)
     expect(uiAutomationRunSchema.safeParse({ ...run, passed: 3 }).success).toBe(false)
   })
