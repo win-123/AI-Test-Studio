@@ -55,6 +55,17 @@ describe('analyzeJavaFieldAccessVisibilityDiagnostics', () => {
       .toMatchObject([{ reason: 'unresolved-protected-receiver', confidence: 'unresolved' }])
   })
 
+  it('resolves inherited protected fields through wildcard imports', () => {
+    const parent = makeSource('Parent.java', 'one', 'parent', 'Parent', undefined, ['protected'])
+    const child = {
+      ...makeSource('Child.java', 'two', 'child', 'Child', 'Parent'),
+      imports: [{ name: 'one.*', isStatic: false, isWildcard: true }],
+    }
+    expect(analyzeJavaFieldAccessVisibilityDiagnostics([parent, child], [
+      access(child.path, 'method-child', 'this'),
+    ])).toEqual([])
+  })
+
   it('allows package-private access only in the same package', () => {
     const parent = makeSource('Parent.java', 'one', 'parent', 'Parent')
     const samePackage = makeSource('Child.java', 'one', 'child', 'Child', 'Parent')
