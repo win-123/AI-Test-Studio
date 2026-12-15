@@ -1028,6 +1028,41 @@ describe('API request asset lifecycle HTTP routes', () => {
   })
 
 
+  it('fails closed when a durable batch receipt survives but its immutable snapshot is missing', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Missing batch snapshot' })).status).toBe(200)
+    const payload = {
+      projectId, collectionId, sourceType: 'manual', batchId: 'batch-missing-snapshot',
+      requests: [requestAsset(0, 'https://example.test/missing-snapshot')],
+    }
+    const imported = await call('/api/test-studio/api-request-assets', payload)
+    expect(imported.status).toBe(200)
+    await close()
+
+    // Simulate on-disk damage: keep the durable receipt but remove its referenced immutable history row.
+    const medium = [...pool.media.values()].find(item =>
+      item.tables.has('api_import_batches') && item.tables.has('api_request_asset_history'))
+    expect(medium).toBeDefined()
+    const historyTable = medium?.tables.get('api_request_asset_history')
+    expect(historyTable).toBeDefined()
+    for (const [key, value] of historyTable ?? []) {
+      if (typeof value === 'object' && value !== null && 'assetId' in value
+        && (value as { assetId?: unknown }).assetId === assetId) historyTable?.delete(key)
+    }
+
+    const reopened = await mountedRoutes(pool)
+    const retry = await reopened.call('/api/test-studio/api-request-assets', payload)
+    expect(retry.status).toBe(409)
+    expect(await retry.json()).toMatchObject({
+      error: expect.stringContaining('immutable result snapshots are unavailable or ambiguous'),
+    })
+    const current = await reopened.call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect((await current.json() as { assets: Array<{ id: string; version: number }> }).assets)
+      .toMatchObject([{ id: assetId, version: 1 }])
+  })
+
+
   it('validates the entire import batch before persisting any request or history row', async () => {
     const { call } = await mountedRoutes()
     expect((await call('/api/test-studio/projects', { id: projectId, name: 'Import validation atomicity' })).status).toBe(200)
