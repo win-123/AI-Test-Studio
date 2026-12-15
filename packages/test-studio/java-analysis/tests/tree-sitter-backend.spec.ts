@@ -62,6 +62,7 @@ describe('Tree-sitter Java backend mapping', () => {
     const parsed = parseJavaSource({
       path: 'Sample.java', content: sourceText, byteLength: new TextEncoder().encode(sourceText).length,
     }, createTreeSitterJavaBackend(parser(root)))
+    expect(parsed.diagnostics, JSON.stringify(parsed.diagnostics)).toEqual([])
     expect(parsed.dataFlowFacts).toEqual(expect.arrayContaining([
       expect.objectContaining({
         kind: 'variable-declaration', expression: declaratorText, declaredType: 'OrderService',
@@ -141,6 +142,7 @@ describe('Tree-sitter Java backend mapping', () => {
       path: 'src/Pay.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
     }, createTreeSitterJavaBackend(parser(root)));
 
+    expect(result.diagnostics, JSON.stringify(result.diagnostics)).toEqual([]);
     expect(result.packageName).toBe('com.acme');
     expect(result.imports).toMatchObject([{ name: 'java.util.Collections.*', isStatic: true, isWildcard: true }]);
     expect(result.declarations.map(item => item.qualifiedName)).toEqual(['com.acme.Pay', 'com.acme.Pay.run']);
@@ -354,6 +356,7 @@ describe('Tree-sitter Java field access facts', () => {
     const result = parseJavaSource({
       path: 'src/A.java', content: sourceText, byteLength: Buffer.byteLength(sourceText),
     }, createTreeSitterJavaBackend(parser(node('program', sourceText, 0, sourceText.length, [klass]))))
+    expect(result.diagnostics, JSON.stringify(result.diagnostics)).toEqual([])
     expect(result.dataFlowFacts).toEqual(expect.arrayContaining([
       expect.objectContaining({
         kind: 'field-access', syntaxType: 'field_access', expression: 'this.status',
