@@ -32,6 +32,8 @@ export interface JavaCoverageMethod {
 }
 
 export interface JavaCoverageClass {
+  /** JaCoCo CRC64 identity of the instrumented class; not a source-file hash. */
+  classId: string | null;
   name: string;
   sourceFile: string | null;
   methods: JavaCoverageMethod[];
