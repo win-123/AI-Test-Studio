@@ -362,8 +362,6 @@ export function mapUncoveredJavaLinesToDeclarations(
       reason: matchingFiles.length === 0 ? '没有唯一匹配的已分析源码文件。' : '该行未落入已解析的方法或构造器范围。' }
   })
 }
- + declaration.name : null
-}
 
 function resolveKnownTypeInternalName(sourceName: string, files: JavaAnalysisFileInput[]): string | null {
   const candidates = files.flatMap(file => file.declarations.filter(declaration =>
