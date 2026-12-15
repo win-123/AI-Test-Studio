@@ -262,6 +262,7 @@ export function parseJavaSource(
       || !validOptionalString(node.name)
       || !validOptionalString(node.type)
       || !validOptionalString(node.receiver)
+      || (node.referenceKind !== undefined && node.referenceKind !== 'method' && node.referenceKind !== 'constructor')
       || !validOptionalCount(node.argumentCount)
       || !validOptionalTypeHints(node.argumentTypes)
       || !validOptionalStringArray(node.argumentExpressions)
