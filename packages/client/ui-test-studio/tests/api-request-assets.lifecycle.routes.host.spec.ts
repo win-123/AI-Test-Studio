@@ -962,10 +962,15 @@ describe('API request asset lifecycle HTTP routes', () => {
       projectId, collectionId, sourceType: 'manual', batchId: 'batch-replay-001',
       requests: [requestAsset(0, 'https://example.test/idempotent?v=1')],
     }
-    const first = await call('/api/test-studio/api-request-assets', payload)
+    const [first, concurrentRetry] = await Promise.all([
+      call('/api/test-studio/api-request-assets', payload),
+      call('/api/test-studio/api-request-assets', payload),
+    ])
     expect(first.status).toBe(200)
+    expect(concurrentRetry.status).toBe(200)
     const firstAssets = (await first.json() as { assets: Array<{ id: string; version: number }> }).assets
     expect(firstAssets).toMatchObject([{ id: assetId, version: 1 }])
+    expect((await concurrentRetry.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
 
     const retry = await call('/api/test-studio/api-request-assets', payload)
     expect(retry.status).toBe(200)
