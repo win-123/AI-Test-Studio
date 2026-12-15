@@ -400,3 +400,61 @@ describe('Tree-sitter Java field access facts', () => {
     }))
   })
 })
+
+
+describe('Tree-sitter anonymous Java class ownership', () => {
+  it('does not attach anonymous class methods to the enclosing source type', () => {
+    const sourceText = 'class Outer { Object create() { return new Runnable() { public void run() { work(); } }; } }'
+    const at = (value: string, from = 0) => {
+      const index = sourceText.indexOf(value, from)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const outerName = node('identifier', 'Outer', at('Outer'), at('Outer') + 5)
+    const createName = node('identifier', 'create', at('create'), at('create') + 6)
+    const returnType = node('type_identifier', 'Object', at('Object'), at('Object') + 6)
+    const createParams = node('formal_parameters', '()', at('()', at('create')), at('()', at('create')) + 2)
+    const runnableType = node('type_identifier', 'Runnable', at('Runnable'), at('Runnable') + 8)
+    const runName = node('identifier', 'run', at('run'), at('run') + 3)
+    const voidType = node('void_type', 'void', at('void'), at('void') + 4)
+    const runParams = node('formal_parameters', '()', at('()', at('run')), at('()', at('run')) + 2)
+    const invocationName = node('identifier', 'work', at('work'), at('work') + 4)
+    const invocationArgs = node('argument_list', '()', at('()', at('work')), at('()', at('work')) + 2)
+    const invocation = node('method_invocation', 'work()', at('work'), at('work') + 6,
+      [invocationName, invocationArgs], { name: invocationName, arguments: invocationArgs })
+    const runBody = node('block', '{ work(); }', at('{', at('run')), sourceText.indexOf('}', at('run')) + 1, [invocation])
+    const runMethod = node('method_declaration', sourceText.slice(at('public'), runBody.endIndex),
+      at('public'), runBody.endIndex, [voidType, runName, runParams, runBody],
+      { name: runName, type: voidType, parameters: runParams, body: runBody })
+    const anonymousBodyStart = at('{', at('Runnable'))
+    const anonymousBodyEnd = sourceText.indexOf('};', anonymousBodyStart) + 1
+    const anonymousBody = node('class_body', sourceText.slice(anonymousBodyStart, anonymousBodyEnd),
+      anonymousBodyStart, anonymousBodyEnd, [runMethod])
+    const creationStart = at('new Runnable')
+    const creationEnd = anonymousBodyEnd
+    const creation = node('object_creation_expression', sourceText.slice(creationStart, creationEnd),
+      creationStart, creationEnd, [runnableType, anonymousBody], { type: runnableType })
+    const returnStart = at('return')
+    const returnStatement = node('return_statement', sourceText.slice(returnStart, creationEnd),
+      returnStart, creationEnd, [creation])
+    const createBodyStart = at('{', at('create'))
+    const createBody = node('block', sourceText.slice(createBodyStart, sourceText.indexOf('}', anonymousBodyEnd) + 1),
+      createBodyStart, sourceText.indexOf('}', anonymousBodyEnd) + 1, [returnStatement])
+    const createMethod = node('method_declaration', sourceText.slice(at('Object'), createBody.endIndex),
+      at('Object'), createBody.endIndex, [returnType, createName, createParams, createBody],
+      { name: createName, type: returnType, parameters: createParams, body: createBody })
+    const outerBodyStart = sourceText.indexOf('{')
+    const outerBody = node('class_body', sourceText.slice(outerBodyStart), outerBodyStart,
+      sourceText.length, [createMethod])
+    const outer = node('class_declaration', sourceText, 0, sourceText.length,
+      [outerName, outerBody], { name: outerName, body: outerBody })
+    const parsed = parseJavaSource({ path: 'src/Outer.java', content: sourceText,
+      byteLength: Buffer.byteLength(sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', sourceText, 0, sourceText.length, [outer]))))
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.declarations.map(item => item.name)).toEqual(['Outer', 'create'])
+    expect(parsed.callSites).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'work', callerDeclarationId: null }),
+    ]))
+  })
+})
