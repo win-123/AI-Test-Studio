@@ -183,38 +183,125 @@ function primitiveWideningDistance(actualValue: string, expectedValue: string): 
   return index < 0 ? null : index + 1;
 }
 
-function constructorConversionScore(call: JavaCallSite, signature: string | null): number | null {
+function resolveReferenceTypeName(source: JavaParsedSource, typeName: string, sources: readonly JavaParsedSource[]): JavaDeclaration | null {
+  return resolveReceiverType(source, normalizeTypeName(typeName), sources).type;
+}
+
+function referenceDistance(source: JavaParsedSource, actualValue: string, expectedValue: string, sources: readonly JavaParsedSource[]): number | null {
+  const actual = normalizeTypeName(actualValue), expected = normalizeTypeName(expectedValue);
+  if (actual === expected) return 0;
+  const actualDimensions = (actual.match(/\\[\\]/g) ?? []).length;
+  const expectedDimensions = (expected.match(/\\[\\]/g) ?? []).length;
+  const actualBase = actual.replace(/(\\[\\])+$/, ''), expectedBase = expected.replace(/(\\[\\])+$/, '');
+  if (actualDimensions > 0) {
+    if (expectedDimensions === 0 && ['Object', 'java.lang.Object', 'Cloneable', 'java.lang.Cloneable', 'Serializable', 'java.io.Serializable'].includes(expected)) return 1;
+    if (actualDimensions !== expectedDimensions) return null;
+    if (PRIMITIVE_TYPES.has(actualBase) || PRIMITIVE_TYPES.has(expectedBase)) return actualBase === expectedBase ? 0 : null;
+    const distance = referenceDistance(source, actualBase, expectedBase, sources);
+    return distance === null ? null : distance + 1;
+  }
+  if ((expected === 'Object' || expected === 'java.lang.Object') && !PRIMITIVE_TYPES.has(actual)) return 1;
+  const knownParents: Record<string, string[]> = {
+    String: ['java.lang.Object', 'java.lang.CharSequence', 'java.io.Serializable', 'java.lang.Comparable'],
+    'java.lang.String': ['java.lang.Object', 'java.lang.CharSequence', 'java.io.Serializable', 'java.lang.Comparable'],
+    Integer: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Integer': ['java.lang.Number', 'java.lang.Object'],
+    Long: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Long': ['java.lang.Number', 'java.lang.Object'],
+    Double: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Double': ['java.lang.Number', 'java.lang.Object'],
+    Float: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Float': ['java.lang.Number', 'java.lang.Object'],
+    Short: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Short': ['java.lang.Number', 'java.lang.Object'],
+    Byte: ['java.lang.Number', 'java.lang.Object'], 'java.lang.Byte': ['java.lang.Number', 'java.lang.Object'],
+  };
+  if ((knownParents[actual] ?? []).includes(expected)) return 1;
+  const actualType = resolveReferenceTypeName(source, actual, sources);
+  if (!actualType) return null;
+  const queue: Array<{ type: JavaDeclaration; distance: number }> = [{ type: actualType, distance: 0 }];
+  const visited = new Set<string>();
+  while (queue.length) {
+    const current = queue.shift()!;
+    if (visited.has(current.type.id)) continue;
+    visited.add(current.type.id);
+    for (const parentName of [...(current.type.superClass ? [current.type.superClass] : []), ...(current.type.interfaces ?? [])]) {
+      if (normalizeTypeName(parentName) === expected) return current.distance + 1;
+      const parent = resolveReferenceTypeName(source, parentName, sources);
+      if (parent && !visited.has(parent.id)) queue.push({ type: parent, distance: current.distance + 1 });
+    }
+  }
+  return null;
+}
+
+function constructorParameterTypes(candidate: JavaDeclaration, call: JavaCallSite): { types: string[]; variableArity: boolean } | null {
+  const declared = signatureParameterTypes(candidate.signature);
+  if (!declared) return null;
+  const varargs = candidate.isVarargs || declared.at(-1)?.endsWith('...');
+  if (!varargs) return declared.length === call.argumentCount ? { types: declared, variableArity: false } : null;
+  if (declared.length === 0 || call.argumentCount === null) return null;
+  const fixedCount = declared.length - 1;
+  const component = declared.at(-1)!.replace(/\\.\\.\\.$/, '');
+  if (call.argumentCount < fixedCount) return null;
+  if (call.argumentCount === declared.length && call.argumentTypes?.at(-1)?.endsWith('[]')) {
+    return { types: [...declared.slice(0, -1), component + '[]'], variableArity: false };
+  }
+  return { types: Array.from({ length: call.argumentCount }, (_, i) => i < fixedCount ? declared[i]! : component), variableArity: true };
+}
+
+function constructorArgumentTypesCompatible(call: JavaCallSite, candidate: JavaDeclaration): boolean {
+  const parameters = constructorParameterTypes(candidate, call);
+  if (!parameters) return false;
+  if (!call.argumentTypes) return true;
+  return call.argumentTypes.every((actual, index) => {
+    const expected = parameters.types[index];
+    return !expected || actual === null || !definitelyIncompatibleArgument(actual, expected);
+  });
+}
+
+function constructorConversionScore(call: JavaCallSite, candidate: JavaDeclaration, source: JavaParsedSource, sources: readonly JavaParsedSource[]): number | null {
   if (!hasCompleteArgumentTypeEvidence(call)) return null;
-  const actualTypes = call.argumentTypes ?? [];
-  const expectedTypes = signatureParameterTypes(signature);
-  if (!expectedTypes || expectedTypes.length !== actualTypes.length) return null;
-  let score = 0;
-  for (let index = 0; index < actualTypes.length; index += 1) {
-    const actual = actualTypes[index];
-    const expected = expectedTypes[index];
-    if (!actual || !expected) return null;
-    const actualName = normalizeTypeName(actual);
-    const expectedName = normalizeTypeName(expected);
-    if (actualName === expectedName) continue;
-    const widening = primitiveWideningDistance(actualName, expectedName);
-    if (widening !== null) {
-      score += widening;
+  const parameters = constructorParameterTypes(candidate, call);
+  if (!parameters) return null;
+  let score = parameters.variableArity ? 100 : 0;
+  for (let index = 0; index < (call.argumentTypes ?? []).length; index += 1) {
+    const actual = call.argumentTypes![index], expected = parameters.types[index];
+    if (!expected || actual === null) return null;
+    const a = normalizeTypeName(actual), e = normalizeTypeName(expected);
+    if (a === e) continue;
+    if (a === 'null') {
+      if (PRIMITIVE_TYPES.has(e)) return null;
       continue;
     }
-    // Reference subtyping, boxing/unboxing, and varargs require compiler type binding.
-    // Do not rank these candidates from simple names or guessed inheritance.
+    const widening = primitiveWideningDistance(a, e);
+    if (widening !== null) { score += widening; continue; }
+    const distance = referenceDistance(source, a, e, sources);
+    if (distance !== null) { score += distance + 1; continue; }
     return null;
   }
   return score;
 }
 
-function selectConstructorOverload(call: JavaCallSite, candidates: JavaDeclaration[]): JavaDeclaration[] {
+function selectConstructorOverload(call: JavaCallSite, candidates: JavaDeclaration[], source: JavaParsedSource, sources: readonly JavaParsedSource[]): JavaDeclaration[] {
   if (candidates.length < 2) return candidates;
-  const scores = candidates.map(candidate => constructorConversionScore(call, candidate.signature));
-  if (scores.some(score => score === null)) return candidates;
-  const minimum = Math.min(...scores as number[]);
-  const best = candidates.filter((_, index) => scores[index] === minimum);
-  return best.length === 1 ? best : candidates;
+  const scores = candidates.map(candidate => constructorConversionScore(call, candidate, source, sources));
+  if (scores.every(score => score !== null)) {
+    const minimum = Math.min(...scores as number[]);
+    const best = candidates.filter((_, index) => scores[index] === minimum);
+    return best.length === 1 ? best : candidates;
+  }
+  if (!(call.argumentTypes ?? []).includes('null')) return candidates;
+  const mostSpecific = candidates.filter(candidate => candidates.every(other => {
+    if (candidate === other) return true;
+    const left = constructorParameterTypes(candidate, call)?.types ?? [];
+    const right = constructorParameterTypes(other, call)?.types ?? [];
+    let leftStrict = false;
+    for (let i = 0; i < (call.argumentTypes ?? []).length; i += 1) {
+      if (call.argumentTypes?.[i] !== 'null') continue;
+      const a = left[i], b = right[i];
+      if (!a || !b || a === b) continue;
+      const ab = referenceDistance(source, a, b, sources), ba = referenceDistance(source, b, a, sources);
+      if (ab === null || ba !== null) return false;
+      leftStrict = true;
+    }
+    return leftStrict;
+  }));
+  return mostSpecific.length === 1 ? mostSpecific : candidates;
 }
 
 function hasCompleteArgumentTypeEvidence(call: JavaCallSite): boolean {
@@ -410,12 +497,12 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         } else if (targetType) {
           const declaredConstructors = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
-            && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
+            && (call.argumentCount === null || constructorParameterTypes(declaration, call) !== null)
             && argumentTypesAreCompatible(call, declaration.signature)));
           const accessibleConstructors = declaredConstructors.filter(declaration =>
             constructorAccessible(declaration, targetType, caller, source, sources, invocationKind, byId));
           if (declaredConstructors.length > 0 && accessibleConstructors.length === 0) reason = 'inaccessible-constructor';
-          candidates = selectConstructorOverload(call, accessibleConstructors);
+          candidates = selectConstructorOverload(call, accessibleConstructors, source, sources);
           if (candidates.length === 0 && invocationKind !== 'this-delegation'
             && targetType.kind === 'classDeclaration'
             && targetType.ownerId === null
@@ -467,12 +554,12 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           const targetType = resolved.type;
           const declaredConstructors = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
-            && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
+            && (call.argumentCount === null || constructorParameterTypes(declaration, call) !== null)
             && argumentTypesAreCompatible(call, declaration.signature)));
           const accessibleConstructors = declaredConstructors.filter(declaration =>
             constructorAccessible(declaration, targetType, caller, source, sources, 'object-creation', byId));
           if (declaredConstructors.length > 0 && accessibleConstructors.length === 0) reason = 'inaccessible-constructor';
-          candidates = selectConstructorOverload(call, accessibleConstructors);
+          candidates = selectConstructorOverload(call, accessibleConstructors, source, sources);
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
             if (!hasCompleteArgumentTypeEvidence(call)) {
