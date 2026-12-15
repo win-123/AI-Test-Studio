@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateJaCoCoClassId } from '../src/jacoco-class-id.js'
+import { calculateJaCoCoClassId, matchesJaCoCoClassId } from '../src/jacoco-class-id.js'
 
 function minimalClassFile(majorVersion: number): Uint8Array {
   return Uint8Array.from([
@@ -32,6 +32,13 @@ describe('calculateJaCoCoClassId', () => {
     invalid[8] = 0
     invalid[9] = 0
     expect(() => calculateJaCoCoClassId(invalid)).toThrow(/constant-pool count/)
+  })
+
+  it('compares XML class IDs with raw class bytes without treating CRC64 as a signature', () => {
+    const bytes = minimalClassFile(52)
+    expect(matchesJaCoCoClassId('60840000935011CD', bytes)).toBe(true)
+    expect(matchesJaCoCoClassId('0000000000000000', bytes)).toBe(false)
+    expect(() => matchesJaCoCoClassId('invalid', bytes)).toThrow(/Invalid JaCoCo class ID/)
   })
 
   it('does not mutate the caller-provided class bytes', () => {
