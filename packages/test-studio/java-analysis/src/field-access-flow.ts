@@ -226,7 +226,8 @@ export function extractJavaFieldAccessFacts(
       }
 
       if (!implicit && receiverExpression === 'super') {
-        let parent = owner.superClass ? resolveType(owner.superClass, source) : undefined
+        let parent = owner.superClass
+          ? resolveType(owner.superClass, sourceByTypeId.get(owner.id) ?? source) : undefined
         const visited = new Set<string>([owner.id])
         let resolvedSuperField: (typeof allDeclarations)[number] | undefined
         let ambiguousSuperField = false
