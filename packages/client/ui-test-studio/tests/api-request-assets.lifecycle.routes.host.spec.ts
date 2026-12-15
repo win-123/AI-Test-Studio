@@ -996,4 +996,32 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
   })
 
+
+  it('compensates asset and history writes when durable batch receipt persistence fails', async () => {
+    const pool = new MemoryMediaPool()
+    const { call } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Import receipt rollback' })).status).toBe(200)
+    const payload = {
+      projectId, collectionId, sourceType: 'manual', batchId: 'batch-receipt-failure',
+      requests: [requestAsset(0, 'https://example.test/receipt-failure')],
+    }
+    // One history write, one current-asset write, then the batch receipt.
+    pool.failOnMutationNumbers.add(pool.mutationCount + 3)
+    const failed = await call('/api/test-studio/api-request-assets', payload)
+    expect(failed.status).not.toBe(200)
+
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { assets: unknown[] }).assets).toEqual([])
+    const history = await call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    expect(history.status).toBe(404)
+
+    // The failed receipt must not reserve the key: a clean retry commits v1.
+    const retry = await call('/api/test-studio/api-request-assets', payload)
+    expect(retry.status).toBe(200)
+    expect((await retry.json() as { assets: Array<{ version: number }> }).assets).toMatchObject([{ version: 1 }])
+  })
+
 })
