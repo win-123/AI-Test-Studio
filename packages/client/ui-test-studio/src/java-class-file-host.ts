@@ -219,6 +219,13 @@ export async function handleJavaClassFileVerificationRequest(
       entries.push(item)
       byName.set(item.internalName, entries)
     }
+    const scannedAt = new Date().toISOString()
+    const classInventoryFingerprint = createHash('sha256').update(JSON.stringify({
+      classes: scan.classes.map(item => ({
+        path: item.path, internalName: item.internalName, classId: item.classId, sha256: item.sha256,
+      })),
+      diagnostics: scan.diagnostics,
+    })).digest('hex')
     const matches = reportClasses.map(item => {
       const entries = byName.get(item.name) ?? []
       const reportClassId = typeof item.classId === 'string' ? item.classId.toLowerCase() : null
