@@ -9,6 +9,9 @@ function method(id: string, name: string, signature: string, startLine: number) 
   return {
     id, kind: 'methodDeclaration', name, ownerId: owner.id,
     qualifiedName: `${owner.qualifiedName}.${name}`, signature,
+    parameterTypes: signature.slice(signature.indexOf('(') + 1, signature.lastIndexOf(')')).trim()
+      ? signature.slice(signature.indexOf('(') + 1, signature.lastIndexOf(')')).split(',').map(value => value.trim()) : [],
+    parameterTypesComplete: true,
     range: { startLine, endLine: startLine + 8 },
   }
 }
@@ -94,7 +97,7 @@ describe('JaCoCo source declaration mapping', () => {
     const constructor = {
       id: 'constructor', kind: 'constructorDeclaration', name: 'PaymentService',
       ownerId: owner.id, qualifiedName: 'com.example.PaymentService.PaymentService',
-      signature: 'PaymentService(int)', range: { startLine: 3, endLine: 5 },
+      signature: 'PaymentService(int)', parameterTypes: ['int'], parameterTypesComplete: true, range: { startLine: 3, endLine: 5 },
     }
     const withConstructor = { ...file, declarations: [...file.declarations, constructor] }
     const [matched] = mapJavaCoverageToDeclarations(coverage('<init>', '(I)V'), [withConstructor])
