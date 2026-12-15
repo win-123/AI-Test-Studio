@@ -1033,6 +1033,7 @@ function UiAutomationWorkspace(): ReactNode {
   ], null, 2))
   const [runs, setRuns] = useState<UiRun[]>([])
   const [selectedRunDetail, setSelectedRunDetail] = useState<UiRun | null>(null)
+  const [focusedFailureStepId, setFocusedFailureStepId] = useState('')
   const [agents, setAgents] = useState<Array<{ id: string; provider: string; model: string; status: string }>>([])
   const [agentId, setAgentId] = useState('')
   const [generationInstruction, setGenerationInstruction] = useState('根据场景描述生成可重复执行的 UI 测试步骤，覆盖主要成功路径和关键校验。')
@@ -1097,6 +1098,7 @@ function UiAutomationWorkspace(): ReactNode {
 
   useEffect(() => {
     setSelectedRunDetail(null)
+    setFocusedFailureStepId('')
     if (!projectId) { setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId(''); return }
     let alive = true
     setScenarios([]); setAssets([]); setRuns([]); setScenarioId(''); setSelectedAssetRevisionId('')
@@ -1420,9 +1422,11 @@ function UiAutomationWorkspace(): ReactNode {
                 || (kind === 'assert' && (step.assertion as Record<string, unknown> | undefined)?.operator !== 'url_matches')
               const locator = step.locator && typeof step.locator === 'object' ? step.locator as Record<string, unknown> : {}
               const assertion = step.assertion && typeof step.assertion === 'object' ? step.assertion as Record<string, unknown> : {}
-              return <article className={css.historyItem} key={String(step.id ?? index)} style={{ display: 'block', marginBottom: 12 }}>
+              const focused = focusedFailureStepId !== '' && focusedFailureStepId === String(step.id ?? '')
+              return <article className={`${css.historyItem} ${focused ? css.stepFocused : ''}`} key={String(step.id ?? index)} style={{ display: 'block', marginBottom: 12 }}>
                 <div className={css.apiActions}>
                   <strong>步骤 {index + 1} · {String(step.id ?? '缺少 ID')}</strong>
+                  {focused && <span className={css.executionFailed}>本次失败步骤</span>}
                   <button className={css.secondaryButton} type="button" disabled={index === 0} onClick={() => moveEditableStep(index, -1)}>上移</button>
                   <button className={css.secondaryButton} type="button" disabled={index === editableSteps.length - 1} onClick={() => moveEditableStep(index, 1)}>下移</button>
                   <button className={css.secondaryButton} type="button" onClick={() => removeEditableStep(index)}>删除</button>
@@ -1491,9 +1495,47 @@ function UiAutomationWorkspace(): ReactNode {
         ))}
       </section>
       {selectedRunDetail && <section className={css.panelCard}>
-        <div className={css.panelTitle}><h2>执行详情 · {selectedRunDetail.id}</h2><button className={css.secondaryButton} type="button" onClick={() => setSelectedRunDetail(null)}>关闭</button></div>
-        <div className={css.apiStatus}>{selectedRunDetail.status} · {selectedRunDetail.passed}/{selectedRunDetail.total} 通过 · {selectedRunDetail.failed} 失败 · {selectedRunDetail.durationMs} ms</div>
-        <pre>{JSON.stringify(selectedRunDetail.events ?? [], null, 2)}</pre>
+        <div className={css.panelTitle}><h2>执行详情 · {selectedRunDetail.id}</h2><button className={css.secondaryButton} type="button" onClick={() => { setSelectedRunDetail(null); setFocusedFailureStepId('') }}>关闭</button></div>
+        <div className={css.performanceMetricGrid}>
+          <article><small>执行状态</small><strong>{selectedRunDetail.status}</strong></article>
+          <article><small>步骤通过</small><strong>{selectedRunDetail.passed}/{selectedRunDetail.total}</strong></article>
+          <article><small>失败步骤</small><strong>{selectedRunDetail.failed}</strong></article>
+          <article><small>总耗时</small><strong>{selectedRunDetail.durationMs} ms</strong></article>
+        </div>
+        <p className={css.apiStatus}>{selectedRunDetail.message}</p>
+        <div className={css.panelTitle}><h3>步骤执行时间线</h3><span>{(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).length} EVENTS</span></div>
+        {(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).length === 0
+          ? <div className={css.apiEmpty}>此执行记录没有可展示的步骤事件。</div>
+          : <div className={css.performanceHistoryList}>{(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).map((event, eventIndex) => {
+            const stepId = typeof event.stepId === 'string' ? event.stepId : ''
+            const eventType = String(event.type)
+            const failed = eventType === 'step_failed'
+            const cancelled = eventType === 'step_cancelled'
+            const startedAt = typeof event.startedAt === 'string' ? event.startedAt : ''
+            const completedAt = typeof event.completedAt === 'string' ? event.completedAt : ''
+            const duration = typeof event.durationMs === 'number' ? event.durationMs : null
+            const stepIndex = typeof event.index === 'number' ? event.index + 1 : eventIndex + 1
+            return <article className={css.executionEvent} key={`${stepId || eventIndex}-${eventType}-${eventIndex}`}>
+              <div className={css.executionEventHeading}>
+                <strong>步骤 {stepIndex} · {String(event.kind ?? 'step')} · {stepId || '未知 ID'}</strong>
+                <span className={failed ? css.executionFailed : cancelled ? css.executionCancelled : eventType === 'step_passed' ? css.executionPassed : ''}>{failed ? '失败' : cancelled ? '已取消' : eventType === 'step_passed' ? '通过' : '开始'}</span>
+              </div>
+              <div className={css.executionEventMeta}>{duration === null ? '执行中' : `${duration} ms`}{startedAt ? ` · ${new Date(startedAt).toLocaleTimeString()}` : ''}{completedAt ? ` – ${new Date(completedAt).toLocaleTimeString()}` : ''}</div>
+              {typeof event.message === 'string' && <p className={css.executionFailureMessage}>{event.message}</p>}
+              {failed && stepId && <button className={css.secondaryButton} type="button" onClick={() => {
+                const currentSteps = readEditableSteps()
+                const foundIndex = currentSteps?.findIndex(step => step.id === stepId) ?? -1
+                if (foundIndex < 0) {
+                  setMessage(`失败步骤 ${stepId} 不在当前编辑版本中。请先切换到执行时使用的资产版本，再定位修复。`)
+                  return
+                }
+                setFocusedFailureStepId(stepId)
+                setMessage(`已定位到失败步骤 ${foundIndex + 1}：${String(currentSteps?.[foundIndex]?.title ?? stepId)}。修复后请保存为新草稿版本。`)
+              }}>在当前编辑器定位此步骤</button>}
+            </article>
+          })}</div>}
+        <div className={css.panelTitle}><h3>执行证据</h3><span>{selectedRunDetail.evidence.length} FILES</span></div>
+        <div className={css.evidenceLinks}>{selectedRunDetail.evidence.length === 0 ? '没有截图或 Trace 证据。' : selectedRunDetail.evidence.map(item => <a key={`${item.kind}-${item.path}`} href={'/api/test-studio/ui-automation/evidence?runId=' + encodeURIComponent(selectedRunDetail.id) + '&path=' + encodeURIComponent(item.path)} target="_blank" rel="noreferrer">{item.kind === 'screenshot' ? '查看截图' : item.kind === 'trace' ? '下载 Trace' : item.kind} · {item.path}</a>)}</div>
       </section>}
       <section className={css.hostPolicy}><div><strong>执行安全策略</strong><p>仅批准版本可运行。Host 按 AI_TEST_STUDIO_ALLOWED_ORIGINS 拦截未授权请求与 WebSocket；HTTP 目标还需要显式启用 AI_TEST_STUDIO_ALLOW_HTTP=true。</p><p>{browserStatus.message}</p></div><span>{browserStatus.available ? 'Chromium ready' : 'Browser setup required'}</span></section>
     </div>
