@@ -81,6 +81,20 @@ describe('analyzeJavaFieldReferenceFlow', () => {
     expect(result.reads.links).toEqual([])
   })
 
+  it('does not suppress a separate access with the same owner, receiver, and field name', () => {
+    const result = analyzeJavaFieldReferenceFlow(
+      [makeSource([], true)],
+      [{ ...write(), id: 'assignment->valid-second-access' }],
+      [access({ id: 'valid-second-access' })],
+    )
+    expect(result.diagnostics).toMatchObject([{ accessId: 'missing-access' }])
+    expect(result.writes).toHaveLength(1)
+    expect(result.reads.links).toMatchObject([{
+      writeId: 'assignment->valid-second-access',
+      readId: 'valid-second-access',
+    }])
+  })
+
   it('retains candidate links for a uniquely declared accessible field', () => {
     const result = analyzeJavaFieldReferenceFlow(
       [makeSource(['field-token'])],
