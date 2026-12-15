@@ -76,6 +76,8 @@ export interface JavaDeclaration {
   type: string | null;
   /** Parameter types in declaration order, preserving generic syntax from the parser. */
   parameterTypes?: string[];
+  /** True only when the parser backend explicitly supplied parameter type metadata. */
+  parameterTypesComplete: boolean;
   /** Parameter names from the concrete syntax tree; absent when grammar metadata is incomplete. */
   parameterNames?: string[];
   /** Annotation text attached to each parameter, aligned with parameterNames. */
@@ -297,6 +299,7 @@ export function parseJavaSource(
         id, kind: node.kind as JavaDeclaration['kind'], name: node.name, ownerId,
         qualifiedName, signature, type: node.type ?? null,
         parameterTypes: [...(node.parameterTypes ?? [])],
+        parameterTypesComplete: node.parameterTypes !== undefined,
         parameterNames: [...(node.parameterNames ?? [])],
         ...(node.parameterAnnotations === undefined ? {} : { parameterAnnotations: node.parameterAnnotations.map(items => [...items]) }),
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
