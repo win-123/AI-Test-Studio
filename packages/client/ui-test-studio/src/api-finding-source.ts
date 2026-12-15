@@ -1,11 +1,11 @@
 import { resolveApiWorkflowStepIndex } from './api-finding-provenance.js'
 
 interface ApiFindingRunIdentity {
-  projectId?: string
-  apiAssetId?: string
-  apiAssetVersion?: number
-  apiWorkflowAssetId?: string
-  apiWorkflowAssetVersion?: number
+  projectId?: string | undefined
+  apiAssetId?: string | undefined
+  apiAssetVersion?: number | undefined
+  apiWorkflowAssetId?: string | undefined
+  apiWorkflowAssetVersion?: number | undefined
 }
 interface ApiFindingWorkflowSnapshot {
   id: string
