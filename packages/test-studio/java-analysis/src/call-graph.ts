@@ -20,6 +20,8 @@ export interface JavaCallGraphEdge {
   targetId: string | null;
   /** Unique arity-compatible target retained when type evidence is insufficient to confirm dispatch. */
   candidateTargetId?: string | null;
+  /** Selected-source runtime override candidates; not a claim that every candidate executes. */
+  dispatchTargetIds?: string[];
   resolution: JavaCallResolution;
   /** Preserves the semantic direction of explicit Java constructor chaining. */
   constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
@@ -534,6 +536,51 @@ function inheritedMethodCandidates(
   return { candidates: staticCompatible.map(item => item.method), inaccessible: inherited.length > 0 && accessible.length === 0, staticMismatch: accessible.length > 0 && staticCompatible.length === 0 };
 }
 
+function runtimeDispatchTargets(
+  target: JavaDeclaration,
+  sources: readonly JavaParsedSource[],
+  byId: Map<string, JavaDeclaration>,
+): string[] {
+  if (target.kind !== 'methodDeclaration' || target.isStatic
+    || target.modifiers.includes('private') || target.modifiers.includes('final')) return [];
+  const baseOwner = target.ownerId ? byId.get(target.ownerId) : undefined;
+  if (!baseOwner) return [];
+  const baseParameters = signatureParameterTypes(target.signature);
+  if (!baseParameters) return [];
+  const baseKey = erasedParameterKey(baseParameters);
+  const isSubtypeOfBase = (candidate: JavaDeclaration): boolean => {
+    const queue = [candidate];
+    const visited = new Set<string>();
+    while (queue.length) {
+      const current = queue.shift()!;
+      if (visited.has(current.id)) continue;
+      visited.add(current.id);
+      for (const parentName of [...(current.superClass ? [current.superClass] : []), ...(current.interfaces ?? [])]) {
+        const parent = sources.flatMap(item => item.declarations).find(declaration =>
+          ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(declaration.kind)
+          && (declaration.qualifiedName === parentName || declaration.name === parentName));
+        if (parent?.id === baseOwner.id) return true;
+        if (parent) queue.push(parent);
+      }
+    }
+    return false;
+  };
+  const result = new Set<string>([target.id]);
+  for (const candidateSource of sources) {
+    for (const type of candidateSource.declarations) {
+      if (!['classDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(type.kind)
+        || type.id === baseOwner.id || !isSubtypeOfBase(type)) continue;
+      for (const method of candidateSource.declarations) {
+        if (method.kind !== 'methodDeclaration' || method.ownerId !== type.id
+          || method.name !== target.name || method.isStatic || method.modifiers.includes('private')) continue;
+        const parameters = signatureParameterTypes(method.signature);
+        if (parameters && erasedParameterKey(parameters) === baseKey) result.add(method.id);
+      }
+    }
+  }
+  return [...result];
+}
+
 function selectMethodOverload(call: JavaCallSite, candidates: JavaDeclaration[], source: JavaParsedSource, sources: readonly JavaParsedSource[]): JavaDeclaration[] {
   if (candidates.length < 2) return candidates;
   const scores = candidates.map(candidate => constructorConversionScore(call, candidate, source, sources));
@@ -725,9 +772,13 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       const resolution: JavaCallResolution = reason === 'ambiguous-type-receiver' || candidates.length > 1 ? 'ambiguous'
         : candidates.length === 1 && reason !== 'insufficient-argument-type-information' ? 'resolved' : 'unresolved';
       const target = resolution === 'resolved' ? candidates[0] : undefined;
+      const dispatchTargets = target && call.kind === 'methodInvocation'
+        && call.receiver !== 'super' && !call.receiver?.trim().match(/^[A-Z][A-Za-z0-9_$]*(?:\\.[A-Z][A-Za-z0-9_$]*)*$/)
+        ? runtimeDispatchTargets(target, sources, byId) : [];
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,
         targetId: target?.id ?? null,
+        ...(dispatchTargets.length > 1 ? { dispatchTargetIds: dispatchTargets } : {}),
         ...(resolution === 'unresolved' && reason === 'insufficient-argument-type-information' && candidates.length === 1
           ? { candidateTargetId: candidates[0]?.id ?? null } : {}),
         resolution, reason,
