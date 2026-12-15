@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { JavaFieldAccessFact } from '../src/field-access-flow.js'
 import type { JavaParsedSource } from '../src/parser.js'
 import type { JavaObjectInstanceFact } from '../src/object-instance-flow.js'
-import { traceJavaFieldReferenceWrites } from '../src/field-reference-flow.js'
+import { analyzeJavaFieldReferenceWriteConflicts, traceJavaFieldReferenceWrites } from '../src/field-reference-flow.js'
 
 const source: JavaParsedSource = {
   path: 'src/OrderService.java',
@@ -129,5 +129,71 @@ describe('traceJavaFieldReferenceWrites', () => {
     expect(traceJavaFieldReferenceWrites([source], [{
       ...fieldAccess, access: 'read',
     }], [instance])).toEqual([])
+  })
+})
+
+
+describe('analyzeJavaFieldReferenceWriteConflicts', () => {
+  const candidate = (id: string, declarationId: string): import('../src/field-reference-flow.js').JavaFieldReferenceWrite => ({
+    id,
+    sourcePath: source.path,
+    declarationId,
+    methodQualifiedName: 'com.acme.OrderService.' + declarationId,
+    ownerQualifiedName: 'com.acme.OrderService',
+    receiverExpression: 'this',
+    fieldName: 'auditService',
+    sourceVariable: 'service',
+    sourceAllocationSiteId: 'allocation-' + id,
+    objectIdentity: 'allocation-site-only',
+    writeLine: 5,
+    writeStartOffset: 40,
+    writeEndOffset: 75,
+    supersession: 'none-observed',
+    confidence: 'candidate',
+    evidence: 'simple-local-reference-assignment-and-live-allocation-binding',
+    limitations: ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved'],
+  })
+
+  it('reports constructor and method writers without claiming runtime order', () => {
+    const declarations = [
+      ...source.declarations,
+      {
+        id: 'ctor-order', kind: 'constructorDeclaration' as const, name: 'OrderService',
+        ownerId: 'class-order', qualifiedName: 'com.acme.OrderService.OrderService',
+        signature: '()', type: null, modifiers: [], annotations: [], isStatic: false,
+        isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 0, endOffset: 20, startLine: 1, endLine: 2 },
+      },
+    ]
+    const conflicts = analyzeJavaFieldReferenceWriteConflicts([
+      { ...source, declarations },
+    ], [candidate('ctor-write', 'ctor-order'), candidate('method-write', 'method-store')])
+    expect(conflicts).toMatchObject([{
+      ownerQualifiedName: 'com.acme.OrderService',
+      fieldName: 'auditService',
+      writerDeclarationIds: ['ctor-order', 'method-store'],
+      writerKinds: ['constructor', 'method'],
+      kind: 'constructor-and-method-writes',
+      confidence: 'candidate',
+      limitation: 'cross-method-invocation-order-and-control-flow-unresolved',
+    }])
+  })
+
+  it('does not report a conflict for a single writer declaration', () => {
+    expect(analyzeJavaFieldReferenceWriteConflicts([source], [
+      candidate('write-a', 'method-store'),
+      candidate('write-b', 'method-store'),
+    ])).toEqual([])
+  })
+
+  it('keeps different owners and fields in separate conflict groups', () => {
+    expect(analyzeJavaFieldReferenceWriteConflicts([source], [
+      candidate('write-a', 'method-store'),
+      candidate('write-b', 'method-replace'),
+    ])).toHaveLength(1)
+    expect(analyzeJavaFieldReferenceWriteConflicts([source], [
+      candidate('write-a', 'method-store'),
+      { ...candidate('write-b', 'method-replace'), fieldName: 'repository' },
+    ])).toEqual([])
   })
 })
