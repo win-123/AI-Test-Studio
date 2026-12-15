@@ -186,6 +186,54 @@ describe('analyzeJavaFieldReferenceReads', () => {
     }])
   })
 
+
+  it('classifies overloaded constructors as alternative initialization candidates', () => {
+    const constructor = (id: string, signature: string) => ({
+      id, kind: 'constructorDeclaration' as const, name: 'OrderService',
+      ownerId: 'class-order', qualifiedName: 'com.acme.OrderService.OrderService' + signature,
+      signature, type: null, modifiers: [], annotations: [], isStatic: false,
+      isAbstract: false, isDefault: false, isVarargs: false,
+      range: { startOffset: 0, endOffset: 20, startLine: 1, endLine: 2 },
+    })
+    const parsed = {
+      ...source(),
+      declarations: [...source().declarations, constructor('ctor-empty', '()'), constructor('ctor-service', '(AuditService)')],
+    }
+    const result = analyzeJavaFieldReferenceReads([parsed], [
+      write({ id: 'ctor-write-a', declarationId: 'ctor-empty' }),
+      write({ id: 'ctor-write-b', declarationId: 'ctor-service', sourceAllocationSiteId: 'second-site' }),
+    ], [read()])
+    expect(result.unresolved).toMatchObject([{
+      candidateWriteIds: ['ctor-write-a', 'ctor-write-b'],
+      candidateWriterDeclarationIds: ['ctor-empty', 'ctor-service'],
+      candidateWriterKinds: ['constructor', 'constructor'],
+      writerGroupKind: 'constructor-overloads',
+      conflictId: 'com.acme.OrderService#auditService:ctor-empty|ctor-service',
+      reason: 'multiple-candidate-writers',
+    }])
+  })
+
+  it('classifies constructor initialization combined with a method write', () => {
+    const ctor = {
+      id: 'ctor-order', kind: 'constructorDeclaration' as const, name: 'OrderService',
+      ownerId: 'class-order', qualifiedName: 'com.acme.OrderService.OrderService',
+      signature: '()', type: null, modifiers: [], annotations: [], isStatic: false,
+      isAbstract: false, isDefault: false, isVarargs: false,
+      range: { startOffset: 0, endOffset: 20, startLine: 1, endLine: 2 },
+    }
+    const result = analyzeJavaFieldReferenceReads([{
+      ...source(), declarations: [...source().declarations, ctor],
+    }], [
+      write({ id: 'ctor-write', declarationId: 'ctor-order' }),
+      write({ id: 'method-write', declarationId: 'store' }),
+    ], [read()])
+    expect(result.unresolved).toMatchObject([{
+      candidateWriterKinds: ['constructor', 'method'],
+      writerGroupKind: 'constructor-and-method-writes',
+      conflictId: 'com.acme.OrderService#auditService:ctor-order|store',
+    }])
+  })
+
   it('reports static field reads as unsupported', () => {
     const result = analyzeJavaFieldReferenceReads([source(['static'])], [write()], [read()])
     expect(result.unresolved).toMatchObject([{
