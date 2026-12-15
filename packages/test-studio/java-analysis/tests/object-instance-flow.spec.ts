@@ -85,6 +85,40 @@ describe('traceJavaObjectInstanceFacts', () => {
     ])
   })
 
+
+  it('accepts a constructor allocation assignable to a resolved superclass', () => {
+    const polymorphic = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'base-service', kind: 'classDeclaration' as const, name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+        },
+        {
+          id: 'child-service', kind: 'classDeclaration' as const, name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          superClass: 'BaseService',
+          range: { startOffset: 310, endOffset: 400, startLine: 21, endLine: 27 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'ChildService' }],
+      dataFlowFacts: [{
+        ...source.dataFlowFacts![0]!,
+        expression: 'service = new ChildService()',
+        declaredType: 'BaseService',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([polymorphic])).toMatchObject([{
+      variableName: 'service',
+      declaredType: 'BaseService',
+      allocatedType: 'ChildService',
+      bindingKind: 'allocation',
+    }])
+  })
+
   it('tracks a simple local alias and expires it when the target is reassigned', () => {
     const withAliasAndReassignment = {
       ...source,
