@@ -1,5 +1,6 @@
 import { realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { createJavaSourceFingerprint } from './java-source-fingerprint.js'
 import {
   buildJavaCallGraph,
   loadJavaSourceWorkspace,
@@ -132,6 +133,7 @@ export async function handleJavaAnalysisRequest(
     const result = {
       projectId: project.id,
       parser: { id: parserBackend.id, grammarVersion: parserBackend.grammarVersion },
+      sourceFingerprint: createJavaSourceFingerprint(workspace.sources),
       files: parsedSources,
       diagnostics: workspace.diagnostics,
       totalBytes: workspace.totalBytes,
