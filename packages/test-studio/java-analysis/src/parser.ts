@@ -217,7 +217,7 @@ export function parseJavaSource(
 
   let visited = 0;
   let stopped = false;
-  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, callerId: string | null, parentRange: JavaSourceRange | null): void => {
+  const visit = (node: JavaSyntaxNode, depth: number, ownerId: string | null, ownerName: string, callerId: string | null, parentRange: JavaSourceRange | null, suppressDeclarations = false): void => {
     if (stopped) return;
     visited += 1;
     if (visited > maxNodes) {
@@ -288,7 +288,7 @@ export function parseJavaSource(
     let nextOwnerId = ownerId;
     let nextOwnerName = ownerName;
     let nextCallerId = callerId;
-    if (DECLARATION_KINDS.has(node.kind)) {
+    if (DECLARATION_KINDS.has(node.kind) && !suppressDeclarations) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Declaration node ${node.kind} has no name`, range: node.range });
         stopped = true;
@@ -353,7 +353,10 @@ export function parseJavaSource(
         range: node.range,
       });
     }
-    for (const child of node.children ?? []) visit(child, depth + 1, nextOwnerId, nextOwnerName, nextCallerId, node.range);
+    const anonymousBody = node.kind === 'other' && node.syntaxType === 'anonymous_class_body';
+    for (const child of node.children ?? []) visit(child, depth + 1,
+      anonymousBody ? null : nextOwnerId, anonymousBody ? '' : nextOwnerName,
+      anonymousBody ? null : nextCallerId, node.range, suppressDeclarations || anonymousBody);
   };
   visit(root, 0, null, '', null, null);
   return result;
