@@ -1046,6 +1046,7 @@ function UiAutomationWorkspace(): ReactNode {
   const [message, setMessage] = useState('选择项目和 UI 场景，创建可审核的 Playwright 测试资产。')
   const [busy, setBusy] = useState(false)
   const [running, setRunning] = useState(false)
+  const [activeRunId, setActiveRunId] = useState('')
   const executionController = useRef<AbortController | null>(null)
   const selectedAsset = assets.find(asset => asset.id === selectedAssetRevisionId && asset.scenarioId === scenarioId)
   const selectedScenario = scenarios.find(scenario => scenario.id === scenarioId)
@@ -1280,12 +1281,14 @@ function UiAutomationWorkspace(): ReactNode {
   const executeAsset = async () => {
     if (!selectedAsset) return
     const controller = new AbortController()
+    const runId = 'uir-' + crypto.randomUUID()
     executionController.current = controller
+    setActiveRunId(runId)
     setBusy(true); setRunning(true)
     try {
       const response = await fetch('/api/test-studio/ui-automation/execute', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ assetRevisionId: selectedAsset.id, captureTrace }),
+        body: JSON.stringify({ assetRevisionId: selectedAsset.id, captureTrace, runId }),
         signal: controller.signal,
       })
       const result = await response.json()
@@ -1293,6 +1296,7 @@ function UiAutomationWorkspace(): ReactNode {
       const run = result.run as UiRun
       setRuns(previous => [run, ...previous.filter(item => item.id !== run.id)].slice(0, 100))
       setMessage('执行完成：' + run.status + '，通过 ' + run.passed + '/' + run.total + '，失败 ' + run.failed + '。')
+      setSelectedRunDetail(run)
     } catch (error) {
       setMessage(error instanceof Error && error.name === 'AbortError' ? '已请求取消执行；Host 正在清理浏览器并保存取消状态。' : error instanceof Error ? error.message : String(error))
       if (controller.signal.aborted && projectId) {
@@ -1300,7 +1304,23 @@ function UiAutomationWorkspace(): ReactNode {
       }
     } finally {
       if (executionController.current === controller) executionController.current = null
+      setActiveRunId('')
       setRunning(false); setBusy(false)
+    }
+  }
+
+  const cancelExecution = async () => {
+    if (!projectId || !activeRunId || !running) return
+    try {
+      const response = await fetch('/api/test-studio/ui-automation/runs/cancel', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, runId: activeRunId }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? '请求取消 UI 自动化任务失败')
+      setMessage('已向 Host 提交取消请求，正在等待浏览器清理并保存最终执行记录…')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -1351,7 +1371,7 @@ function UiAutomationWorkspace(): ReactNode {
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('in_review')}>提交审核</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('approved')}>审核通过</button>
             {running
-              ? <button className={css.secondaryButton} type="button" onClick={() => executionController.current?.abort()}>取消执行</button>
+              ? <button className={css.secondaryButton} type="button" disabled={!activeRunId} onClick={() => void cancelExecution()}>取消执行</button>
               : <button className={css.primaryButton} type="button" disabled={busy || !browserStatus.available || !selectedAsset || selectedAsset.reviewStatus !== 'approved' || !selectedProject?.workspacePath} onClick={() => void executeAsset()}>运行 Playwright</button>}
           </div>
           <div className={css.apiStatus}>{message}</div>
