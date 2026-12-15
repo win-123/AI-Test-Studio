@@ -37,8 +37,9 @@ describe('traceJavaCrossMethodDataFlows', () => {
       sourcePath: 'OrderService.java',
       startLine: 18,
       endLine: 18,
-      confidence: 'resolved',
+      confidence: 'candidate',
       evidence: 'call-argument-and-target-method-syntax',
+      limitation: 'parameter-shadowing-and-lexical-scope-unresolved',
     }])
   })
 
@@ -47,6 +48,8 @@ describe('traceJavaCrossMethodDataFlows', () => {
     const unrelated = { ...relation, declarationId: 'other-service' }
     const wrongParameter = { ...relation, sourceIdentifiers: ['customerId'] }
     expect(traceJavaCrossMethodDataFlows([candidate], [unrelated, wrongParameter])).toEqual([])
-    expect(traceJavaCrossMethodDataFlows([candidate], [relation])[0]?.confidence).toBe('candidate')
+    expect(traceJavaCrossMethodDataFlows([candidate], [relation])[0]).toMatchObject({
+      confidence: 'candidate', limitation: 'parameter-shadowing-and-lexical-scope-unresolved',
+    })
   })
 })
