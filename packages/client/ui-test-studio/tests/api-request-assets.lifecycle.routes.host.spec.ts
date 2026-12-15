@@ -808,6 +808,59 @@ describe('API request asset lifecycle HTTP routes', () => {
     )
     expect((await workflowHistory.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
   })
+  it('journals a failed request-asset deletion compensation and restores the before-image after restart', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Delete repair journal project' })).status).toBe(200)
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, 'https://example.test/delete-repair')],
+    })).status).toBe(200)
+    const firstMutation = pool.mutationCount
+    pool.failOnMutationNumbers.add(firstMutation + 1)
+    pool.failOnMutationNumbers.add(firstMutation + 2)
+    const deletion = await call('/api/test-studio/api-request-assets', { projectId, id: assetId, expectedVersion: 1 }, 'DELETE')
+    expect(deletion.status).not.toBe(200)
+    expect(await deletion.json()).toMatchObject({ error: expect.stringContaining('rollback was incomplete') })
+    await close()
+    const reopened = await mountedRoutes(pool)
+    const current = await reopened.call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { assets: Array<{ id: string; version: number }> }).assets)
+      .toEqual([expect.objectContaining({ id: assetId, version: 1 })])
+    const history = await reopened.call(`/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET')
+    expect(history.status).toBe(200)
+    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+  })
+
+  it('journals a failed workflow deletion compensation and restores the before-image after restart', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Workflow delete repair project' })).status).toBe(200)
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, 'https://example.test/workflow-delete-repair')],
+    })).status).toBe(200)
+    const created = await call('/api/test-studio/api-workflows', {
+      projectId, name: 'Delete repair workflow',
+      steps: [{ id: assetId, method: 'GET', url: 'https://example.test/workflow-delete-repair' }], expectedVersion: 0,
+    })
+    expect(created.status).toBe(200)
+    const workflowId = (await created.json() as { workflow: { id: string } }).workflow.id
+    const firstMutation = pool.mutationCount
+    pool.failOnMutationNumbers.add(firstMutation + 1)
+    pool.failOnMutationNumbers.add(firstMutation + 2)
+    const deletion = await call('/api/test-studio/api-workflows', { projectId, id: workflowId }, 'DELETE')
+    expect(deletion.status).not.toBe(200)
+    expect(await deletion.json()).toMatchObject({ error: expect.stringContaining('rollback was incomplete') })
+    await close()
+    const reopened = await mountedRoutes(pool)
+    const current = await reopened.call(`/api/test-studio/api-workflows?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { workflows: Array<{ id: string; version: number }> }).workflows)
+      .toEqual([expect.objectContaining({ id: workflowId, version: 1 })])
+    const history = await reopened.call(`/api/test-studio/api-workflows?projectId=${projectId}&assetId=${workflowId}`, undefined, 'GET')
+    expect(history.status).toBe(200)
+    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+  })
   it('blocks further mutations when both durable repair-journal writes fail', async () => {
     const pool = new MemoryMediaPool()
     const { call } = await mountedRoutes(pool)
