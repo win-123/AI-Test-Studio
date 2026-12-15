@@ -347,6 +347,8 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
         ...(count === undefined ? {} : { argumentCount: count }),
         ...(hints === undefined ? {} : { argumentTypes: hints }),
         ...(expressions === undefined ? {} : { argumentExpressions: expressions }),
+        // Preserve nested calls inside constructor arguments (for example super(factory())).
+        children: mapChildren(node, utf8Offsets),
       }];
     }
     return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
