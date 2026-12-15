@@ -2791,7 +2791,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <div className={css.panelTitle}><h2>Java 源码分析</h2><span>STATIC ANALYSIS · LOCAL ONLY</span></div>
       <p>分析器只读取授权工作区内指定的 .java 文件，不运行 Maven / Gradle，不执行项目代码。路径必须是工作区相对路径；单次最多 100 个文件。</p>
       <div className={css.editorGrid}>
-        <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+        <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} onChange={event => { setProjectId(event.target.value); setResult(null); setClassVerification(null); setClassVerificationStatus('项目已切换，请重新执行 class 文件核验。') }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
         <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== '' || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
         <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder="src/main/java/com/example/OrderController.java" /></div>
       </div>
@@ -2802,7 +2802,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <p>导入测试执行后生成的 JaCoCo XML。报告会关联到当前测试项目并保存在本地项目数据中；静态源码分析不等于运行覆盖率。注意：标准 XML 导入本身不能证明报告对应当前源码或构建产物，除非另有可验证的构建身份；当前版本会将这两项身份明确标记为未验证。</p>
       <div className={css.editorGrid}>
         <div className={css.editorField}><label>导入 JaCoCo XML（最大 20 MiB）</label><input type="file" aria-label="导入 JaCoCo XML（最大 20 MiB）" accept=".xml,application/xml,text/xml" disabled={busy || !projectId} onChange={event => void importCoverage(event)} /></div>
-        <div className={css.editorField}><label>已关联报告</label><select value={selectedCoverage?.id ?? ''} onChange={event => setSelectedCoverage(coverageReports.find(item => item.id === event.target.value) ?? null)}><option value="">选择已导入报告</option>{coverageReports.map(item => <option key={item.id} value={item.id}>{item.reportName} · {new Date(item.importedAt).toLocaleString()}</option>)}</select></div>
+        <div className={css.editorField}><label>已关联报告</label><select value={selectedCoverage?.id ?? ''} onChange={event => { setSelectedCoverage(coverageReports.find(item => item.id === event.target.value) ?? null); setClassVerification(null); setClassVerificationStatus('报告已切换，请重新执行 class 文件核验。') }}><option value="">选择已导入报告</option>{coverageReports.map(item => <option key={item.id} value={item.id}>{item.reportName} · {new Date(item.importedAt).toLocaleString()}</option>)}</select></div>
       </div>
       <p className={css.apiStatus}>{coverageStatus}</p>
       {selectedCoverage && <>
@@ -2814,7 +2814,7 @@ function JavaAnalysisWorkspace(): ReactNode {
         {classVerification && <>
           <p className={css.apiStatus}>本次扫描：{classVerification.buildDirectory} · class 文件 {classVerification.classFileCount} 个 · {classVerification.totalBytes.toLocaleString()} bytes · 匹配 {classVerification.summary.matched} · 缺少 class ID {classVerification.summary.missingClassId} · 缺少 class 文件 {classVerification.summary.missingClassFile} · 重复歧义 {classVerification.summary.ambiguous} · ID 不匹配 {classVerification.summary.mismatched}</p>
           <p className={css.apiStatus} role="note">核验级别：bytecode identity only。报告指纹：{classVerification.reportFingerprint ?? '不可用'}。源码身份和构建身份仍未验证；切换报告、项目或目录后需要重新核验。</p>
-          <div className={css.tableWrap}><table><thead><tr><th>类</th><th>状态</th><th>JaCoCo class ID</th><th>class 文件路径</th><th>class SHA-256</th></tr></thead><tbody>
+          <div><table><thead><tr><th>类</th><th>状态</th><th>JaCoCo class ID</th><th>class 文件路径</th><th>class SHA-256</th></tr></thead><tbody>
             {classVerification.matches.map((item, index) => <tr key={item.className + ':' + index}><td>{item.className}</td><td>{({ matched: '匹配', 'missing-class-id': '报告缺少 ID', 'missing-class-file': '缺少 class 文件', 'ambiguous-class-file': '重复类歧义', 'class-id-mismatch': 'ID 不匹配' } as const)[item.status]}</td><td>{item.reportClassId ?? '—'}</td><td>{item.paths.join(', ') || '—'}</td><td>{item.classFileSha256 ?? '—'}</td></tr>)}
           </tbody></table></div>
           {classVerification.diagnostics.length > 0 && <div className={css.apiStatus}>扫描诊断：{classVerification.diagnostics.map(item => `${item.path}: ${item.reason}`).join('；')}</div>}
