@@ -50,6 +50,8 @@ export interface JavaSyntaxNode {
   argumentExpressions?: string[];
   /** Exact identifier range for method/constructor names when exposed by the CST. */
   nameRange?: JavaSourceRange;
+  /** Constructor-body placement evidence supplied by the concrete syntax tree. */
+  constructorInvocationPosition?: 'first' | 'not-first';
   /** Original Tree-sitter node kind and source text for selected statement/expression nodes. */
   syntaxType?: string;
   syntaxText?: string;
@@ -121,8 +123,6 @@ export interface JavaCallSite {
   argumentTypes?: (string | null)[];
   /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
   argumentExpressions?: string[];
-  /** Constructor-body placement evidence supplied by the concrete syntax tree. */
-  constructorInvocationPosition?: 'first' | 'not-first';
   /** Exact identifier range for the invoked/constructed name when exposed by the CST. */
   nameRange?: JavaSourceRange;
   range: JavaSourceRange;
