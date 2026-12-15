@@ -104,3 +104,60 @@ export function traceJavaFieldReferenceWrites(
   }
   return output
 }
+
+
+export interface JavaFieldReferenceWriteConflict {
+  id: string
+  ownerQualifiedName: string
+  fieldName: string
+  writerDeclarationIds: string[]
+  writerKinds: ('constructor' | 'method' | 'unknown')[]
+  candidateWriteIds: string[]
+  kind: 'constructor-and-method-writes' | 'multiple-writer-methods'
+  confidence: 'candidate'
+  limitation: 'cross-method-invocation-order-and-control-flow-unresolved'
+}
+
+/**
+ * Report fields with candidate writes from multiple declarations.
+ * This describes a static conflict surface, not a claim that every writer
+ * executes or that any particular write wins at runtime.
+ */
+export function analyzeJavaFieldReferenceWriteConflicts(
+  sources: readonly JavaParsedSource[],
+  writes: readonly JavaFieldReferenceWrite[],
+): JavaFieldReferenceWriteConflict[] {
+  const declarations = new Map(sources.flatMap(source => source.declarations).map(item => [item.id, item]))
+  const groups = new Map<string, JavaFieldReferenceWrite[]>()
+  for (const write of writes) {
+    const key = write.ownerQualifiedName + '#' + write.fieldName
+    const group = groups.get(key) ?? []
+    group.push(write)
+    groups.set(key, group)
+  }
+
+  const conflicts: JavaFieldReferenceWriteConflict[] = []
+  for (const group of groups.values()) {
+    const writers = [...new Map(group.map(write => [write.declarationId, write])).values()]
+    if (writers.length < 2) continue
+    const writerKinds = writers.map(write => {
+      const declaration = declarations.get(write.declarationId)
+      return declaration?.kind === 'constructorDeclaration' ? 'constructor' as const
+        : declaration?.kind === 'methodDeclaration' ? 'method' as const : 'unknown' as const
+    })
+    const hasConstructor = writerKinds.includes('constructor')
+    const hasMethod = writerKinds.includes('method')
+    conflicts.push({
+      id: writers[0]!.ownerQualifiedName + '#' + writers[0]!.fieldName + ':' + writers.map(item => item.declarationId).sort().join('|'),
+      ownerQualifiedName: writers[0]!.ownerQualifiedName,
+      fieldName: writers[0]!.fieldName,
+      writerDeclarationIds: writers.map(item => item.declarationId).sort(),
+      writerKinds,
+      candidateWriteIds: group.map(item => item.id).sort(),
+      kind: hasConstructor && hasMethod ? 'constructor-and-method-writes' : 'multiple-writer-methods',
+      confidence: 'candidate',
+      limitation: 'cross-method-invocation-order-and-control-flow-unresolved',
+    })
+  }
+  return conflicts
+}
