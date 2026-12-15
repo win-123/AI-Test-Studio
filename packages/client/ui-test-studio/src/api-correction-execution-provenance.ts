@@ -6,9 +6,9 @@ export interface ApiCorrectionExecutionProvenance {
 
 interface CorrectionAssetSource {
   projectId: string
-  derivedFromFindingId?: string
-  derivedFromRequestAssetId?: string
-  derivedFromRequestAssetVersion?: number
+  derivedFromFindingId?: string | undefined
+  derivedFromRequestAssetId?: string | undefined
+  derivedFromRequestAssetVersion?: number | undefined
 }
 
 interface SourceFinding {
@@ -21,7 +21,7 @@ interface SourceFinding {
 
 interface ComparisonExecution {
   id: string
-  projectId?: string
+  projectId?: string | undefined
 }
 
 /**
