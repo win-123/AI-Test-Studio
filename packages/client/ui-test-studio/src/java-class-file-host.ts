@@ -247,6 +247,8 @@ export async function handleJavaClassFileVerificationRequest(
       reportId: report.id,
       reportFingerprint: report.reportFingerprint ?? null,
       buildDirectory: input.relativeDirectory,
+      scannedAt,
+      classInventoryFingerprint,
       classFileCount: scan.classes.length,
       totalBytes: scan.totalBytes,
       diagnostics: scan.diagnostics,
