@@ -763,4 +763,35 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([importingNestedTypes])).toEqual([])
   })
 
+
+  it('does not resolve nested types through static imports until static member import semantics are modeled', () => {
+    const staticSingleImport = {
+      ...source,
+      imports: [{
+        name: 'com.other.Outer.Inner', isStatic: true, isWildcard: false,
+        range: { startOffset: 1, endOffset: 42, startLine: 1, endLine: 1 },
+      }],
+      declarations: [...source.declarations, {
+        id: 'other-outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'other-outer',
+        qualifiedName: 'com.other.Outer.Inner', signature: null, type: null, modifiers: ['static'],
+        annotations: [], isStatic: true, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Inner()', declaredType: 'Inner',
+      }],
+    }
+    const staticWildcardImport = {
+      ...staticSingleImport,
+      imports: [{
+        name: 'com.other.Outer.*', isStatic: true, isWildcard: true,
+        range: { startOffset: 1, endOffset: 40, startLine: 1, endLine: 1 },
+      }],
+    }
+
+    expect(traceJavaObjectInstanceFacts([staticSingleImport])).toEqual([])
+    expect(traceJavaObjectInstanceFacts([staticWildcardImport])).toEqual([])
+  })
+
 })
