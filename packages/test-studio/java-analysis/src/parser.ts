@@ -5,7 +5,7 @@ export type JavaSyntaxKind =
   | 'classDeclaration' | 'interfaceDeclaration' | 'enumDeclaration'
   | 'recordDeclaration' | 'annotationDeclaration' | 'methodDeclaration'
   | 'constructorDeclaration' | 'fieldDeclaration' | 'methodInvocation'
-  | 'objectCreationExpression' | 'methodReference' | 'annotation' | 'other';
+  | 'objectCreationExpression' | 'explicitConstructorInvocation' | 'methodReference' | 'annotation' | 'other';
 
 export interface JavaSourceRange {
   /** UTF-16 offsets, matching JavaScript string indexing. */
@@ -112,7 +112,7 @@ export interface JavaParseDiagnostic {
 
 export interface JavaCallSite {
   id: string;
-  kind: 'methodInvocation' | 'objectCreationExpression';
+  kind: 'methodInvocation' | 'objectCreationExpression' | 'explicitConstructorInvocation';
   callerDeclarationId: string | null;
   name: string;
   receiver: string | null;
@@ -171,7 +171,7 @@ const TYPE_KINDS = new Set<JavaSyntaxKind>([
 const DECLARATION_KINDS = new Set<JavaSyntaxKind>([
   ...TYPE_KINDS, 'methodDeclaration', 'constructorDeclaration', 'fieldDeclaration',
 ]);
-const CALL_SITE_KINDS = new Set<JavaSyntaxKind>(['methodInvocation', 'objectCreationExpression']);
+const CALL_SITE_KINDS = new Set<JavaSyntaxKind>(['methodInvocation', 'objectCreationExpression', 'explicitConstructorInvocation']);
 
 function isCallSiteKind(kind: JavaSyntaxKind): kind is JavaCallSite['kind'] {
   return CALL_SITE_KINDS.has(kind);
@@ -259,7 +259,7 @@ export function parseJavaSource(
       || (parentRange !== null && (node.range.startOffset < parentRange.startOffset || node.range.endOffset > parentRange.endOffset))
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
         'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
-        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'methodReference', 'annotation', 'other'].includes(node.kind)
+        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'explicitConstructorInvocation', 'methodReference', 'annotation', 'other'].includes(node.kind)
       || !validOptionalString(node.name)
       || !validOptionalString(node.type)
       || !validOptionalString(node.receiver)
