@@ -18,6 +18,7 @@ export interface JavaCrossMethodDataFlow {
   endLine: number
   confidence: 'resolved' | 'candidate'
   evidence: 'call-argument-and-target-method-syntax'
+  limitation: 'parameter-shadowing-and-lexical-scope-unresolved'
 }
 
 /**
@@ -57,8 +58,10 @@ export function traceJavaCrossMethodDataFlows(
           sourcePath: relation.sourcePath,
           startLine: relation.startLine,
           endLine: relation.endLine,
-          confidence: flow.confidence,
+          // Identifier matching is lexical; without scope binding a same-name local may shadow the formal parameter.
+          confidence: 'candidate',
           evidence: 'call-argument-and-target-method-syntax',
+          limitation: 'parameter-shadowing-and-lexical-scope-unresolved',
         })
       }
     }
