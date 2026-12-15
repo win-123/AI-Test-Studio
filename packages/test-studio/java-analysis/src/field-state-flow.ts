@@ -4,7 +4,9 @@ export interface JavaFieldStateFlow {
   id: string
   ownerQualifiedName: string
   fieldName: string
+  /** Static allocation-site key; it is not a unique runtime object identity. */
   objectInstanceId?: string
+  objectIdentity?: 'allocation-site-only'
   writerDeclarationId: string
   writerMethod: string
   writerPath: string
@@ -17,7 +19,7 @@ export interface JavaFieldStateFlow {
   confidence: 'candidate'
   ordering: 'not-proven'
   evidence: 'same-owner-and-field-name' | 'same-local-allocation-site-and-field'
-  limitation: 'instance-identity-and-control-flow-unresolved' | 'aliasing-and-control-flow-unresolved'
+  limitation: 'instance-identity-and-control-flow-unresolved' | 'aliasing-and-control-flow-unresolved' | 'allocation-site-may-represent-multiple-runtime-objects'
 }
 
 /**
@@ -57,7 +59,7 @@ export function traceJavaFieldStateFlows(
           id: writer.id + '->' + reader.id,
           ownerQualifiedName: writer.ownerQualifiedName!,
           fieldName: writer.fieldName,
-          ...(instanceScoped ? { objectInstanceId: writer.objectInstanceId } : {}),
+          ...(instanceScoped ? { objectInstanceId: writer.objectInstanceId, objectIdentity: 'allocation-site-only' as const } : {}),
           writerDeclarationId: writer.declarationId,
           writerMethod: writer.methodQualifiedName,
           writerPath: writer.sourcePath,
@@ -70,7 +72,7 @@ export function traceJavaFieldStateFlows(
           confidence: 'candidate',
           ordering: 'not-proven',
           evidence: instanceScoped ? 'same-local-allocation-site-and-field' : 'same-owner-and-field-name',
-          limitation: instanceScoped ? 'aliasing-and-control-flow-unresolved' : 'instance-identity-and-control-flow-unresolved',
+          limitation: instanceScoped ? 'allocation-site-may-represent-multiple-runtime-objects' : 'instance-identity-and-control-flow-unresolved',
         })
         if (result.length >= maxRelations) return result
       }
