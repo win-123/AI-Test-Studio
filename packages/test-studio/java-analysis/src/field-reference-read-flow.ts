@@ -38,6 +38,10 @@ export interface JavaFieldReferenceReadUnresolved {
   ownerQualifiedName: string | null
   fieldName: string
   candidateWriteIds: string[]
+  candidateWriterDeclarationIds: string[]
+  candidateWriterKinds: ('constructor' | 'method' | 'unknown')[]
+  writerGroupKind: 'constructor-overloads' | 'constructor-and-method-writes' | 'multiple-writer-methods' | 'unknown-writer-kinds' | null
+  conflictId: string | null
   reason: JavaFieldReferenceReadUnresolvedReason
   confidence: 'unresolved'
   limitation: 'enclosing-this-instance-identity-and-runtime-write-order-unresolved'
@@ -80,6 +84,10 @@ export function analyzeJavaFieldReferenceReads(
     ) => unresolved.push({
       ...base,
       candidateWriteIds: candidateWriteIds.sort(),
+      candidateWriterDeclarationIds: [],
+      candidateWriterKinds: [],
+      writerGroupKind: null,
+      conflictId: null,
       reason,
       confidence: 'unresolved',
       limitation: 'enclosing-this-instance-identity-and-runtime-write-order-unresolved',
@@ -114,7 +122,35 @@ export function analyzeJavaFieldReferenceReads(
       continue
     }
     if (liveWrites.length !== 1) {
-      report('multiple-candidate-writers', liveWrites.map(write => write.id))
+      const writerIds = [...new Set(liveWrites.map(write => write.declarationId))].sort()
+      const writerKinds = writerIds.map(id => {
+        const declaration = declarations.find(item => item.id === id)
+        return declaration?.kind === 'constructorDeclaration' ? 'constructor' as const
+          : declaration?.kind === 'methodDeclaration' ? 'method' as const : 'unknown' as const
+      })
+      const constructors = writerKinds.filter(kind => kind === 'constructor').length
+      const methods = writerKinds.filter(kind => kind === 'method').length
+      const writerGroupKind = constructors > 1 && methods === 0 ? 'constructor-overloads' as const
+        : constructors > 0 && methods > 0 ? 'constructor-and-method-writes' as const
+          : methods > 1 && constructors === 0 ? 'multiple-writer-methods' as const
+            : 'unknown-writer-kinds' as const
+      const conflictId = read.ownerQualifiedName + '#' + read.fieldName + ':' + writerIds.join('|')
+      unresolved.push({
+        id: 'read-analysis:' + read.id,
+        readId: read.id,
+        sourcePath: read.sourcePath,
+        readerDeclarationId: read.declarationId,
+        ownerQualifiedName: read.ownerQualifiedName,
+        fieldName: read.fieldName,
+        candidateWriteIds: liveWrites.map(write => write.id).sort(),
+        candidateWriterDeclarationIds: writerIds,
+        candidateWriterKinds: writerKinds,
+        writerGroupKind,
+        conflictId,
+        reason: 'multiple-candidate-writers',
+        confidence: 'unresolved',
+        limitation: 'enclosing-this-instance-identity-and-runtime-write-order-unresolved',
+      })
       continue
     }
 
