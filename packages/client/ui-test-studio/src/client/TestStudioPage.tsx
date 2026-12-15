@@ -2742,7 +2742,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       <div className={css.panelTitle}><h2>Java 源码分析</h2><span>STATIC ANALYSIS · LOCAL ONLY</span></div>
       <p>分析器只读取授权工作区内指定的 .java 文件，不运行 Maven / Gradle，不执行项目代码。路径必须是工作区相对路径；单次最多 100 个文件。</p>
       <div className={css.editorGrid}>
-        <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={busy} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+        <div className={css.editorField}><label>测试项目</label><select value={projectId} disabled={busy || savingRecommendationId !== '' || exportingRecommendationId !== ''} onChange={event => { setProjectId(event.target.value); setResult(null) }}><option value="">选择测试项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
         <div className={css.editorField}><label>项目工作区</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={busy || !projectId} onClick={() => void chooseWorkspace()}>选择 / 重新授权工作区</button><span className={css.apiStatus}>{selectedProject?.workspacePath ?? '尚未授权'}</span></div></div>
         <div className={css.editorField}><label>Java 文件相对路径（每行一个）</label><textarea rows={6} spellCheck={false} value={pathsText} onChange={event => setPathsText(event.target.value)} placeholder="src/main/java/com/example/OrderController.java" /></div>
       </div>
