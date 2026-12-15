@@ -2813,7 +2813,7 @@ function JavaAnalysisWorkspace(): ReactNode {
         </div>
         {classVerification && <>
           <p className={css.apiStatus}>本次扫描：{classVerification.buildDirectory} · class 文件 {classVerification.classFileCount} 个 · {classVerification.totalBytes.toLocaleString()} bytes · 匹配 {classVerification.summary.matched} · 缺少 class ID {classVerification.summary.missingClassId} · 缺少 class 文件 {classVerification.summary.missingClassFile} · 重复歧义 {classVerification.summary.ambiguous} · ID 不匹配 {classVerification.summary.mismatched}</p>
-          <p className={css.apiStatus} role="note">核验级别：bytecode identity only。报告指纹：{classVerification.reportFingerprint ?? '不可用'}。源码身份和构建身份仍未验证；切换报告、项目或目录后需要重新核验。</p>
+          <p className={css.apiStatus} role="note">核验级别：bytecode identity only。扫描时间：{new Date(classVerification.scannedAt).toLocaleString()}。编译产物清单 SHA-256：{classVerification.classInventoryFingerprint}。报告指纹：{classVerification.reportFingerprint ?? '不可用'}。源码身份和构建身份仍未验证；文件变化后必须重新扫描。</p>
           <div><table><thead><tr><th>类</th><th>状态</th><th>JaCoCo class ID</th><th>class 文件路径</th><th>class SHA-256</th></tr></thead><tbody>
             {classVerification.matches.map((item, index) => <tr key={item.className + ':' + index}><td>{item.className}</td><td>{({ matched: '匹配', 'missing-class-id': '报告缺少 ID', 'missing-class-file': '缺少 class 文件', 'ambiguous-class-file': '重复类歧义', 'class-id-mismatch': 'ID 不匹配' } as const)[item.status]}</td><td>{item.reportClassId ?? '—'}</td><td>{item.paths.join(', ') || '—'}</td><td>{item.classFileSha256 ?? '—'}</td></tr>)}
           </tbody></table></div>
