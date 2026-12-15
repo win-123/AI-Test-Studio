@@ -252,6 +252,9 @@ export async function handleJavaClassFileVerificationRequest(
             firstLine: method.firstLine,
             status: methodStatus,
             accessFlags: candidates.length === 1 ? candidates[0]!.accessFlags : null,
+            kind: candidates.length === 1 ? candidates[0]!.kind : null,
+            isBridge: candidates.length === 1 ? candidates[0]!.isBridge : null,
+            isSynthetic: candidates.length === 1 ? candidates[0]!.isSynthetic : null,
           }
         }),
       }
