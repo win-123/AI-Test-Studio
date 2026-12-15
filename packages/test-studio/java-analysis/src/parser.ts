@@ -20,6 +20,8 @@ export interface JavaSyntaxNode {
   name?: string | null;
   type?: string;
   parameterTypes?: string[];
+  /** Whether the backend found and fully decoded the formal parameter list. */
+  parameterTypesComplete?: boolean;
   parameterNames?: string[];
   parameterAnnotations?: string[][];
   modifiers?: string[];
@@ -252,6 +254,7 @@ export function parseJavaSource(
       || !validOptionalTypeHints(node.argumentTypes)
       || !validOptionalStringArray(node.argumentExpressions)
       || !validStringArray(node.parameterTypes)
+      || !validOptionalBoolean(node.parameterTypesComplete)
       || !validStringArray(node.parameterNames)
       || (node.parameterAnnotations !== undefined && (!Array.isArray(node.parameterAnnotations) || node.parameterAnnotations.some(items => !validStringArray(items))))
       || (node.parameterNames !== undefined && node.parameterTypes !== undefined && node.parameterNames.length !== node.parameterTypes.length)
@@ -299,7 +302,7 @@ export function parseJavaSource(
         id, kind: node.kind as JavaDeclaration['kind'], name: node.name, ownerId,
         qualifiedName, signature, type: node.type ?? null,
         parameterTypes: [...(node.parameterTypes ?? [])],
-        parameterTypesComplete: node.parameterTypes !== undefined,
+        parameterTypesComplete: node.parameterTypesComplete ?? node.parameterTypes !== undefined,
         parameterNames: [...(node.parameterNames ?? [])],
         ...(node.parameterAnnotations === undefined ? {} : { parameterAnnotations: node.parameterAnnotations.map(items => [...items]) }),
         modifiers: [...(node.modifiers ?? [])].sort(), annotations: [...(node.annotations ?? [])].sort(),
