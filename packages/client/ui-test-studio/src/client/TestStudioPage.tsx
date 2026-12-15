@@ -1538,7 +1538,7 @@ function UiAutomationWorkspace(): ReactNode {
                 if (revision) setSelectedAssetRevisionId(revision.id)
                 setStepsJson(JSON.stringify(snapshotSteps, null, 2))
                 setFocusedFailureStepId(stepId)
-                setMessage(`已从执行快照恢复资产 v${selectedRunDetail.assetVersion ?? selectedRunDetail.assetSnapshot.version}，定位到步骤 ${foundIndex + 1}：${String(snapshotSteps[foundIndex]?.title ?? stepId)}。修复后请保存为新草稿版本。`)
+                setMessage(`已从执行快照恢复资产 v${selectedRunDetail.assetSnapshot?.version ?? selectedRunDetail.assetVersion ?? '未知'}，定位到步骤 ${foundIndex + 1}：${String(snapshotSteps[foundIndex]?.title ?? stepId)}。修复后请保存为新草稿版本。`)
               }}>在当前编辑器定位此步骤</button>}
             </article>
           })}</div>}
