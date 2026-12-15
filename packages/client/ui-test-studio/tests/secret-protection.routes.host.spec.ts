@@ -9,6 +9,7 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as applyTestStudio } from '../src/index.js'
+import { apiTestStudioDomain } from '../src/domain-store.js'
 
 const { replayHttpRequestMock } = vi.hoisted(() => ({
   replayHttpRequestMock: vi.fn(),
@@ -138,6 +139,10 @@ async function mountedRoutes(storageRoot?: string) {
     call,
     workspaceRoot: root,
     shutdown,
+    async seedUiAutomationRun(id: string, value: unknown) {
+      const domain = await domains.open(apiTestStudioDomain)
+      await domain.table('ui_automation_runs').put(id, value as never)
+    },
     failCredentialReads(value: boolean) { failCredentialReads = value },
   }
 }
@@ -163,6 +168,33 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('keeps the unified report center available when one project UI run record is corrupt', async () => {
+    const host = await mountedRoutes()
+    const { call, seedUiAutomationRun } = host
+    expect((await call('/api/test-studio/projects', { id: 'report-corrupt-project', name: 'Report project' })).status).toBe(200)
+    expect((await call('/api/test-studio/projects', { id: 'report-other-project', name: 'Other project' })).status).toBe(200)
+    await seedUiAutomationRun('broken-report-run', {
+      id: 'broken-report-run',
+      projectId: 'report-corrupt-project',
+      status: 'passed',
+      startedAt: new Date().toISOString(),
+      // Deliberately omit the required run fields to model a damaged persisted record.
+    })
+    await seedUiAutomationRun('other-broken-report-run', {
+      id: 'other-broken-report-run',
+      projectId: 'report-other-project',
+      status: 'failed',
+    })
+
+    const response = await call('/api/test-studio/reports?projectId=report-corrupt-project', undefined, 'GET')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      reports: [],
+      skippedCorruptUiRuns: 1,
+      availableCategories: ['ui', 'api', 'performance'],
+    })
+  })
+
   it('restores UI automation history, immutable snapshot and evidence after Host restart', async () => {
     const firstHost = await mountedRoutes()
     const { call, workspaceRoot } = firstHost
