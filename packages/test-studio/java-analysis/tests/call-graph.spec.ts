@@ -619,6 +619,30 @@ describe('Java source-local call graph', () => {
     expect(buildJavaCallGraph([caller, target]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: staticMethod.id, reason: 'cross-file-type-match' });
   });
 
+  it('allows protected inherited methods for a cross-package subclass', () => {
+    const child = source();
+    child.packageName = 'demo.child';
+    child.imports = [{ name: 'demo.parent.Base', isStatic: false, isWildcard: false, range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } }];
+    child.declarations[0]!.superClass = 'Base';
+    child.callSites[0]!.receiver = 'this';
+    const parentType = { ...child.declarations[0]!, id: 'Base#type', name: 'Base', qualifiedName: 'demo.parent.Base' };
+    const protectedMethod = { ...child.declarations[2]!, id: 'Base#method:work', ownerId: parentType.id, modifiers: ['protected'] };
+    const parent = { ...source(), path: 'src/Base.java', packageName: 'demo.parent', declarations: [parentType, protectedMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: protectedMethod.id, reason: 'inherited-method-match',
+    });
+  });
+
+  it('does not resolve an implicit instance call from a static caller', () => {
+    const parsed = source();
+    parsed.declarations[1]!.isStatic = true;
+    parsed.callSites[0]!.receiver = null;
+    parsed.declarations[2]!.isStatic = false;
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'static-instance-mismatch',
+    });
+  });
+
   it('filters package-private inherited methods across package boundaries', () => {
     const child = source();
     child.packageName = 'demo.child';
