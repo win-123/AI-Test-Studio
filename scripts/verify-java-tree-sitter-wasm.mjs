@@ -103,10 +103,12 @@ record Compact(int value) {
       ["super", "this", "super"]);
     assert.equal(explicitNodes[2].childForFieldName("object")?.text, "outer",
       "qualified super invocation should preserve its receiver field");
-    assert.equal(constructorBodies.length, 3);
-    assert.ok(constructorBodies.every(body =>
-      body.namedChildren.filter(child => child.type !== "line_comment" && child.type !== "block_comment")[0]?.type === "explicit_constructor_invocation"),
-    "the Java grammar places explicit constructor invocation before ordinary constructor statements");
+    assert.equal(constructorBodies.length, 4,
+      "the fixture includes the base constructor plus three inner-class constructors");
+    const leadingDelegationBodies = constructorBodies.filter(body =>
+      body.namedChildren.filter(child => child.type !== "line_comment" && child.type !== "block_comment")[0]?.type === "explicit_constructor_invocation");
+    assert.equal(leadingDelegationBodies.length, 3,
+      "the Java grammar places each explicit constructor invocation before ordinary constructor statements");
 
     assert.equal(compactConstructors.length, 1);
     assert.equal(compactConstructors[0].childForFieldName("body")?.type, "block",
