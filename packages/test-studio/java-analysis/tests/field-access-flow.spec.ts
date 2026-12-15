@@ -106,14 +106,14 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([source])).toEqual([
       {
         id: 'write-status', declarationId: 'method-update', methodName: 'update', methodQualifiedName: 'com.acme.OrderService.update',
-        ownerQualifiedName: 'com.acme.OrderService', receiverExpression: 'this',
+        ownerQualifiedName: 'com.acme.OrderService', fieldDeclarationId: 'field-status', receiverExpression: 'this',
         fieldName: 'status', access: 'write', sourcePath: source.path,
         startLine: 5, endLine: 5, confidence: 'declared-on-current-class',
         evidence: 'tree-sitter-field-access',
       },
       {
         id: 'read-status', declarationId: 'method-update', methodName: 'update', methodQualifiedName: 'com.acme.OrderService.update',
-        ownerQualifiedName: 'com.acme.OrderService', receiverExpression: 'this',
+        ownerQualifiedName: 'com.acme.OrderService', fieldDeclarationId: 'field-status', receiverExpression: 'this',
         fieldName: 'status', access: 'read', sourcePath: source.path,
         startLine: 7, endLine: 7, confidence: 'declared-on-current-class',
         evidence: 'tree-sitter-field-access',
@@ -229,6 +229,7 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([base, child])).toMatchObject([{
       id: 'explicit-inherited-status',
       ownerQualifiedName: 'com.acme.BaseOrderService',
+      fieldDeclarationId: 'base-field',
       receiverExpression: 'this',
       fieldName: 'status',
       access: 'read',
