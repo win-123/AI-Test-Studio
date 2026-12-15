@@ -254,6 +254,58 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([child, parent('a.java', 'base-a'), parent('b.java', 'base-b')])).toEqual([])
   })
 
+  it('resolves multi-level inherited fields through wildcard imports without matching unrelated same-name types', () => {
+    const type = (id: string, name: string, qualifiedName: string, superClass?: string) => ({
+      id, kind: 'classDeclaration' as const, name, ownerId: null, qualifiedName,
+      signature: null, type: null, modifiers: [], annotations: [], isStatic: false,
+      isAbstract: false, isDefault: false, isVarargs: false,
+      ...(superClass === undefined ? {} : { superClass }),
+      range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 },
+    })
+    const field = {
+      id: 'base-status', kind: 'fieldDeclaration' as const, name: 'status',
+      ownerId: 'base-class', qualifiedName: 'com.base.BaseService.status',
+      signature: null, type: 'String', modifiers: [], annotations: [],
+      isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+      range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 },
+    }
+    const base: JavaParsedSource = {
+      path: 'base/BaseService.java', parser: source.parser, packageName: 'com.base', imports: [],
+      declarations: [type('base-class', 'BaseService', 'com.base.BaseService'), field],
+      callSites: [], diagnostics: [],
+    }
+    const middle: JavaParsedSource = {
+      path: 'middle/MiddleService.java', parser: source.parser, packageName: 'com.middle',
+      imports: [{ name: 'com.base.*', isStatic: false, isWildcard: true, range: field.range }],
+      declarations: [type('middle-class', 'MiddleService', 'com.middle.MiddleService', 'BaseService')],
+      callSites: [], diagnostics: [],
+    }
+    const child: JavaParsedSource = {
+      ...source,
+      packageName: 'com.app',
+      imports: [{ name: 'com.middle.*', isStatic: false, isWildcard: true, range: field.range }],
+      declarations: source.declarations.filter(item => item.id !== 'field-status').map(item =>
+        item.id === 'class-order' ? { ...item, superClass: 'MiddleService' } : item),
+      dataFlowFacts: [{
+        id: 'multi-level-status', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+        syntaxType: 'identifier', expression: 'status',
+        range: { startOffset: 70, endOffset: 76, startLine: 7, endLine: 7 },
+      }],
+    }
+    const unrelated: JavaParsedSource = {
+      path: 'other/BaseService.java', parser: source.parser, packageName: 'com.other', imports: [],
+      declarations: [type('other-base', 'BaseService', 'com.other.BaseService')],
+      callSites: [], diagnostics: [],
+    }
+    expect(extractJavaFieldAccessFacts([child, middle, base, unrelated])).toMatchObject([{
+      id: 'multi-level-status',
+      ownerQualifiedName: 'com.base.BaseService',
+      fieldName: 'status',
+      receiverExpression: 'this (implicit)',
+      confidence: 'syntax-only',
+    }])
+  })
+
   it('does not mistake a method invocation name for an implicit field access', () => {
     const invokedName = {
       ...source,
