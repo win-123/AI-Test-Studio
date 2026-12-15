@@ -330,6 +330,19 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     }] : [{ ...base, kind: 'other', syntaxType: 'method_reference', syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
   }
 
+  if (node.type === 'constructor_body') {
+    const statements = namedChildrenOf(node).filter(child => child.type !== 'line_comment' && child.type !== 'block_comment');
+    const firstStatement = statements[0];
+    const children = statements.flatMap(child => mapNode(child, utf8Offsets).map(mapped => {
+      if (child.type !== 'explicit_constructor_invocation' || mapped.kind !== 'explicitConstructorInvocation') return mapped;
+      return {
+        ...mapped,
+        constructorInvocationPosition: child === firstStatement ? 'first' as const : 'not-first' as const,
+      };
+    }));
+    return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children }];
+  }
+
   if (node.type === 'explicit_constructor_invocation') {
     const constructor = textOf(field(node, 'constructor'));
     const args = field(node, 'arguments');
