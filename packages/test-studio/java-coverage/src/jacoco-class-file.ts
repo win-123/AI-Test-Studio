@@ -234,13 +234,14 @@ export function inspectJavaClassFile(bytes: Uint8Array): JavaClassFileIdentity {
   const interfaceCount = reader.readU2()
   reader.skip(interfaceCount * 2)
   validateMembers(reader, pool)
-  validateMembers(reader, pool)
+  const methods = validateMembers(reader, pool, true)
   validateAttributes(reader, pool)
   if (reader.position !== bytes.byteLength) throw new Error('Unexpected trailing bytes in Java class file')
   return {
     internalName,
     classId: calculateJaCoCoClassId(bytes),
     byteLength: bytes.byteLength,
+    methods,
   }
 }
 
