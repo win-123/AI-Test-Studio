@@ -315,7 +315,9 @@ export function extractJavaFieldAccessFacts(
         if (sameReceiverInstances.length > 0 && matchingInstances.length === 0) continue
         if (matchingInstances.length === 1) {
           const instance = matchingInstances[0]!
-          const targetType = resolveType(instance.allocatedType, source)
+          // Protected access is checked against the receiver expression's compile-time type,
+          // not the allocation site's runtime type. Field lookup must use that same static type.
+          const targetType = resolveType(instance.declaredType, source)
           if (targetType) {
             let currentType = targetType
             const visited = new Set<string>()
