@@ -426,6 +426,123 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('models an implicit default superclass constructor as a synthetic node', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const caller = {
+      ...child.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: childType.id, signature: 'A()',
+    };
+    child.declarations = [childType, caller];
+    const parentType = {
+      ...childType, id: 'Base#class:0', name: 'Base', qualifiedName: 'demo.Base',
+    };
+    const parent = {
+      ...source(), path: 'src/Base.java', declarations: [parentType], callSites: [],
+    };
+    child.callSites = [{
+      ...child.callSites[0]!, id: 'implicit-super', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'super', receiver: null,
+      constructorInvocationKind: 'super-initialization', argumentCount: 0, argumentTypes: [],
+    }];
+    const graph = buildJavaCallGraph([child, parent]);
+    const synthetic = graph.nodes.find(node => node.synthetic);
+    expect(synthetic).toMatchObject({
+      id: 'Base#class:0#implicit-default-constructor',
+      kind: 'constructorDeclaration', signature: 'Base()',
+      path: 'src/Base.java', synthetic: true,
+    });
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: synthetic?.id,
+      reason: 'superclass-constructor-match',
+    });
+  });
+
+  it('does not synthesize a default constructor when the superclass declares constructors', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const caller = {
+      ...child.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: childType.id, signature: 'A()',
+    };
+    child.declarations = [childType, caller];
+    const parentType = {
+      ...childType, id: 'Base#class:0', name: 'Base', qualifiedName: 'demo.Base',
+    };
+    const parentCtor = {
+      ...caller, id: 'Base#constructor:private', name: 'Base', ownerId: parentType.id,
+      qualifiedName: 'demo.Base.Base', signature: 'Base(String)', modifiers: ['private'],
+    };
+    const parent = {
+      ...source(), path: 'src/Base.java', declarations: [parentType, parentCtor], callSites: [],
+    };
+    child.callSites = [{
+      ...child.callSites[0]!, id: 'missing-noarg-super', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'super', receiver: null,
+      constructorInvocationKind: 'super-initialization', argumentCount: 0, argumentTypes: [],
+    }];
+    const graph = buildJavaCallGraph([child, parent]);
+    expect(graph.nodes.some(node => node.synthetic && node.path === 'src/Base.java')).toBe(false);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'no-local-target',
+    });
+  });
+
+  it('marks every edge in a resolved this(...) delegation cycle as unresolved', () => {
+    const parsed = source();
+    const type = parsed.declarations[0]!;
+    const first = {
+      ...parsed.declarations[1]!, id: 'A#constructor:first',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: type.id, signature: 'A(int)',
+    };
+    const second = {
+      ...first, id: 'A#constructor:second', signature: 'A(String)',
+    };
+    parsed.declarations = [type, first, second];
+    parsed.callSites = [
+      { ...parsed.callSites[0]!, id: 'first-to-second', kind: 'explicitConstructorInvocation',
+        callerDeclarationId: first.id, name: 'this', receiver: null,
+        constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['java.lang.String'] },
+      { ...parsed.callSites[0]!, id: 'second-to-first', kind: 'explicitConstructorInvocation',
+        callerDeclarationId: second.id, name: 'this', receiver: null,
+        constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['int'] },
+    ];
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        callSiteId: 'first-to-second', resolution: 'unresolved',
+        candidateTargetId: second.id, reason: 'cyclic-constructor-delegation',
+      }),
+      expect.objectContaining({
+        callSiteId: 'second-to-first', resolution: 'unresolved',
+        candidateTargetId: first.id, reason: 'cyclic-constructor-delegation',
+      }),
+    ]));
+    expect(graph.resolvedCount).toBe(0);
+    expect(graph.unresolvedCount).toBe(2);
+  });
+
+  it('retains a self-delegation target as an invalid cycle instead of dropping it', () => {
+    const parsed = source();
+    const type = parsed.declarations[0]!;
+    const ctor = {
+      ...parsed.declarations[1]!, id: 'A#constructor:self',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: type.id, signature: 'A()',
+    };
+    parsed.declarations = [type, ctor];
+    parsed.callSites = [{
+      ...parsed.callSites[0]!, id: 'self-delegation', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: ctor.id, name: 'this', receiver: null,
+      constructorInvocationKind: 'this-delegation', argumentCount: 0, argumentTypes: [],
+    }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
+      resolution: 'unresolved', candidateTargetId: ctor.id,
+      reason: 'cyclic-constructor-delegation',
+    });
+  });
+
   it('keeps call sites without a caller declaration out of the graph', () => {
     const parsed = source();
     const call = parsed.callSites[0];
