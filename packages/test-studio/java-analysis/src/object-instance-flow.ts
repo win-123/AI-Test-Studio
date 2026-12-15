@@ -32,16 +32,25 @@ export function traceJavaObjectInstanceFacts(
   const allTypes = sources.flatMap(item => item.declarations.filter(declaration => typeKinds.includes(declaration.kind)))
   const sourceByTypeId = new Map(sources.flatMap(item => item.declarations
     .filter(declaration => typeKinds.includes(declaration.kind)).map(declaration => [declaration.id, item] as const)))
-  const isTypeAccessible = (type: typeof allTypes[number], source: JavaParsedSource) => {
+  const isTypeAccessible = (type: typeof allTypes[number], source: JavaParsedSource): boolean => {
     if (!type.ownerId) return true
     const modifiers = new Set(type.modifiers)
     // Private member types require enclosing/nest access information that this
     // resolver does not currently model. Protected cross-package access also
     // depends on the accessing subclass context, so neither is inferred here.
     if (modifiers.has('private')) return false
-    if (modifiers.has('public')) return true
     const declaringSource = sourceByTypeId.get(type.id)
-    return Boolean(declaringSource && declaringSource.packageName === source.packageName)
+    if (!declaringSource) return false
+    if (!modifiers.has('public') && declaringSource.packageName !== source.packageName) return false
+
+    // A visible member type cannot be reached through an inaccessible enclosing
+    // type. Check every enclosing member type and the top-level owner as well.
+    const owner = allTypes.find(item => item.id === type.ownerId)
+    if (!owner) return false
+    if (owner.ownerId) return isTypeAccessible(owner, source)
+    const ownerSource = sourceByTypeId.get(owner.id)
+    return Boolean(ownerSource && (owner.modifiers.includes('public')
+      || ownerSource.packageName === source.packageName))
   }
   const resolveType = (name: string, source: JavaParsedSource) => {
     const accessibleTypes = allTypes.filter(item => isTypeAccessible(item, source))
