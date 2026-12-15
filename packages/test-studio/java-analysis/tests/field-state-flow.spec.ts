@@ -83,8 +83,9 @@ describe('traceJavaFieldStateFlows', () => {
     expect(links[0]).toMatchObject({
       id: 'first-write->first-read',
       objectInstanceId: 'allocation-a',
+      objectIdentity: 'allocation-site-only',
       evidence: 'same-local-allocation-site-and-field',
-      limitation: 'aliasing-and-control-flow-unresolved',
+      limitation: 'allocation-site-may-represent-multiple-runtime-objects',
     })
   })
 
@@ -99,8 +100,25 @@ describe('traceJavaFieldStateFlows', () => {
     expect(links[0]).toMatchObject({
       id: 'write-through-a->read-through-b',
       objectInstanceId: 'new-service',
+      objectIdentity: 'allocation-site-only',
       evidence: 'same-local-allocation-site-and-field',
-      limitation: 'aliasing-and-control-flow-unresolved',
+      limitation: 'allocation-site-may-represent-multiple-runtime-objects',
+    })
+  })
+
+  it('labels one allocation site as potentially representing multiple runtime objects', () => {
+    const links = traceJavaFieldStateFlows([
+      access({ id: 'loop-write', declarationId: 'writer', methodQualifiedName: 'Factory.buildMany',
+        access: 'write', confidence: 'resolved-local-object-instance', objectInstanceId: 'loop-allocation' }),
+      access({ id: 'loop-read', declarationId: 'reader', methodQualifiedName: 'Factory.inspect',
+        access: 'read', confidence: 'resolved-local-object-instance', objectInstanceId: 'loop-allocation' }),
+    ])
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({
+      objectInstanceId: 'loop-allocation',
+      objectIdentity: 'allocation-site-only',
+      confidence: 'candidate',
+      limitation: 'allocation-site-may-represent-multiple-runtime-objects',
     })
   })
 
