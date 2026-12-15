@@ -47,7 +47,13 @@ export function traceJavaObjectInstanceFacts(
     const normalized = erased
     const simple = normalized.split('.').pop()!
     if (normalized.includes('.')) {
-      const exact = allTypes.filter(item => item.qualifiedName === normalized)
+      const qualifiedCandidates = new Set([normalized,
+        ...(source.packageName ? [source.packageName + '.' + normalized] : []),
+        ...source.imports.filter(item => !item.isStatic && !item.isWildcard
+          && (item.name === normalized || item.name.endsWith('.' + normalized)))
+          .map(item => item.name),
+      ])
+      const exact = allTypes.filter(item => qualifiedCandidates.has(item.qualifiedName))
       return exact.length === 1 ? exact[0] : undefined
     }
     const explicit = source.imports.filter(item => !item.isStatic && !item.isWildcard
