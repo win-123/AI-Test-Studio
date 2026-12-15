@@ -20,6 +20,8 @@ export * from './field-access-flow.js';
 
 export * from './field-state-flow.js';
 
+export * from './field-reference-flow.js';
+
 export * from './object-instance-flow.js';
 
 export * from './cross-method-object-flow.js';
