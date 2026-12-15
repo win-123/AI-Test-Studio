@@ -11,7 +11,7 @@ export interface ApiAssetRevisionTable<T> {
   delete(id: string): Promise<unknown>
 }
 
-export type ApiAssetRepairTable = 'assets' | 'history' | 'workflow_assets' | 'workflow_history'
+export type ApiAssetRepairTable = 'assets' | 'history' | 'workflow_assets' | 'workflow_history' | 'import_batches'
 
 export interface ApiAssetRevisionOperation<T = unknown> {
   table: ApiAssetRevisionTable<T>
@@ -89,6 +89,7 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   assets: ApiAssetRevisionTable<TAsset>,
   history: ApiAssetRevisionTable<THistory>,
   recordIncompleteRollback?: (snapshots: ApiAssetRepairSnapshot[], error: unknown) => Promise<void>,
+  additionalOperations: readonly ApiAssetRevisionOperation[] = [],
 ): Promise<void> {
   const operations: ApiAssetRevisionOperation[] = []
   // Stage every immutable revision before publishing current asset records.
@@ -100,6 +101,7 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   for (const item of writes) {
     operations.push({ table: assets, repairTable: 'assets', id: item.assetId, value: item.asset })
   }
+  operations.push(...additionalOperations)
   const snapshots: ApiAssetRepairSnapshot[] = [
     ...writes.map(item => {
       const previous = history.get(item.historyId)
@@ -109,6 +111,10 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
       const previous = assets.get(item.assetId)
       return { table: 'assets' as const, id: item.assetId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
     }),
+    ...additionalOperations.flatMap(operation => operation.repairTable ? [{
+      table: operation.repairTable, id: operation.id, existed: operation.table.get(operation.id) !== undefined,
+      ...(operation.table.get(operation.id) === undefined ? {} : { previous: operation.table.get(operation.id) }),
+    }] : []),
   ]
   try {
     await persistApiAssetRevisionOperations(operations)
