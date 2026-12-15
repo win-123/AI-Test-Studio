@@ -86,7 +86,7 @@ export function analyzeJavaFieldNameDiagnostics(
       if (!owner) {
         emit(source, fact.declarationId, fact.expression.split('.').pop() ?? fact.expression,
           fact.expression.includes('.') ? fact.expression.slice(0, fact.expression.lastIndexOf('.')) : 'this',
-          'unresolved-owner', [], 'unresolved', fact)
+          'unresolved-owner', [], 'unresolved', { id: fact.id, startOffset: fact.range.startOffset, endOffset: fact.range.endOffset })
         continue
       }
       const expression = fact.expression.trim()
