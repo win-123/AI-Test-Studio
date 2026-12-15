@@ -591,6 +591,20 @@ describe('Java source-local call graph', () => {
     expect(buildJavaCallGraph([parsed, library]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: stringCtor.id, reason: 'this-constructor-delegation-match' });
   });
 
+  it('uses selected-source inheritance to rank reference constructor overloads', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const parent = { ...owner, id: 'Parent#type', name: 'Parent', qualifiedName: 'demo.Parent', superClass: 'Object' };
+    const child = { ...owner, id: 'Child#type', name: 'Child', qualifiedName: 'demo.Child', superClass: 'Parent' };
+    const parentCtor = { ...caller, id: 'A#constructor:parent', signature: 'A(Parent)', modifiers: ['public'] };
+    const objectCtor = { ...caller, id: 'A#constructor:object', signature: 'A(Object)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, parentCtor, objectCtor];
+    const hierarchy = { ...source(), path: 'src/Types.java', declarations: [parent, child], callSites: [] };
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-child', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['Child'] }];
+    expect(buildJavaCallGraph([parsed, hierarchy]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: parentCtor.id, reason: 'this-constructor-delegation-match' });
+  });
+
   it('keeps unrelated reference overloads ambiguous for a null literal', () => {
     const parsed = source();
     const owner = parsed.declarations[0]!;
