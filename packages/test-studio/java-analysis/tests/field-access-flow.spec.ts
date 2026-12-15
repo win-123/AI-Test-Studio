@@ -129,6 +129,7 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([parameterSource], parameterBinding)).toMatchObject([{
       id: 'parameter-field-read', receiverExpression: 'service', receiverType: 'com.acme.OrderService',
       objectInstanceId: 'caller-allocation', confidence: 'resolved-local-allocation-site',
+      objectIdentity: 'allocation-site-only',
     }])
   })
 
