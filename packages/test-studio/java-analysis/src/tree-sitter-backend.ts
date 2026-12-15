@@ -143,18 +143,19 @@ function modifiersOf(node: TreeSitterJavaNode): { modifiers: string[]; annotatio
   return { modifiers, annotations, annotationSources };
 }
 
-function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; parameterNames: string[]; parameterAnnotations: string[][]; isVarargs: boolean } {
+function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; parameterTypesComplete: boolean; parameterNames: string[]; parameterAnnotations: string[][]; isVarargs: boolean } {
   const parameters = field(node, 'parameters');
-  if (!parameters) return { parameterTypes: [], parameterNames: [], parameterAnnotations: [], isVarargs: false };
+  if (!parameters) return { parameterTypes: [], parameterTypesComplete: false, parameterNames: [], parameterAnnotations: [], isVarargs: false };
   const parameterTypes: string[] = [];
   const parameterNames: string[] = [];
   const parameterAnnotations: string[][] = [];
   let isVarargs = false;
+  let parameterTypesComplete = true;
   for (const parameter of namedChildrenOf(parameters)) {
     const type = field(parameter, 'type');
     let value = textOf(type);
     const name = textOf(field(parameter, 'name'));
-    if (!value || !name) continue;
+    if (!value || !name) { parameterTypesComplete = false; continue; }
     parameterNames.push(name);
     const annotationNodes = namedChildrenOf(parameter).flatMap(child => child.type === 'modifiers'
       ? namedChildrenOf(child).filter(item => item.type === 'annotation' || item.type === 'marker_annotation' || item.type === 'normal_annotation')
@@ -166,7 +167,7 @@ function parametersOf(node: TreeSitterJavaNode): { parameterTypes: string[]; par
     }
     parameterTypes.push(value);
   }
-  return { parameterTypes, parameterNames, parameterAnnotations, isVarargs };
+  return { parameterTypes, parameterTypesComplete, parameterNames, parameterAnnotations, isVarargs };
 }
 
 function argumentExpressionsOf(node: TreeSitterJavaNode): TreeSitterJavaNode[] | undefined {
@@ -257,6 +258,7 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       name,
       ...(returnType === undefined ? {} : { type: returnType }),
       parameterTypes: parameters.parameterTypes,
+      parameterTypesComplete: parameters.parameterTypesComplete,
       parameterNames: parameters.parameterNames,
       parameterAnnotations: parameters.parameterAnnotations,
       isVarargs: parameters.isVarargs,
