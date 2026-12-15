@@ -147,3 +147,14 @@
 .performanceCompareTable th:first-child,.performanceCompareTable td:first-child { text-align:left; }
 .performanceCompareTable th { color:var(--studio-muted); font-weight:600; }
 @media (max-width:650px) { .performanceMetricGrid { grid-template-columns:repeat(2,minmax(0,1fr)); } .performanceCompareTable { font-size:9px; } }
+
+.executionEvent { padding:12px 0; border-top:1px solid var(--studio-line); }
+.executionEventHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:11px; }
+.executionEventHeading > span { flex:none; color:var(--studio-muted); font-size:10px; }
+.executionPassed { color:var(--dsw-alias-state-success-primary) !important; }
+.executionFailed { color:var(--dsw-alias-state-danger-primary,var(--dsw-alias-state-warn-primary)) !important; font-weight:700; }
+.executionCancelled { color:var(--studio-muted) !important; }
+.executionEventMeta { margin-top:5px; color:var(--studio-muted); font-size:10px; }
+.executionFailureMessage { margin:8px 0; padding:9px 10px; border-left:2px solid var(--dsw-alias-state-warn-primary); background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 7%,transparent); color:var(--studio-ink); font-size:10px; line-height:1.6; overflow-wrap:anywhere; }
+.executionEvent .secondaryButton { margin-top:7px; }
+.stepFocused { border-color:var(--dsw-alias-state-warn-primary) !important; box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-warn-primary) 18%,transparent); }
