@@ -25,6 +25,19 @@ export interface JavaCrossMethodReturnFlow {
  * with explicit return statements in the resolved target declaration.
  * This is syntax-level evidence; it does not prove runtime path reachability.
  */
+function containsUniqueCallExpression(expression: string, call: JavaCallSite): boolean {
+  const escapedName = call.name.replace(/[.*+?^${}()|[\]\\]/g, '\\export function traceJavaCrossMethodReturnFlows(')
+  const pattern = new RegExp('\\b' + escapedName + '\\s*\\(', 'g')
+  const matches = [...expression.matchAll(pattern)]
+  if (matches.length !== 1) return false
+  if (!call.receiver) return true
+  const index = matches[0]?.index ?? -1
+  if (index < 0) return false
+  const receiverPrefix = expression.slice(0, index).trimEnd()
+  const escapedReceiver = call.receiver.replace(/^this\\./, '')
+  return receiverPrefix.endsWith(escapedReceiver)
+}
+
 export function traceJavaCrossMethodReturnFlows(
   parameterFlows: readonly JavaParameterFlow[],
   callSites: readonly JavaCallSite[],
@@ -52,7 +65,7 @@ export function traceJavaCrossMethodReturnFlows(
         || callerFact.startLine > call.range.startLine
         || callerFact.endLine < call.range.endLine
         || !callerFact.targetIdentifier) continue
-      if (!callerFact.expression.includes(call.name)) continue
+      if (!containsUniqueCallExpression(callerFact.expression, call)) continue
 
       for (const returned of calleeReturns) {
         result.push({
