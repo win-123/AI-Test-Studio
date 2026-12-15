@@ -976,6 +976,20 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(retry.status).toBe(200)
     expect((await retry.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
 
+    // JSON object key order is not semantic: equivalent payloads must share the same durable digest.
+    const reorderedPayload = {
+      batchId: payload.batchId,
+      sourceType: payload.sourceType,
+      requests: payload.requests.map(item => ({
+        url: item.url, method: item.method, headers: item.headers, id: item.id, name: item.name,
+      })),
+      collectionId: payload.collectionId,
+      projectId: payload.projectId,
+    }
+    const reorderedRetry = await call('/api/test-studio/api-request-assets', reorderedPayload)
+    expect(reorderedRetry.status).toBe(200)
+    expect((await reorderedRetry.json() as { assets: Array<{ id: string; version: number }> }).assets).toEqual(firstAssets)
+
     const changedPayload = {
       ...payload,
       requests: [requestAsset(0, 'https://example.test/idempotent?v=2')],
