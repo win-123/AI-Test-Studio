@@ -158,3 +158,8 @@
 .executionFailureMessage { margin:8px 0; padding:9px 10px; border-left:2px solid var(--dsw-alias-state-warn-primary); background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 7%,transparent); color:var(--studio-ink); font-size:10px; line-height:1.6; overflow-wrap:anywhere; }
 .executionEvent .secondaryButton { margin-top:7px; }
 .stepFocused { border-color:var(--dsw-alias-state-warn-primary) !important; box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-warn-primary) 18%,transparent); }
+
+.reportPagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 0 2px; border-top:1px solid var(--studio-line); color:var(--studio-muted); font-size:10px; }
+.reportPagination > div { display:flex; gap:8px; }
+.reportPagination .secondaryButton:disabled { opacity:.45; cursor:not-allowed; }
+@media (max-width:560px) { .reportPagination { align-items:flex-start; flex-direction:column; } }
