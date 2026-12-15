@@ -1017,7 +1017,7 @@ function ApiWorkspace(props: {
 type UiProject = { id: string; name: string; workspacePath?: string }
 type UiScenario = { id: string; title: string; scenarioType: string; version: number; reviewStatus: string }
 type UiAsset = { assetId?: string; id: string; projectId: string; scenarioId: string; scenarioVersion: number; name: string; version: number; reviewStatus: string; source: string; steps: Array<Record<string, unknown>> }
-type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; evidence: Array<{ kind: string; path: string }>; events?: Array<Record<string, unknown>> }
+type UiRun = { id: string; status: string; startedAt: string; durationMs: number; total: number; passed: number; failed: number; message: string; assetId?: string; assetRevisionId?: string; assetVersion?: number; assetSnapshot?: { name: string; version: number; steps: Array<Record<string, unknown>> }; evidence: Array<{ kind: string; path: string }>; events?: Array<Record<string, unknown>> }
 
 function UiAutomationWorkspace(): ReactNode {
   const [projects, setProjects] = useState<UiProject[]>([])
@@ -1502,6 +1502,7 @@ function UiAutomationWorkspace(): ReactNode {
           <article><small>失败步骤</small><strong>{selectedRunDetail.failed}</strong></article>
           <article><small>总耗时</small><strong>{selectedRunDetail.durationMs} ms</strong></article>
         </div>
+        <div className={css.apiWarning}>执行资产：{selectedRunDetail.assetSnapshot?.name ?? '旧记录未保存快照'} · v{selectedRunDetail.assetVersion ?? selectedRunDetail.assetSnapshot?.version ?? '未知'} · revision {selectedRunDetail.assetRevisionId ?? '未知'}</div>
         <p className={css.apiStatus}>{selectedRunDetail.message}</p>
         <div className={css.panelTitle}><h3>步骤执行时间线</h3><span>{(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).length} EVENTS</span></div>
         {(selectedRunDetail.events ?? []).filter(event => typeof event.type === 'string' && String(event.type).startsWith('step_')).length === 0
@@ -1523,14 +1524,21 @@ function UiAutomationWorkspace(): ReactNode {
               <div className={css.executionEventMeta}>{duration === null ? '执行中' : `${duration} ms`}{startedAt ? ` · ${new Date(startedAt).toLocaleTimeString()}` : ''}{completedAt ? ` – ${new Date(completedAt).toLocaleTimeString()}` : ''}</div>
               {typeof event.message === 'string' && <p className={css.executionFailureMessage}>{event.message}</p>}
               {failed && stepId && <button className={css.secondaryButton} type="button" onClick={() => {
-                const currentSteps = readEditableSteps()
-                const foundIndex = currentSteps?.findIndex(step => step.id === stepId) ?? -1
-                if (foundIndex < 0) {
-                  setMessage(`失败步骤 ${stepId} 不在当前编辑版本中。请先切换到执行时使用的资产版本，再定位修复。`)
+                const snapshotSteps = selectedRunDetail.assetSnapshot?.steps
+                if (!snapshotSteps?.length) {
+                  setMessage('此历史记录没有保存执行步骤快照，无法自动恢复执行版本。请从资产版本列表手动选择对应版本。')
                   return
                 }
+                const foundIndex = snapshotSteps.findIndex(step => step.id === stepId)
+                if (foundIndex < 0) {
+                  setMessage(`执行快照中找不到失败步骤 ${stepId}，记录可能已损坏。`)
+                  return
+                }
+                const revision = assets.find(asset => asset.id === selectedRunDetail.assetRevisionId)
+                if (revision) setSelectedAssetRevisionId(revision.id)
+                setStepsJson(JSON.stringify(snapshotSteps, null, 2))
                 setFocusedFailureStepId(stepId)
-                setMessage(`已定位到失败步骤 ${foundIndex + 1}：${String(currentSteps?.[foundIndex]?.title ?? stepId)}。修复后请保存为新草稿版本。`)
+                setMessage(`已从执行快照恢复资产 v${selectedRunDetail.assetVersion ?? selectedRunDetail.assetSnapshot.version}，定位到步骤 ${foundIndex + 1}：${String(snapshotSteps[foundIndex]?.title ?? stepId)}。修复后请保存为新草稿版本。`)
               }}>在当前编辑器定位此步骤</button>}
             </article>
           })}</div>}
