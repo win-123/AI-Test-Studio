@@ -128,7 +128,7 @@ describe('extractJavaFieldAccessFacts', () => {
     }]
     expect(extractJavaFieldAccessFacts([parameterSource], parameterBinding)).toMatchObject([{
       id: 'parameter-field-read', receiverExpression: 'service', receiverType: 'com.acme.OrderService',
-      objectInstanceId: 'caller-allocation', confidence: 'resolved-local-object-instance',
+      objectInstanceId: 'caller-allocation', confidence: 'resolved-local-allocation-site',
     }])
   })
 
@@ -180,7 +180,7 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(extractJavaFieldAccessFacts([withTargetType], instances)[0]).toMatchObject({
       id: 'service-status', receiverExpression: 'service', receiverType: 'com.acme.AuditService',
       objectInstanceId: 'new-audit', ownerQualifiedName: 'com.acme.AuditService',
-      fieldName: 'status', confidence: 'resolved-local-object-instance',
+      fieldName: 'status', confidence: 'resolved-local-allocation-site',
       evidence: 'local-allocation-site-and-field-declaration',
     })
   })
@@ -219,7 +219,7 @@ describe('extractJavaFieldAccessFacts', () => {
     expect(facts).toHaveLength(1)
     expect(facts[0]).toMatchObject({
       id: 'alias-status', objectInstanceId: 'new-audit',
-      confidence: 'resolved-local-object-instance',
+      confidence: 'resolved-local-allocation-site', objectIdentity: 'allocation-site-only',
     })
   })
 
