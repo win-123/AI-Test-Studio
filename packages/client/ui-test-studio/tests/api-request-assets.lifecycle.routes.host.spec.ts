@@ -593,7 +593,7 @@ describe('API request asset lifecycle HTTP routes', () => {
   })
 
 
-  it('reports an incomplete rollback from a real Host batch import and preserves a consistent surviving revision after restart', async () => {
+  it('repairs an incomplete Host batch rollback on restart and remains idempotent across another restart', async () => {
     const pool = new MemoryMediaPool()
     const { call, close } = await mountedRoutes(pool)
     expect((await call('/api/test-studio/projects', { id: projectId, name: 'Rollback failure import project' })).status).toBe(200)
