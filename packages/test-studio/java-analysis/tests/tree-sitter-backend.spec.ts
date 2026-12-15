@@ -486,3 +486,43 @@ describe('Tree-sitter Java nested and local type ownership', () => {
     expect(nested?.range).toMatchObject({ startOffset: nestedAt, endOffset: nestedBodyAt + 2 })
   })
 })
+
+
+describe('Tree-sitter Java local type ownership', () => {
+  it('retains local class source range inside its enclosing executable', () => {
+    const sourceText = 'class Outer { void build() { class Local {} } }'
+    const at = (value: string, from = 0) => {
+      const index = sourceText.indexOf(value, from)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const outerName = node('identifier', 'Outer', at('Outer'), at('Outer') + 5)
+    const methodName = node('identifier', 'build', at('build'), at('build') + 5)
+    const voidType = node('void_type', 'void', at('void'), at('void') + 4)
+    const parameters = node('formal_parameters', '()', at('()', at('build')), at('()', at('build')) + 2)
+    const localName = node('identifier', 'Local', at('Local'), at('Local') + 5)
+    const localBodyAt = at('{}', at('Local'))
+    const localBody = node('class_body', '{}', localBodyAt, localBodyAt + 2)
+    const localType = node('class_declaration', sourceText.slice(at('class Local'), localBodyAt + 2),
+      at('class Local'), localBodyAt + 2, [localName, localBody], { name: localName, body: localBody })
+    const methodBodyAt = at('{', at('build'))
+    const methodBodyEnd = sourceText.indexOf('}', localBodyAt) + 1
+    const methodBody = node('block', sourceText.slice(methodBodyAt, methodBodyEnd), methodBodyAt, methodBodyEnd, [localType])
+    const method = node('method_declaration', sourceText.slice(at('void'), methodBodyEnd), at('void'), methodBodyEnd,
+      [voidType, methodName, parameters, methodBody], { name: methodName, type: voidType, parameters, body: methodBody })
+    const outerBodyAt = sourceText.indexOf('{')
+    const outerBody = node('class_body', sourceText.slice(outerBodyAt), outerBodyAt, sourceText.length, [method])
+    const outer = node('class_declaration', sourceText, 0, sourceText.length,
+      [outerName, outerBody], { name: outerName, body: outerBody })
+    const parsed = parseJavaSource({ path: 'src/Outer.java', content: sourceText,
+      byteLength: Buffer.byteLength(sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', sourceText, 0, sourceText.length, [outer]))))
+    expect(parsed.diagnostics).toEqual([])
+    const outerDeclaration = parsed.declarations.find(item => item.name === 'Outer')
+    const methodDeclaration = parsed.declarations.find(item => item.name === 'build')
+    const localDeclaration = parsed.declarations.find(item => item.name === 'Local')
+    expect(localDeclaration).toMatchObject({ qualifiedName: 'Outer.Local', ownerId: outerDeclaration?.id })
+    expect(localDeclaration?.range.startOffset).toBeGreaterThan(methodDeclaration?.range.startOffset ?? -1)
+    expect(localDeclaration?.range.endOffset).toBeLessThanOrEqual(methodDeclaration?.range.endOffset ?? -1)
+  })
+})
