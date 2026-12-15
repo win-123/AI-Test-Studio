@@ -176,8 +176,8 @@ describe('Java class-file verification HTTP route', () => {
     expect(response.status).toBe(200)
     const payload = await response.json() as { matches: Array<{ methods: Array<{ name: string; status: string; accessFlags: number | null }> }> }
     expect(payload.matches[0]?.methods).toEqual([
-      { name: 'run', descriptor: '()V', firstLine: 12, status: 'matched', accessFlags: 0x0001 },
-      { name: 'missing', descriptor: '()V', firstLine: 20, status: 'missing-method', accessFlags: null },
+      { name: 'run', descriptor: '()V', firstLine: 12, status: 'matched', accessFlags: 0x0001, kind: 'method', isBridge: false, isSynthetic: false },
+      { name: 'missing', descriptor: '()V', firstLine: 20, status: 'missing-method', accessFlags: null, kind: null, isBridge: null, isSynthetic: null },
     ])
   })
 
