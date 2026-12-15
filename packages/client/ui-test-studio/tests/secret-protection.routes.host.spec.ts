@@ -63,13 +63,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
-async function mountedRoutes() {
+async function mountedRoutes(storageRoot?: string) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Storage)
 
-  const root = await mkdtemp(join(tmpdir(), 'ai-test-studio-route-race-'))
-  roots.push(root)
+  const root = storageRoot ?? await mkdtemp(join(tmpdir(), 'ai-test-studio-route-race-'))
+  if (!storageRoot) roots.push(root)
   const backend = new JsonStorageBackend(root)
   const unregisterBackend = ctx.storage.backend.register('json', backend)
   const unregisterBackendService = ctx.provide(storageBackendServiceKey('json'), backend)
@@ -107,12 +107,22 @@ async function mountedRoutes() {
   })
   await studioFiber.await()
 
-  cleanups.push(() => { unregisterCredentials(); unregisterAgents() })
-  cleanups.push(async () => { unregisterBackend(); unregisterBackendService(); await backend.close() })
-  cleanups.push(() => { unmountDomain(); unregisterDomain() })
-  cleanups.push(async () => { await domains.closeAll() })
-  cleanups.push(async () => { await connectionFiber.dispose() })
-  cleanups.push(async () => { await studioFiber.dispose() })
+  let stopped = false
+  const shutdown = async () => {
+    if (stopped) return
+    stopped = true
+    await studioFiber.dispose()
+    await connectionFiber.dispose()
+    unmountDomain()
+    unregisterDomain()
+    await domains.closeAll()
+    unregisterBackend()
+    unregisterBackendService()
+    await backend.close()
+    unregisterCredentials()
+    unregisterAgents()
+  }
+  cleanups.push(shutdown)
 
   const shared = connection.createSharedFetchHandler('/api')
   async function call(path: string, body?: unknown, method = 'POST'): Promise<Response> {
@@ -127,6 +137,7 @@ async function mountedRoutes() {
   return {
     call,
     workspaceRoot: root,
+    shutdown,
     failCredentialReads(value: boolean) { failCredentialReads = value },
   }
 }
@@ -152,6 +163,91 @@ async function createProjectAndApprovedUiScenario(call: (path: string, body?: un
 }
 
 describe('Secret-reference mutation HTTP routes', () => {
+  it('restores UI automation history, immutable snapshot and evidence after Host restart', async () => {
+    const firstHost = await mountedRoutes()
+    const { call, workspaceRoot } = firstHost
+    const workspace = join(workspaceRoot, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const runId = 'uir-11111111-1111-4111-8111-111111111111'
+    const startedAt = new Date().toISOString()
+    const evidencePath = `.ai-test-studio/artifacts/ui/${runId}/step-1.png`
+    const screenshot = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])
+    const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+    process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = 'https://restart.example.test'
+
+    try {
+      expect((await call('/api/test-studio/projects', { id: 'restart-project', name: 'Restart project' })).status).toBe(200)
+      expect((await call('/api/test-studio/projects/workspace', { projectId: 'restart-project', workspacePath: workspace })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios', {
+        id: 'restart-scenario', projectId: 'restart-project', title: 'Restart scenario',
+        scenarioType: 'ui', steps: [{ id: 'open-page', kind: 'navigate', title: 'Open page', target: 'https://restart.example.test/' }],
+      })).status).toBe(200)
+      expect((await call('/api/test-studio/scenarios/review', {
+        id: 'restart-scenario', expectedVersion: 1, reviewStatus: 'approved',
+      })).status).toBe(200)
+      const asset = await call('/api/test-studio/ui-automation/assets', {
+        assetId: 'restart-asset', projectId: 'restart-project', scenarioId: 'restart-scenario',
+        name: 'Restart snapshot', steps: [{ id: 'open-page', kind: 'navigate', title: 'Original step', target: 'https://restart.example.test/' }],
+      })
+      expect(asset.status).toBe(200)
+      const review = await call('/api/test-studio/ui-automation/assets/review', {
+        assetId: 'restart-asset', expectedVersion: 1, reviewStatus: 'approved',
+      })
+      expect(review.status).toBe(200)
+      const reviewed = await review.json() as { asset: { id: string } }
+
+      uiAutomationExecutionMock.mockImplementationOnce(async (_asset, options) => {
+        const directory = join(options.workspaceRoot, '.ai-test-studio', 'artifacts', 'ui', runId)
+        await mkdir(directory, { recursive: true })
+        await writeFile(join(directory, 'step-1.png'), screenshot)
+        return {
+          id: runId, status: 'passed', startedAt, finishedAt: startedAt, durationMs: 7,
+          total: 1, passed: 1, failed: 0, message: 'Restart persistence test passed',
+          evidence: [{ kind: 'screenshot', path: evidencePath, createdAt: startedAt }],
+          events: [{ type: 'step_passed', stepId: 'open-page', message: 'Original step completed' }],
+        }
+      })
+      const execution = await call('/api/test-studio/ui-automation/execute', {
+        assetRevisionId: reviewed.asset.id, runId,
+      })
+      expect(execution.status).toBe(200)
+      expect((await execution.json() as { run: { assetSnapshot: { steps: Array<{ title: string }> } } }).run.assetSnapshot.steps[0].title).toBe('Original step')
+
+      const storageRoot = firstHost.workspaceRoot
+      await firstHost.shutdown()
+
+      const restartedHost = await mountedRoutes(storageRoot)
+      const history = await restartedHost.call('/api/test-studio/ui-automation/runs?projectId=restart-project', undefined, 'GET')
+      expect(history.status).toBe(200)
+      const historyBody = await history.json() as { runs: Array<{ id: string; assetVersion: number; assetSnapshot: { name: string; steps: Array<{ title: string }> } }>; skippedCorruptRecords: number }
+      expect(historyBody.skippedCorruptRecords).toBe(0)
+      expect(historyBody.runs).toHaveLength(1)
+      expect(historyBody.runs[0]).toMatchObject({
+        id: runId, assetVersion: 1,
+        assetSnapshot: { name: 'Restart snapshot', steps: [{ title: 'Original step' }] },
+      })
+
+      const detail = await restartedHost.call(`/api/test-studio/ui-automation/runs/item?id=${runId}`, undefined, 'GET')
+      expect(detail.status).toBe(200)
+      expect((await detail.json() as { run: { assetRevisionId: string; events: Array<{ message: string }> } }).run).toMatchObject({
+        assetRevisionId: reviewed.asset.id,
+        events: [{ message: 'Original step completed' }],
+      })
+
+      const evidence = await restartedHost.call(`/api/test-studio/ui-automation/evidence?runId=${runId}&path=${encodeURIComponent(evidencePath)}`, undefined, 'GET')
+      if (fsConstants.O_NOFOLLOW === undefined) {
+        expect(evidence.status).toBe(501)
+      } else {
+        expect(evidence.status).toBe(200)
+        expect([...new Uint8Array(await evidence.arrayBuffer())]).toEqual([...screenshot])
+      }
+    } finally {
+      uiAutomationExecutionMock.mockReset()
+      if (previousOrigins === undefined) delete process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
+      else process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS = previousOrigins
+    }
+  })
+
   it('redacts UI automation execution results and run history when a secret is resolved', async () => {
     const { call, workspaceRoot } = await mountedRoutes()
     const previousOrigins = process.env.AI_TEST_STUDIO_ALLOWED_ORIGINS
