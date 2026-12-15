@@ -69,8 +69,9 @@ describe('AI Test Studio durable records', () => {
   })
 
   it('opens v1-v12 workspaces while adding API findings and correction provenance', () => {
-    expect(apiTestStudioDomain.version).toBe(13)
-    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    expect(apiTestStudioDomain.version).toBe(15)
+    expect(apiTestStudioDomain.compatibleVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    expect(Object.keys(apiTestStudioDomain.tables)).toContain('api_import_batches')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('requirement_analyses')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_assets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_runs')
