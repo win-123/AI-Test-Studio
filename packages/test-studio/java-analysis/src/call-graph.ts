@@ -634,7 +634,8 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           }
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
-            if (!hasCompleteArgumentTypeEvidence(call)) {
+            if (!hasCompleteArgumentTypeEvidence(call)
+              || constructorConversionScore(call, candidates[0]!, source, sources) === null) {
               reason = 'insufficient-argument-type-information';
             } else {
               reason = invocationKind === 'this-delegation' ? 'this-constructor-delegation-match'
@@ -648,7 +649,8 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         const match = candidateMethods(sources, source, caller, call, byId);
         candidates = match.candidates;
         reason = match.reason;
-        if (candidates.length === 1 && !hasCompleteArgumentTypeEvidence(call)) {
+        if (candidates.length === 1 && (!hasCompleteArgumentTypeEvidence(call)
+          || constructorConversionScore(call, candidates[0]!, source, sources) === null)) {
           reason = 'insufficient-argument-type-information';
         }
       } else {
@@ -669,7 +671,8 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           candidates = selectConstructorOverload(call, accessibleConstructors, source, sources);
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
-            if (!hasCompleteArgumentTypeEvidence(call)) {
+            if (!hasCompleteArgumentTypeEvidence(call)
+              || constructorConversionScore(call, candidates[0]!, source, sources) === null) {
               reason = 'insufficient-argument-type-information';
             } else {
               const crossFile = !source.declarations.some(declaration => declaration.id === targetType.id);
