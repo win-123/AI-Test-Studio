@@ -67,6 +67,26 @@ describe('Java JaCoCo project coverage route', () => {
     expect((await listed.json() as { reports: StoredJavaCoverageReport[] }).reports).toHaveLength(1)
   })
 
+  it('normalizes legacy stored reports without build metadata or class IDs', async () => {
+    const { saved, deps } = dependencies()
+    saved.push({
+      id: 'legacy', projectId: 'payments', reportName: 'legacy-report', importedAt: '2026-01-01T00:00:00.000Z',
+      report: { ...((await import('@ai-test-studio/java-coverage')).importJaCoCoXml(xml)), packages: [
+        { name: 'com/example', classes: [{ name: 'com/example/PaymentService', sourceFile: 'PaymentService.java', methods: [], lines: [], counters: [] }], sourceFiles: [], counters: [] },
+      ] },
+    } as unknown as StoredJavaCoverageReport)
+    const response = await handleJavaCoverageRequest(
+      new Request('http://localhost/api/test-studio/projects/java-coverage?projectId=payments'), deps,
+    )
+    const payload = await response.json() as { reports: Array<StoredJavaCoverageReport> }
+    expect(response.status).toBe(200)
+    expect(payload.reports[0]?.reportFingerprint).toBeNull()
+    expect(payload.reports[0]?.provenance).toEqual({
+      format: 'jacoco-xml', buildIdentity: 'unverified', sourceIdentity: 'unverified',
+    })
+    expect(payload.reports[0]?.report.packages[0]?.classes[0]?.classId).toBeNull()
+  })
+
   it('rejects reports for unknown projects without persisting them', async () => {
     const { saved, deps } = dependencies()
     const response = await handleJavaCoverageRequest(post({ projectId: 'missing', xml }), deps)
