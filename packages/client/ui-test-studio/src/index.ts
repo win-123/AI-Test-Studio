@@ -1666,6 +1666,7 @@ export async function apply(ctx: Context): Promise<void> {
       const run = uiAutomationRunSchema.parse({
         ...safeResult, projectId: asset.projectId, scenarioId: asset.scenarioId,
         assetId: uiAssetIdentity(asset), assetRevisionId: asset.id, assetVersion: asset.version,
+        assetSnapshot: { name: asset.name, version: asset.version, steps: asset.steps },
         executorId: UI_AUTOMATION_EXECUTOR_ID, executorVersion: UI_AUTOMATION_EXECUTOR_VERSION,
       })
       await ui_automation_runs.put(run.id, run)
