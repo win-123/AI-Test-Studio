@@ -128,6 +128,10 @@ function definitelyIncompatibleArgument(actualValue: string, expectedValue: stri
   ]);
 
   if (actualIsPrimitive && expectedIsPrimitive) {
+    const actualIsBoxed = BOXED_TYPES[actual] !== undefined && !PRIMITIVE_TYPES.has(actual);
+    const expectedIsBoxed = BOXED_TYPES[expected] !== undefined && !PRIMITIVE_TYPES.has(expected);
+    if (actualIsBoxed && expectedIsBoxed) return actual !== expected;
+    if (!actualIsBoxed && expectedIsBoxed) return actualPrimitive !== expectedPrimitive;
     return actualPrimitive !== expectedPrimitive
       && !(NUMERIC_WIDENING[actualPrimitive] ?? []).includes(expectedPrimitive);
   }
@@ -175,12 +179,18 @@ function constructorAccessible(
 }
 
 function primitiveWideningDistance(actualValue: string, expectedValue: string): number | null {
-  const actual = BOXED_TYPES[normalizeTypeName(actualValue)] ?? normalizeTypeName(actualValue);
-  const expected = BOXED_TYPES[normalizeTypeName(expectedValue)] ?? normalizeTypeName(expectedValue);
-  if (sameJavaTypeName(actual, expected)) return 0;
+  const actualName = normalizeTypeName(actualValue), expectedName = normalizeTypeName(expectedValue);
+  const actualBoxed = BOXED_TYPES[actualName] !== undefined && !PRIMITIVE_TYPES.has(actualName);
+  const expectedBoxed = BOXED_TYPES[expectedName] !== undefined && !PRIMITIVE_TYPES.has(expectedName);
+  if (actualName === expectedName) return 0;
+  if (actualBoxed && expectedBoxed) return null;
+  if (!actualBoxed && expectedBoxed) return BOXED_TYPES[expectedName] === actualName ? 1 : null;
+  const actual = actualBoxed ? BOXED_TYPES[actualName]! : actualName;
+  const expected = expectedName;
+  if (actual === expected) return actualBoxed ? 1 : 0;
   const path = NUMERIC_WIDENING[actual] ?? [];
   const index = path.indexOf(expected);
-  return index < 0 ? null : index + 1;
+  return index < 0 ? null : index + 1 + (actualBoxed ? 1 : 0);
 }
 
 function sameJavaTypeName(leftValue: string, rightValue: string): boolean {
