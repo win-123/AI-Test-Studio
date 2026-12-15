@@ -215,6 +215,7 @@ export async function apply(ctx: Context): Promise<void> {
   const java_coverage_reports = domain.table('java_coverage_reports')
   const api_request_assets = domain.table('api_request_assets')
   const api_request_asset_history = domain.table('api_request_asset_history')
+  const api_asset_repair_journal = domain.table('api_asset_repair_journal')
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   const api_test_findings = domain.table('api_test_findings')
@@ -235,6 +236,22 @@ export async function apply(ctx: Context): Promise<void> {
     })
   }
   await recoverApiExecutionsOnce()
+  // Repair interrupted API asset batch compensation before exposing any routes.
+  // Replaying the before-images is idempotent and restores both current and
+  // immutable history tables to the state that preceded the failed batch.
+  for (const [journalId, entry] of api_asset_repair_journal.entries()) {
+    if (entry.status !== 'needs_repair') continue
+    for (const operation of [...entry.operations].reverse()) {
+      const table = operation.table === 'assets' ? api_request_assets : api_request_asset_history
+      if (operation.existed) await table.put(operation.id, operation.previous as never)
+      else await table.delete(operation.id)
+    }
+    await api_asset_repair_journal.put(journalId, {
+      ...entry,
+      status: 'repaired',
+      updatedAt: new Date().toISOString(),
+    })
+  }
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
@@ -552,7 +569,24 @@ export async function apply(ctx: Context): Promise<void> {
           },
         }
       })
-      await persistApiAssetRevisionBatch(revisionWrites, api_request_assets, api_request_asset_history)
+      await persistApiAssetRevisionBatch(
+        revisionWrites,
+        api_request_assets,
+        api_request_asset_history,
+        async (snapshots, error) => {
+          const journalId = `api-repair-${randomUUID()}`
+          const now = new Date().toISOString()
+          await api_asset_repair_journal.put(journalId, {
+            id: journalId,
+            projectId: value.projectId as string,
+            status: 'needs_repair',
+            operations: snapshots,
+            createdAt: now,
+            updatedAt: now,
+            lastError: error instanceof Error ? error.message.slice(0, 2000) : 'Unknown rollback failure',
+          })
+        },
+      )
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
       })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API request assets.') }
