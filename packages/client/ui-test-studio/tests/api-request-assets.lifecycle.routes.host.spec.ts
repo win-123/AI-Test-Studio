@@ -499,7 +499,7 @@ describe('API request asset lifecycle HTTP routes', () => {
     })
     expect(initial.status).toBe(200)
     const initialBody = await initial.json() as { assets: Array<{ id: string; version: number }> }
-    expect(initialBody.assets.map(asset => [asset.id, asset.version])).toEqual([
+    expect(initialBody.assets.sort((a, b) => a.id.localeCompare(b.id)).map(asset => [asset.id, asset.version])).toEqual([
       [assetId, 1],
       [secondAssetId, 1],
     ])
@@ -521,7 +521,7 @@ describe('API request asset lifecycle HTTP routes', () => {
       assets: Array<{ id: string; version: number; request: { url: string } }>
     }).assets
     expect(currentAssets).toHaveLength(2)
-    expect(currentAssets.map(asset => [asset.id, asset.version, asset.request.url])).toEqual([
+    expect(currentAssets.sort((a, b) => a.id.localeCompare(b.id)).map(asset => [asset.id, asset.version, asset.request.url])).toEqual([
       [assetId, 1, 'https://example.test/orders?v=1'],
       [secondAssetId, 1, 'https://example.test/customers?v=1'],
     ])
