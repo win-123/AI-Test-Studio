@@ -1145,7 +1145,7 @@ describe('Java source-local call graph', () => {
     const field = {
       ...parsed.declarations[1]!, id: 'A#field:service', kind: 'fieldDeclaration' as const,
       name: 'service', ownerId: caller.ownerId, qualifiedName: 'demo.A.service',
-      signature: null, type: 'Contract',
+      signature: null, type: 'Contract', annotationSources: ['@Autowired'],
     };
     const implementationType = {
       ...parsed.declarations[0]!, id: 'Impl#type', name: 'Impl', qualifiedName: 'demo.Impl',
