@@ -526,3 +526,46 @@ describe('Tree-sitter Java local type ownership', () => {
     expect(localDeclaration?.range.endOffset).toBeLessThanOrEqual(methodDeclaration?.range.endOffset ?? -1)
   })
 })
+
+describe('Anonymous class constructor call ownership', () => {
+  it('keeps constructor calls inside anonymous bodies unowned by the enclosing method', () => {
+    const sourceText = 'class Outer { Object create() { return new Runnable() { public void run() { new Helper(); } }; } }'
+    const at = (value: string, from = 0) => { const index = sourceText.indexOf(value, from); if (index < 0) throw new Error('Missing fixture text: ' + value); return index }
+    const outerName = node('identifier', 'Outer', at('Outer'), at('Outer') + 5)
+    const createName = node('identifier', 'create', at('create'), at('create') + 6)
+    const returnType = node('type_identifier', 'Object', at('Object'), at('Object') + 6)
+    const createParams = node('formal_parameters', '()', at('()', at('create')), at('()', at('create')) + 2)
+    const runnableType = node('type_identifier', 'Runnable', at('Runnable'), at('Runnable') + 8)
+    const runName = node('identifier', 'run', at('run'), at('run') + 3)
+    const voidType = node('void_type', 'void', at('void'), at('void') + 4)
+    const runParams = node('formal_parameters', '()', at('()', at('run')), at('()', at('run')) + 2)
+    const helperType = node('type_identifier', 'Helper', at('Helper'), at('Helper') + 6)
+    const helperArgsAt = at('()', at('Helper'))
+    const helperArgs = node('argument_list', '()', helperArgsAt, helperArgsAt + 2)
+    const helperCreationAt = at('new Helper')
+    const helperCreation = node('object_creation_expression', 'new Helper()', helperCreationAt, helperCreationAt + 12, [helperType, helperArgs], { type: helperType, arguments: helperArgs })
+    const runBodyAt = at('{', at('run'))
+    const runBodyEnd = sourceText.indexOf('}', helperCreationAt) + 1
+    const runBody = node('block', sourceText.slice(runBodyAt, runBodyEnd), runBodyAt, runBodyEnd, [helperCreation])
+    const runMethod = node('method_declaration', sourceText.slice(at('public'), runBodyEnd), at('public'), runBodyEnd,
+      [voidType, runName, runParams, runBody], { name: runName, type: voidType, parameters: runParams, body: runBody })
+    const anonymousBodyAt = at('{', at('Runnable'))
+    const anonymousBodyEnd = sourceText.indexOf('};', anonymousBodyAt) + 1
+    const anonymousBody = node('class_body', sourceText.slice(anonymousBodyAt, anonymousBodyEnd), anonymousBodyAt, anonymousBodyEnd, [runMethod])
+    const creationAt = at('new Runnable')
+    const creation = node('object_creation_expression', sourceText.slice(creationAt, anonymousBodyEnd), creationAt, anonymousBodyEnd, [runnableType, anonymousBody], { type: runnableType })
+    const returnAt = at('return')
+    const returned = node('return_statement', sourceText.slice(returnAt, anonymousBodyEnd), returnAt, anonymousBodyEnd, [creation])
+    const createBodyAt = at('{', at('create'))
+    const createBodyEnd = sourceText.lastIndexOf('}')
+    const createBody = node('block', sourceText.slice(createBodyAt, createBodyEnd + 1), createBodyAt, createBodyEnd + 1, [returned])
+    const createMethod = node('method_declaration', sourceText.slice(at('Object'), createBodyEnd + 1), at('Object'), createBodyEnd + 1,
+      [returnType, createName, createParams, createBody], { name: createName, type: returnType, parameters: createParams, body: createBody })
+    const outerBodyAt = sourceText.indexOf('{')
+    const outerBody = node('class_body', sourceText.slice(outerBodyAt), outerBodyAt, sourceText.length, [createMethod])
+    const outer = node('class_declaration', sourceText, 0, sourceText.length, [outerName, outerBody], { name: outerName, body: outerBody })
+    const parsed = parseJavaSource({ path: 'src/Outer.java', content: sourceText, byteLength: Buffer.byteLength(sourceText) },
+      createTreeSitterJavaBackend(parser(node('program', sourceText, 0, sourceText.length, [outer]))))
+    expect(parsed.callSites).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'objectCreationExpression', name: 'Helper', callerDeclarationId: null })]))
+  })
+})
