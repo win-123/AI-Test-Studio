@@ -569,3 +569,50 @@ describe('Anonymous class constructor call ownership', () => {
     expect(parsed.callSites).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'objectCreationExpression', name: 'Helper', callerDeclarationId: null })]))
   })
 })
+
+describe('Java method reference extraction', () => {
+  it('keeps bound method and constructor references separate from executed call sites', () => {
+    const sourceText = 'class Sample { void register() { this::work; Type::new; } }'
+    const at = (value: string, from = 0): number => {
+      const index = sourceText.indexOf(value, from)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const methodRef = (receiverText: string, targetText: string, from: number) => {
+      const receiverAt = at(receiverText, from)
+      const targetAt = at(targetText, receiverAt + receiverText.length)
+      const receiver = node('this', receiverText, receiverAt, receiverAt + receiverText.length)
+      const target = node('identifier', targetText, targetAt, targetAt + targetText.length)
+      const end = targetAt + targetText.length
+      return node('method_reference', sourceText.slice(receiverAt, end), receiverAt, end, [receiver, target],
+        { object: receiver, name: target })
+    }
+    const first = methodRef('this', 'work', at('this::work'))
+    const second = methodRef('Type', 'new', at('Type::new'))
+    const methodNameAt = at('register')
+    const methodName = node('identifier', 'register', methodNameAt, methodNameAt + 8)
+    const voidAt = at('void')
+    const returnType = node('void_type', 'void', voidAt, voidAt + 4)
+    const paramsAt = at('()', methodNameAt)
+    const params = node('formal_parameters', '()', paramsAt, paramsAt + 2)
+    const bodyAt = at('{', paramsAt)
+    const bodyEnd = sourceText.lastIndexOf('}')
+    const body = node('block', sourceText.slice(bodyAt, bodyEnd), bodyAt, bodyEnd, [first, second])
+    const method = node('method_declaration', sourceText.slice(voidAt, bodyEnd), voidAt, bodyEnd,
+      [returnType, methodName, params, body], { name: methodName, type: returnType, parameters: params, body })
+    const classNameAt = at('Sample')
+    const className = node('identifier', 'Sample', classNameAt, classNameAt + 6)
+    const classBodyAt = at('{', classNameAt)
+    const classBody = node('class_body', sourceText.slice(classBodyAt), classBodyAt, sourceText.length, [method])
+    const declaration = node('class_declaration', sourceText, 0, sourceText.length, [className, classBody],
+      { name: className, body: classBody })
+    const parsed = parseJavaSource({ path: 'src/Sample.java', content: sourceText, byteLength: Buffer.byteLength(sourceText) },
+      createTreeSitterJavaBackend(parser(node('program', sourceText, 0, sourceText.length, [declaration]))))
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.callSites).toEqual([])
+    expect(parsed.methodReferences).toEqual([
+      expect.objectContaining({ kind: 'method', receiver: 'this', name: 'work', callerDeclarationId: expect.any(String) }),
+      expect.objectContaining({ kind: 'constructor', receiver: 'Type', name: 'new', callerDeclarationId: expect.any(String) }),
+    ])
+  })
+})
