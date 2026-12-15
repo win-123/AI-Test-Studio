@@ -595,6 +595,53 @@ function runtimeDispatchTargets(
     } else if (target.type !== method.type) return false;
     return true;
   };
+  const interfaceDefaultFor = (runtimeType: JavaDeclaration, runtimeSource: JavaParsedSource): JavaDeclaration | null => {
+    const queue = parentTypes(runtimeType).filter(parent => parent.kind === 'interfaceDeclaration');
+    const visited = new Set<string>();
+    while (queue.length) {
+      const level = queue.splice(0);
+      const defaults: JavaDeclaration[] = [];
+      const next: JavaDeclaration[] = [];
+      for (const contract of level) {
+        if (visited.has(contract.id)) continue;
+        visited.add(contract.id);
+        const contractSource = sourceByTypeId.get(contract.id) ?? runtimeSource;
+        defaults.push(...contractSource.declarations.filter(method =>
+          method.ownerId === contract.id && method.kind === 'methodDeclaration'
+          && method.name === target.name && method.isDefault && !method.isAbstract
+          && !method.isStatic && !method.modifiers.includes('private')
+          && signatureParameterTypes(method.signature) !== null
+          && erasedParameterKey(signatureParameterTypes(method.signature)!) === baseKey));
+        next.push(...parentTypes(contract).filter(parent => parent.kind === 'interfaceDeclaration'));
+      }
+      if (defaults.length) {
+        // A more-specific interface default wins. Unrelated defaults remain ambiguous
+        // and are deliberately omitted rather than selecting by file order.
+        const isMoreSpecific = (left: JavaDeclaration, right: JavaDeclaration): boolean => {
+          const leftOwner = left.ownerId ? byId.get(left.ownerId) : undefined;
+          const rightOwner = right.ownerId ? byId.get(right.ownerId) : undefined;
+          if (!leftOwner || !rightOwner || leftOwner.id === rightOwner.id) return false;
+          const pending = [leftOwner];
+          const seen = new Set<string>();
+          while (pending.length) {
+            const current = pending.shift()!;
+            if (seen.has(current.id)) continue;
+            seen.add(current.id);
+            for (const parent of parentTypes(current)) {
+              if (parent.id === rightOwner.id) return true;
+              if (parent.kind === 'interfaceDeclaration') pending.push(parent);
+            }
+          }
+          return false;
+        };
+        const mostSpecific = defaults.filter(candidate =>
+          !defaults.some(other => other.id !== candidate.id && isMoreSpecific(other, candidate)));
+        return mostSpecific.length === 1 ? mostSpecific[0]! : null;
+      }
+      queue.push(...next);
+    }
+    return null;
+  };
   const result = new Set<string>();
   for (const candidateSource of sources) {
     for (const runtimeType of candidateSource.declarations) {
@@ -629,7 +676,12 @@ function runtimeDispatchTargets(
         if (!nearest) queue.push(...next);
         if (visited.size > sources.reduce((count, item) => count + item.declarations.length, 0)) break;
       }
-      if (nearest && !nearest.isAbstract && nearest.id !== target.id) result.add(nearest.id);
+      if (nearest && !nearest.isAbstract && nearest.id !== target.id) {
+        result.add(nearest.id);
+      } else if (!nearest) {
+        const defaultMethod = interfaceDefaultFor(runtimeType, candidateSource);
+        if (defaultMethod && defaultMethod.id !== target.id) result.add(defaultMethod.id);
+      }
     }
   }
   return [...result];
