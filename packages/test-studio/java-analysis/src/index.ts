@@ -33,3 +33,4 @@ export * from './object-instance-flow.js';
 export * from './cross-method-object-flow.js';
 
 export * from './spring-dependency-flow.js';
+export * from './field-reference-diagnostics-flow.js'
