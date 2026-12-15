@@ -1058,4 +1058,32 @@ describe('Java source-local call graph', () => {
   });
 
 
+  it('does not treat a cross-package package-private declaration as an override', () => {
+    const base = source();
+    base.packageName = 'base.pkg';
+    base.callSites[0]!.receiver = 'this';
+    const baseType = base.declarations[0]!;
+    const baseMethod = base.declarations[2]!;
+    baseMethod.modifiers = [];
+    const childType = { ...baseType, id: 'Child#type', name: 'Child', qualifiedName: 'child.pkg.Child', superClass: 'Base' };
+    const childMethod = { ...baseMethod, id: 'Child#method', ownerId: childType.id, qualifiedName: 'child.pkg.Child.work', modifiers: ['public'] };
+    const childSource = { ...source(), packageName: 'child.pkg', path: 'src/Child.java', declarations: [childType, childMethod], callSites: [] };
+    const graph = buildJavaCallGraph([base, childSource]);
+    expect(graph.edges[0]).not.toHaveProperty('dispatchTargetIds');
+  });
+
+  it('rejects an override candidate with an incompatible return type', () => {
+    const base = source();
+    base.callSites[0]!.receiver = 'this';
+    const baseType = base.declarations[0]!;
+    const baseMethod = base.declarations[2]!;
+    baseMethod.type = 'String';
+    const childType = { ...baseType, id: 'Child#type', name: 'Child', qualifiedName: 'demo.Child', superClass: 'A' };
+    const childMethod = { ...baseMethod, id: 'Child#method', ownerId: childType.id, type: 'int', modifiers: ['public'] };
+    const childSource = { ...source(), path: 'src/Child.java', declarations: [childType, childMethod], callSites: [] };
+    const graph = buildJavaCallGraph([base, childSource]);
+    expect(graph.edges[0]).not.toHaveProperty('dispatchTargetIds');
+  });
+
+
 });
