@@ -133,6 +133,9 @@ record Compact(int value) {
   const mappedInvocations = mappedNodes.filter(node => node.kind === "explicitConstructorInvocation");
   assert.equal(mappedInvocations.length, 3);
   assert.deepEqual(mappedInvocations.map(node => node.name), ["super", "this", "super"]);
+  assert.deepEqual(mappedInvocations.map(node => node.constructorInvocationKind), [
+    "super-initialization", "this-delegation", "qualified-super-initialization",
+  ], "constructor delegation and superclass initialization must retain distinct graph semantics");
   assert.ok(mappedInvocations.every(node => node.constructorInvocationPosition === "first"),
     "all grammar-labelled delegations should retain first-statement placement");
   assert.equal(mappedInvocations[2].receiver, "outer",
