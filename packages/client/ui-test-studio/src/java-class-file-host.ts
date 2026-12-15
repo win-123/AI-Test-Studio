@@ -1,0 +1,113 @@
+import { constants } from 'node:fs'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { inspectJavaClassFile } from '@ai-test-studio/java-coverage'
+import type { JavaClassFileIdentity } from '@ai-test-studio/java-coverage'
+import { resolveAuthorizedJavaWorkspace, JavaWorkspaceAuthorizationError } from './java-analysis-host.js'
+
+const MAX_CLASS_FILES = 5_000
+const MAX_CLASS_FILE_BYTES = 32 * 1024 * 1024
+const MAX_TOTAL_CLASS_BYTES = 256 * 1024 * 1024
+
+export interface ScannedJavaClassFile extends JavaClassFileIdentity {
+  path: string
+  sha256: string
+}
+
+export interface JavaClassDirectoryScan {
+  classes: ScannedJavaClassFile[]
+  diagnostics: Array<{ path: string; reason: string }>
+  totalBytes: number
+}
+
+/** Resolve a user-selected build output directory without allowing workspace escape. */
+async function resolveBuildDirectory(workspaceRoot: string, relativeDirectory: string): Promise<string> {
+  if (!relativeDirectory || isAbsolute(relativeDirectory)
+    || relativeDirectory.split(/[\\/]/).some(part => !part || part === '.' || part === '..')) {
+    throw new JavaWorkspaceAuthorizationError('Select a build output directory using a safe workspace-relative path.')
+  }
+  const candidate = resolve(workspaceRoot, relativeDirectory)
+  const canonical = await realpath(candidate)
+  const rel = relative(workspaceRoot, canonical)
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new JavaWorkspaceAuthorizationError('The selected build output directory escapes the authorized workspace.')
+  }
+  const info = await lstat(candidate)
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new JavaWorkspaceAuthorizationError('The selected build output must be a real directory, not a symbolic link.')
+  }
+  return canonical
+}
+
+/**
+ * Scans .class files under a selected build directory. Symbolic links are never
+ * traversed; files are opened without following a final symlink on POSIX systems.
+ * No JVM is started and no bytecode is loaded or executed.
+ */
+export async function scanAuthorizedJavaClassDirectory(
+  workspacePath: string | undefined,
+  relativeDirectory: string,
+): Promise<JavaClassDirectoryScan> {
+  const workspaceRoot = await resolveAuthorizedJavaWorkspace(workspacePath)
+  const buildRoot = await resolveBuildDirectory(workspaceRoot, relativeDirectory)
+  const classes: ScannedJavaClassFile[] = []
+  const diagnostics: JavaClassDirectoryScan['diagnostics'] = []
+  let totalBytes = 0
+
+  async function visit(directory: string): Promise<void> {
+    const entries = await readdir(directory, { withFileTypes: true })
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      const absolute = resolve(directory, entry.name)
+      const relativePath = relative(buildRoot, absolute).split(sep).join('/')
+      if (entry.isSymbolicLink()) {
+        diagnostics.push({ path: relativePath, reason: 'Symbolic links are not followed.' })
+        continue
+      }
+      if (entry.isDirectory()) {
+        await visit(absolute)
+        continue
+      }
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.class')) continue
+      if (classes.length >= MAX_CLASS_FILES) {
+        diagnostics.push({ path: relativePath, reason: 'Class-file count limit exceeded.' })
+        return
+      }
+      let handle: Awaited<ReturnType<typeof open>> | undefined
+      try {
+        const before = await lstat(absolute)
+        if (!before.isFile() || before.isSymbolicLink()) throw new Error('Not a regular file.')
+        if (before.size > MAX_CLASS_FILE_BYTES) throw new Error('Class file exceeds the 32 MiB per-file limit.')
+        if (totalBytes + before.size > MAX_TOTAL_CLASS_BYTES) throw new Error('Build output exceeds the 256 MiB total class-file limit.')
+        const canonicalFile = await realpath(absolute)
+        const fileRel = relative(buildRoot, canonicalFile)
+        if (!fileRel || fileRel === '..' || fileRel.startsWith(`..${sep}`) || isAbsolute(fileRel)) {
+          throw new Error('Resolved class-file path escapes the selected build directory.')
+        }
+        const noFollow = process.platform === 'win32' ? 0 : constants.O_NOFOLLOW
+        handle = await open(absolute, constants.O_RDONLY | noFollow)
+        const opened = await handle.stat()
+        if (!opened.isFile() || opened.size !== before.size) throw new Error('Class file changed while being opened.')
+        const bytes = await handle.readFile()
+        if (bytes.byteLength !== opened.size || bytes.byteLength > MAX_CLASS_FILE_BYTES) {
+          throw new Error('Class file changed or exceeded its size limit while being read.')
+        }
+        const identity = inspectJavaClassFile(bytes)
+        const { createHash } = await import('node:crypto')
+        classes.push({
+          path: relativePath,
+          ...identity,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        })
+        totalBytes += bytes.byteLength
+      } catch (error) {
+        diagnostics.push({ path: relativePath, reason: error instanceof Error ? error.message : 'Unable to read class file.' })
+      } finally {
+        await handle?.close()
+      }
+    }
+  }
+
+  await visit(buildRoot)
+  return { classes, diagnostics, totalBytes }
+}
