@@ -39,7 +39,7 @@ export function traceJavaFieldReferenceWrites(
       if (!match) continue
       const left = match[1]!.trim()
       const variable = match[2]!
-      const fieldMatch = left.match(/^(?:(this|super|[A-Za-z_$][\w$]*)\\.)?([A-Za-z_$][\w$]*)$/)
+      const fieldMatch = left.match(/^(?:(this|super|[A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)$/)
       if (!fieldMatch) continue
       const receiver = fieldMatch[1] ?? 'this (implicit)'
       const fieldName = fieldMatch[2]!
