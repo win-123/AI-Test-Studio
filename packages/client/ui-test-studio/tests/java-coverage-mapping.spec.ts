@@ -23,6 +23,7 @@ function coverage(name: string, descriptor: string, firstLine: number | null = n
     packages: [{
       name: 'com/example',
       classes: [{
+        classId: null,
         name: 'com/example/PaymentService',
         sourceFile: 'PaymentService.java',
         methods: [{
