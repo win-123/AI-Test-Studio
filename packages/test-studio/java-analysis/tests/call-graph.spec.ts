@@ -1086,4 +1086,73 @@ describe('Java source-local call graph', () => {
   });
 
 
+  it('marks runtime dispatch as partial when only selected sources are analyzed', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'this';
+    const graph = buildJavaCallGraph([parsed]);
+    expect(graph.edges[0]).toMatchObject({
+      dispatchScope: 'selected-sources',
+      dispatchComplete: false,
+    });
+  });
+
+  it('selects a concrete grandchild override instead of an abstract intermediate declaration', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'this';
+    const baseType = parsed.declarations[0]!;
+    const baseMethod = parsed.declarations[2]!;
+    const middleType = {
+      ...baseType, id: 'Middle#type', name: 'Middle', qualifiedName: 'demo.Middle',
+      superClass: 'A', isAbstract: true,
+    };
+    const abstractMiddleMethod = {
+      ...baseMethod, id: 'Middle#method', ownerId: middleType.id,
+      qualifiedName: 'demo.Middle.work', isAbstract: true, modifiers: ['public'],
+    };
+    const leafType = {
+      ...baseType, id: 'Leaf#type', name: 'Leaf', qualifiedName: 'demo.Leaf',
+      superClass: 'Middle',
+    };
+    const leafMethod = {
+      ...baseMethod, id: 'Leaf#method', ownerId: leafType.id,
+      qualifiedName: 'demo.Leaf.work', isAbstract: false, modifiers: ['public'],
+    };
+    const middleSource = {
+      ...source(), path: 'src/Middle.java', declarations: [middleType, abstractMiddleMethod], callSites: [],
+    };
+    const leafSource = { ...source(), path: 'src/Leaf.java', declarations: [leafType, leafMethod], callSites: [] };
+    const graph = buildJavaCallGraph([parsed, middleSource, leafSource]);
+    expect(graph.edges[0]).toMatchObject({
+      dispatchScope: 'selected-sources',
+      dispatchComplete: false,
+      dispatchTargetIds: [leafMethod.id],
+    });
+    expect(graph.edges[0]?.dispatchTargetIds).not.toContain(abstractMiddleMethod.id);
+  });
+
+  it('finds a concrete class implementation of an interface method', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'this';
+    const contract = {
+      ...parsed.declarations[0]!, id: 'Contract#type', kind: 'interfaceDeclaration' as const,
+      name: 'Contract', qualifiedName: 'demo.Contract',
+    };
+    const contractMethod = {
+      ...parsed.declarations[2]!, id: 'Contract#method', ownerId: contract.id,
+      modifiers: ['public'], isAbstract: true, isDefault: false,
+    };
+    parsed.declarations[0]!.interfaces = ['Contract'];
+    const implementation = {
+      ...parsed.declarations[2]!, id: 'Impl#method', ownerId: parsed.declarations[0]!.id,
+      modifiers: ['public'], isAbstract: false,
+    };
+    const contractSource = {
+      ...source(), path: 'src/Contract.java', declarations: [contract, contractMethod], callSites: [],
+    };
+    parsed.declarations = [parsed.declarations[0]!, parsed.declarations[1]!, implementation];
+    const graph = buildJavaCallGraph([parsed, contractSource]);
+    expect(graph.edges[0]?.dispatchTargetIds).toContain(implementation.id);
+  });
+
+
 });
