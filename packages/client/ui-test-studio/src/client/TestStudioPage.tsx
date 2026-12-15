@@ -234,6 +234,10 @@ function ReportsWorkspace(): ReactNode {
   const [total, setTotal] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [corruptCounts, setCorruptCounts] = useState({ ui: 0, api: 0, performance: 0 })
+  const [detail, setDetail] = useState<{ category: string; id: string; value: unknown } | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const detailRequest = useRef(0)
   useEffect(() => {
     let alive = true
     void fetch('/api/test-studio/projects').then(async response => {
@@ -249,7 +253,7 @@ function ReportsWorkspace(): ReactNode {
   }, [])
   useEffect(() => {
     if (!projectId) {
-      setReports([]); setTotal(0); setHasMore(false); setCorruptCounts({ ui: 0, api: 0, performance: 0 })
+      setReports([]); setTotal(0); setHasMore(false); setCorruptCounts({ ui: 0, api: 0, performance: 0 }); setDetail(null)
       return
     }
     let alive = true
@@ -270,6 +274,38 @@ function ReportsWorkspace(): ReactNode {
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [projectId, offset])
+
+  const openReportDetail = async (report: UnifiedReportView) => {
+    const requestId = ++detailRequest.current
+    setDetail(null)
+    setDetailError('')
+    setDetailLoading(true)
+    try {
+      let url: string
+      if (report.category === 'ui') {
+        url = `/api/test-studio/ui-automation/runs/item?id=${encodeURIComponent(report.id)}`
+      } else if (report.category === 'api') {
+        url = `/api/test-studio/history?id=${encodeURIComponent(report.id)}`
+      } else {
+        url = `/api/test-studio/performance/runs/history?projectId=${encodeURIComponent(report.projectId)}`
+      }
+      const response = await fetch(url)
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? '读取报告详情失败')
+      if (requestId !== detailRequest.current) return
+      if (report.category === 'performance') {
+        const matching = (payload.reports ?? []).find((item: { run?: { id?: string } }) => item.run?.id === report.id)
+        if (!matching) throw new Error('性能报告详情不存在或已超出历史保留范围。')
+        setDetail({ category: report.category, id: report.id, value: matching })
+      } else {
+        setDetail({ category: report.category, id: report.id, value: payload.run ?? payload })
+      }
+    } catch (error) {
+      if (requestId === detailRequest.current) setDetailError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (requestId === detailRequest.current) setDetailLoading(false)
+    }
+  }
   const passed = reports.filter(report => report.status === 'passed' || report.status === 'success').length
   const failed = reports.filter(report => report.status === 'failed' || report.status === 'error').length
   const corruptTotal = corruptCounts.ui + corruptCounts.api + corruptCounts.performance
@@ -289,12 +325,20 @@ function ReportsWorkspace(): ReactNode {
         {reports.map(report => <article className={css.historyItem} key={`${report.category}-${report.id}`}>
           <span className={css.capabilityDot} />
           <span><strong>{report.title} · {report.category.toUpperCase()} · {report.status}</strong><small>{new Date(report.startedAt).toLocaleString()} · {report.durationMs} ms{report.engine ? ` · ${report.engine}` : ''}{report.metrics ? ` · P95 ${report.metrics.p95ResponseTimeMs.toFixed(1)} ms` : ''}{report.qualityGate ? ` · 门禁 ${report.qualityGate.status}` : ''}{report.total !== undefined ? ` · ${report.passed ?? 0}/${report.total} 通过 · ${report.failed ?? 0} 失败` : ''}{report.scenarioId ? ` · 场景版本 v${report.scenarioVersion ?? 1}` : ''}</small></span>
+          <button type="button" className={css.secondaryButton} onClick={() => void openReportDetail(report)}>查看详情</button>
         </article>)}
       </div>}
       {total > 0 && <div className={css.reportPagination} aria-label="报告分页">
         <span>显示 {pageStart}–{pageEnd} / {total}</span>
         <div><button type="button" className={css.secondaryButton} disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>上一页</button><button type="button" className={css.secondaryButton} disabled={loading || !hasMore} onClick={() => setOffset(offset + pageSize)}>下一页</button></div>
       </div>}
+      {detailLoading && <p className={css.apiStatus}>正在读取执行详情…</p>}
+      {detailError && <p className={css.apiStatus} role="alert">{detailError}</p>}
+      {detail && <section className={css.reportDetail} aria-label="报告执行详情">
+        <div className={css.panelTitle}><h3>{detail.category.toUpperCase()} 执行详情</h3><button type="button" className={css.secondaryButton} onClick={() => { detailRequest.current++; setDetail(null); setDetailError('') }}>关闭详情</button></div>
+        <p className={css.apiStatus}>执行 ID：{detail.id}。以下为该次执行保存的详情、版本快照和事件数据。</p>
+        <pre>{JSON.stringify(detail.value, null, 2)}</pre>
+      </section>}
       {corruptTotal > 0 && <p className={css.apiStatus}>已跳过 {corruptTotal} 条损坏记录（UI {corruptCounts.ui} · API {corruptCounts.api} · 性能 {corruptCounts.performance}），未将无效数据计入报告。</p>}
       {(omitted.length > 0 || note) && <p className={css.apiStatus}>{omitted.length > 0 ? `暂未纳入：${omitted.join('、')}。` : ''}{note}</p>}
     </section>
