@@ -658,7 +658,7 @@ export async function apply(ctx: Context): Promise<void> {
             },
           },
           { table: api_request_assets, repairTable: 'assets', id, value: parsed.data },
-        ])
+        ], (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
         return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
       })
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to restore API request revision.') }
@@ -847,19 +847,21 @@ export async function apply(ctx: Context): Promise<void> {
         restoreOperations.push(
           {
             table: api_request_asset_history,
+            repairTable: 'history',
             id: historyId,
             value: {
               id: historyId, projectId: record.projectId, assetId: item.id, version: 1,
               changedAt: now, snapshot: record,
             },
           },
-          { table: api_request_assets, id: item.id, value: record },
+          { table: api_request_assets, repairTable: 'assets', id: item.id, value: record },
         )
       }
       const workflowHistoryId = 'api-workflow-history-' + randomUUID()
       restoreOperations.push(
         {
           table: api_workflow_asset_history,
+          repairTable: 'workflow_history',
           id: workflowHistoryId,
           value: {
             id: workflowHistoryId, projectId: value.projectId, assetId: workflowId,
