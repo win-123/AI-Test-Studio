@@ -50,6 +50,8 @@ export interface JavaSyntaxNode {
   argumentExpressions?: string[];
   /** Exact identifier range for method/constructor names when exposed by the CST. */
   nameRange?: JavaSourceRange;
+  /** Semantic category of an explicit this/super constructor invocation. */
+  constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
   /** Constructor-body placement evidence supplied by the concrete syntax tree. */
   constructorInvocationPosition?: 'first' | 'not-first';
   /** Original Tree-sitter node kind and source text for selected statement/expression nodes. */
@@ -123,6 +125,8 @@ export interface JavaCallSite {
   argumentTypes?: (string | null)[];
   /** Source expressions in call-argument order; these are syntax evidence, not evaluated values. */
   argumentExpressions?: string[];
+  /** Semantic category of an explicit this/super constructor invocation. */
+  constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
   /** Constructor-body placement evidence supplied by the concrete syntax tree. */
   constructorInvocationPosition?: 'first' | 'not-first';
   /** Exact identifier range for the invoked/constructed name when exposed by the CST. */
@@ -272,6 +276,7 @@ export function parseJavaSource(
       || !validOptionalTypeHints(node.argumentTypes)
       || !validOptionalStringArray(node.argumentExpressions)
       || (node.constructorInvocationPosition !== undefined && node.constructorInvocationPosition !== 'first' && node.constructorInvocationPosition !== 'not-first')
+      || (node.constructorInvocationKind !== undefined && !['this-delegation', 'super-initialization', 'qualified-super-initialization'].includes(node.constructorInvocationKind))
       || !validStringArray(node.parameterTypes)
       || !validOptionalBoolean(node.parameterTypesComplete)
       || !validStringArray(node.parameterNames)
@@ -383,6 +388,7 @@ export function parseJavaSource(
         argumentCount: node.argumentCount ?? null,
         ...(node.argumentTypes === undefined ? {} : { argumentTypes: [...node.argumentTypes] }),
         ...(node.argumentExpressions === undefined ? {} : { argumentExpressions: [...node.argumentExpressions] }),
+        ...(node.constructorInvocationKind === undefined ? {} : { constructorInvocationKind: node.constructorInvocationKind }),
         ...(node.constructorInvocationPosition === undefined ? {} : { constructorInvocationPosition: node.constructorInvocationPosition }),
         ...(node.nameRange === undefined ? {} : { nameRange: node.nameRange }),
         range: node.range,
