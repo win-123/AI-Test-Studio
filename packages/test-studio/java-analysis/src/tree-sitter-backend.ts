@@ -344,7 +344,11 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
       ...(count === undefined ? {} : { argumentCount: count }),
       ...(typeHints === undefined ? {} : { argumentTypes: typeHints }),
       ...(argumentExpressions === undefined ? {} : { argumentExpressions }),
-      children: mapChildren(node, utf8Offsets),
+      children: namedChildrenOf(node).flatMap(child => {
+        if (child.type !== 'class_body') return mapNode(child, utf8Offsets);
+        return [{ ...base, range: rangeOf(child, utf8Offsets), kind: 'other' as const,
+          syntaxType: 'anonymous_class_body', children: mapChildren(child, utf8Offsets) }];
+      }),
     }] : [{ ...base, kind: 'other', children: mapChildren(node, utf8Offsets) }];
   }
 
