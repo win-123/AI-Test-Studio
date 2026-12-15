@@ -1,6 +1,7 @@
 import type { JavaParsedSource } from './parser.js'
 import type { JavaFieldAccessFact } from './field-access-flow.js'
 import type { JavaFieldReferenceWrite } from './field-reference-flow.js'
+import { analyzeJavaFieldAccessVisibilityDiagnostics } from './field-visibility.js'
 
 export interface JavaFieldReferenceRead {
   id: string
@@ -30,6 +31,8 @@ export type JavaFieldReferenceReadUnresolvedReason =
   | 'multiple-candidate-writers'
   | 'only-superseded-writers'
   | 'unsupported-receiver'
+  | 'inaccessible-field'
+  | 'unresolved-protected-receiver'
 
 export interface JavaFieldReferenceReadUnresolved {
   id: string
@@ -69,6 +72,8 @@ export function analyzeJavaFieldReferenceReads(
   const declarations = sources.flatMap(source => source.declarations)
   const supportedReceiver = (value: string): boolean =>
     value === 'this' || value === 'this (implicit)' || value === 'super'
+  const visibilityByAccessId = new Map(analyzeJavaFieldAccessVisibilityDiagnostics(sources, accesses)
+    .map(item => [item.id.slice(0, item.id.lastIndexOf(':visibility:')), item] as const))
 
   for (const read of accesses) {
     if (read.access !== 'read') continue
@@ -95,6 +100,12 @@ export function analyzeJavaFieldReferenceReads(
       confidence: 'unresolved',
       limitation: 'enclosing-this-instance-identity-and-runtime-write-order-unresolved',
     })
+
+    const visibility = visibilityByAccessId.get(read.id)
+    if (visibility) {
+      report(visibility.reason)
+      continue
+    }
 
     if (!read.ownerQualifiedName || !supportedReceiver(read.receiverExpression)) {
       report('unsupported-receiver')
