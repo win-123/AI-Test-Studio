@@ -129,14 +129,14 @@ export function buildApiExecutionHistoryView(value: unknown, options: ApiExecuti
     const storedAsset = snapshots && Object.prototype.hasOwnProperty.call(snapshots, data.requestId)
       ? snapshots[data.requestId] : undefined
     const assetVersion = typeof assetRef?.version === 'number' ? assetRef.version : undefined
-    const candidateSnapshot = storedAsset?.version === assetVersion && storedAsset.snapshot
+    const candidateSnapshot = storedAsset && storedAsset.version === assetVersion && storedAsset.snapshot
       && typeof storedAsset.snapshot === 'object' && !Array.isArray(storedAsset.snapshot)
       ? storedAsset.snapshot as Record<string, unknown> : undefined
     const snapshotIdentityMatches = !!candidateSnapshot
       && (candidateSnapshot.id === undefined || candidateSnapshot.id === data.requestId)
       && (candidateSnapshot.version === undefined || candidateSnapshot.version === assetVersion)
       && (candidateSnapshot.projectId === undefined || candidateSnapshot.projectId === runValue.projectId)
-    const assetRevisionStatus = !assetRef || assetVersion === undefined ? 'not-recorded'
+    const assetRevisionStatus: ApiExecutionHistoryStep['assetRevisionStatus'] = !assetRef || assetVersion === undefined ? 'not-recorded'
       : snapshotIdentityMatches ? 'available' : 'missing'
     const snapshot = snapshotIdentityMatches ? candidateSnapshot : undefined
     const request = snapshot?.request && typeof snapshot.request === 'object' ? snapshot.request as Record<string, unknown> : undefined
@@ -252,14 +252,15 @@ export function buildApiExecutionRunDiff(
       ? [
           ...oldOccurrences.map(oldStep => ({
             oldStep,
-            newStep: newOccurrences.find(candidate => candidate.stepId === oldStep.stepId),
+            ...(newOccurrences.find(candidate => candidate.stepId === oldStep.stepId)
+              ? { newStep: newOccurrences.find(candidate => candidate.stepId === oldStep.stepId)! } : {}),
           })),
           ...newOccurrences.filter(newStep => !oldOccurrences.some(candidate => candidate.stepId === newStep.stepId))
             .map(newStep => ({ newStep })),
         ]
       : Array.from({ length: Math.max(oldOccurrences.length, newOccurrences.length) }, (_, index) => ({
-          oldStep: oldOccurrences[index],
-          newStep: newOccurrences[index],
+          ...(oldOccurrences[index] ? { oldStep: oldOccurrences[index]! } : {}),
+          ...(newOccurrences[index] ? { newStep: newOccurrences[index]! } : {}),
         }))
     const repeatedSteps = Math.max(oldOccurrences.length, newOccurrences.length) > 1
     const alignmentAmbiguous = repeatedSteps && !canAlignByStableId
