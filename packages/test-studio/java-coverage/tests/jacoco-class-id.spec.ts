@@ -3,17 +3,23 @@ import { calculateJaCoCoClassId, matchesJaCoCoClassId } from '../src/jacoco-clas
 
 function minimalClassFile(majorVersion: number): Uint8Array {
   return Uint8Array.from([
-    0xca, 0xfe, 0xba, 0xbe,
-    0x00, 0x00,
+    0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00,
     (majorVersion >>> 8) & 0xff, majorVersion & 0xff,
-    0x00, 0x01,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x05,
+    0x01, 0x00, 0x01, 0x41,
+    0x07, 0x00, 0x01,
+    0x01, 0x00, 0x10,
+    0x6a, 0x61, 0x76, 0x61, 0x2f, 0x6c, 0x61, 0x6e, 0x67,
+    0x2f, 0x4f, 0x62, 0x6a, 0x65, 0x63, 0x74,
+    0x07, 0x00, 0x03,
+    0x00, 0x21, 0x00, 0x02, 0x00, 0x04,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
   ])
 }
 
 describe('calculateJaCoCoClassId', () => {
   it('matches a fixed CRC64 vector for a Java 8 class-file byte sequence', () => {
-    expect(calculateJaCoCoClassId(minimalClassFile(52))).toBe('60840000935011cd')
+    expect(calculateJaCoCoClassId(minimalClassFile(52))).toBe('e5445897b58e333b')
   })
 
   it('applies JaCoCo Java 9 early-access class-version normalization', () => {
@@ -22,7 +28,7 @@ describe('calculateJaCoCoClassId', () => {
   })
 
   it('does not normalize other class-file versions', () => {
-    expect(calculateJaCoCoClassId(minimalClassFile(54))).toBe('61c10000935011cd')
+    expect(calculateJaCoCoClassId(minimalClassFile(54))).toBe('dda45897b58c91b1')
   })
 
   it('rejects non-class files, truncated headers, and empty constant pools', () => {
