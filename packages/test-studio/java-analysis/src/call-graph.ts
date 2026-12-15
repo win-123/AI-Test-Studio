@@ -596,7 +596,20 @@ function runtimeDispatchTargets(
     return true;
   };
   const interfaceDefaultFor = (runtimeType: JavaDeclaration, runtimeSource: JavaParsedSource): JavaDeclaration | null => {
-    const queue = parentTypes(runtimeType).filter(parent => parent.kind === 'interfaceDeclaration');
+    // Collect interfaces declared anywhere on the concrete superclass chain.
+    const classQueue = [runtimeType];
+    const classVisited = new Set<string>();
+    const interfaceRoots: JavaDeclaration[] = [];
+    while (classQueue.length) {
+      const current = classQueue.shift()!;
+      if (classVisited.has(current.id)) continue;
+      classVisited.add(current.id);
+      for (const parent of parentTypes(current)) {
+        if (parent.kind === 'interfaceDeclaration') interfaceRoots.push(parent);
+        else if (parent.kind === 'classDeclaration') classQueue.push(parent);
+      }
+    }
+    const queue = interfaceRoots;
     const visited = new Set<string>();
     while (queue.length) {
       const level = queue.splice(0);
