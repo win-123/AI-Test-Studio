@@ -8,6 +8,8 @@ export interface JavaFieldReferenceWrite {
   declarationId: string
   methodQualifiedName: string
   ownerQualifiedName: string
+  /** Stable declaration identity copied from the resolved field access. */
+  fieldDeclarationId?: string
   receiverExpression: string
   fieldName: string
   sourceVariable: string
@@ -79,6 +81,7 @@ export function traceJavaFieldReferenceWrites(
         declarationId: assignment.declarationId,
         methodQualifiedName: access.methodQualifiedName,
         ownerQualifiedName: access.ownerQualifiedName,
+        ...(access.fieldDeclarationId === undefined ? {} : { fieldDeclarationId: access.fieldDeclarationId }),
         receiverExpression: access.receiverExpression,
         fieldName,
         sourceVariable: variable,
