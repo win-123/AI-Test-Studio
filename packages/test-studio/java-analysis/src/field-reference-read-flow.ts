@@ -22,40 +22,104 @@ export interface JavaFieldReferenceRead {
   ]
 }
 
+export type JavaFieldReferenceReadUnresolvedReason =
+  | 'field-declaration-missing-or-ambiguous'
+  | 'static-field-not-supported'
+  | 'no-candidate-writer'
+  | 'multiple-candidate-writers'
+  | 'only-superseded-writers'
+  | 'unsupported-receiver'
+
+export interface JavaFieldReferenceReadUnresolved {
+  id: string
+  readId: string
+  sourcePath: string
+  readerDeclarationId: string
+  ownerQualifiedName: string | null
+  fieldName: string
+  candidateWriteIds: string[]
+  reason: JavaFieldReferenceReadUnresolvedReason
+  confidence: 'unresolved'
+  limitation: 'enclosing-this-instance-identity-and-runtime-write-order-unresolved'
+}
+
+export interface JavaFieldReferenceReadAnalysis {
+  links: JavaFieldReferenceRead[]
+  unresolved: JavaFieldReferenceReadUnresolved[]
+}
+
 /**
- * Correlate a unique same-class this.field write with a read in another method.
- *
- * This is intentionally limited to explicit/implicit this receivers. It does
- * not equate arbitrary receiver expressions, static fields, or same-named
- * fields across classes. Even a unique match remains a candidate because the
- * enclosing this instance and runtime write/read ordering are not proven.
+ * Analyze same-class instance-field reads. Ambiguous or unsupported relations
+ * are retained as structured unresolved evidence rather than silently dropped.
+ * Every emitted link remains a candidate, never a runtime-proven value flow.
  */
-export function traceJavaFieldReferenceReads(
+export function analyzeJavaFieldReferenceReads(
   sources: readonly JavaParsedSource[],
   writes: readonly JavaFieldReferenceWrite[],
   accesses: readonly JavaFieldAccessFact[],
-): JavaFieldReferenceRead[] {
-  const output: JavaFieldReferenceRead[] = []
+): JavaFieldReferenceReadAnalysis {
+  const links: JavaFieldReferenceRead[] = []
+  const unresolved: JavaFieldReferenceReadUnresolved[] = []
   const declarations = sources.flatMap(source => source.declarations)
   const supportedReceiver = (value: string): boolean =>
     value === 'this' || value === 'this (implicit)'
 
   for (const read of accesses) {
-    if (read.access !== 'read' || !read.ownerQualifiedName || !supportedReceiver(read.receiverExpression)) continue
+    if (read.access !== 'read') continue
+    const base = {
+      id: 'read-analysis:' + read.id,
+      readId: read.id,
+      sourcePath: read.sourcePath,
+      readerDeclarationId: read.declarationId,
+      ownerQualifiedName: read.ownerQualifiedName,
+      fieldName: read.fieldName,
+    }
+    const report = (
+      reason: JavaFieldReferenceReadUnresolvedReason,
+      candidateWriteIds: string[] = [],
+    ) => unresolved.push({
+      ...base,
+      candidateWriteIds: candidateWriteIds.sort(),
+      reason,
+      confidence: 'unresolved',
+      limitation: 'enclosing-this-instance-identity-and-runtime-write-order-unresolved',
+    })
+
+    if (!read.ownerQualifiedName || !supportedReceiver(read.receiverExpression)) {
+      report('unsupported-receiver')
+      continue
+    }
     const fieldDeclarations = declarations.filter(item =>
       item.kind === 'fieldDeclaration'
       && item.name === read.fieldName
       && declarations.some(type => type.id === item.ownerId && type.qualifiedName === read.ownerQualifiedName))
-    if (fieldDeclarations.length !== 1 || fieldDeclarations[0]!.modifiers.includes('static')) continue
-    const matchingWrites = writes.filter(write =>
+    if (fieldDeclarations.length !== 1) {
+      report('field-declaration-missing-or-ambiguous')
+      continue
+    }
+    if (fieldDeclarations[0]!.modifiers.includes('static')) {
+      report('static-field-not-supported')
+      continue
+    }
+
+    const sameFieldWrites = writes.filter(write =>
       write.ownerQualifiedName === read.ownerQualifiedName
       && write.fieldName === read.fieldName
       && write.declarationId !== read.declarationId
-      && write.supersession === 'none-observed'
       && supportedReceiver(write.receiverExpression))
-    if (matchingWrites.length !== 1) continue
-    const write = matchingWrites[0]!
-    output.push({
+    const liveWrites = sameFieldWrites.filter(write => write.supersession === 'none-observed')
+    if (liveWrites.length === 0) {
+      report(sameFieldWrites.length > 0 ? 'only-superseded-writers' : 'no-candidate-writer',
+        sameFieldWrites.map(write => write.id))
+      continue
+    }
+    if (liveWrites.length !== 1) {
+      report('multiple-candidate-writers', liveWrites.map(write => write.id))
+      continue
+    }
+
+    const write = liveWrites[0]!
+    links.push({
       id: write.id + '->' + read.id,
       writeId: write.id,
       readId: read.id,
@@ -75,5 +139,14 @@ export function traceJavaFieldReferenceReads(
       ],
     })
   }
-  return output
+  return { links, unresolved }
+}
+
+/** Backward-compatible links-only projection; use analyzeJavaFieldReferenceReads to retain ambiguity. */
+export function traceJavaFieldReferenceReads(
+  sources: readonly JavaParsedSource[],
+  writes: readonly JavaFieldReferenceWrite[],
+  accesses: readonly JavaFieldAccessFact[],
+): JavaFieldReferenceRead[] {
+  return analyzeJavaFieldReferenceReads(sources, writes, accesses).links
 }
