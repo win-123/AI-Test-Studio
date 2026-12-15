@@ -651,12 +651,16 @@ describe('Secret-reference mutation HTTP routes', () => {
       const executionResponse = await execution
       expect(executionResponse.status).toBe(200)
       const executionBody = await executionResponse.json() as { run: { status: string; failed: number; passed: number; id: string } }
-      expect(executionBody.run).toMatchObject({ id: runId, status: 'cancelled', passed: 0, failed: 0 })
+      expect(executionBody.run).toMatchObject({
+        id: runId, status: 'cancelled', passed: 0, failed: 0,
+        assetId: 'ui-cancel-asset', assetRevisionId: revisionId, assetVersion: 1,
+        assetSnapshot: { name: 'Cancelable flow', version: 1, steps: [{ id: 'open', kind: 'navigate', title: 'Open', url: 'https://ui.example.test/' }] },
+      })
 
       const history = await call('/api/test-studio/ui-automation/runs?projectId=ui-cancel-project', undefined, 'GET')
       expect(history.status).toBe(200)
-      expect((await history.json() as { runs: Array<{ id: string; status: string }> }).runs)
-        .toContainEqual(expect.objectContaining({ id: runId, status: 'cancelled' }))
+      expect((await history.json() as { runs: Array<{ id: string; status: string; assetRevisionId: string; assetVersion: number }> }).runs)
+        .toContainEqual(expect.objectContaining({ id: runId, status: 'cancelled', assetRevisionId: revisionId, assetVersion: 1 }))
 
       const afterFinish = await call('/api/test-studio/ui-automation/runs/cancel', {
         projectId: 'ui-cancel-project', runId,
