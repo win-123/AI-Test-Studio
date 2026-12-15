@@ -234,6 +234,67 @@ describe('analyzeJavaFieldReferenceReads', () => {
     }])
   })
 
+
+  it('links a subclass implicit read to a superclass writer from another source file', () => {
+    const base: JavaParsedSource = {
+      path: 'src/BaseOrderService.java',
+      parser: source().parser,
+      packageName: 'com.acme',
+      imports: [],
+      declarations: [
+        {
+          id: 'class-base', kind: 'classDeclaration', name: 'BaseOrderService', ownerId: null,
+          qualifiedName: 'com.acme.BaseOrderService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 },
+        },
+        {
+          id: 'base-field-audit', kind: 'fieldDeclaration', name: 'auditService', ownerId: 'class-base',
+          qualifiedName: 'com.acme.BaseOrderService.auditService', signature: null, type: 'AuditService',
+          modifiers: [], annotations: [], isStatic: false, isAbstract: false, isDefault: false,
+          isVarargs: false, range: { startOffset: 10, endOffset: 30, startLine: 2, endLine: 2 },
+        },
+        {
+          id: 'base-store', kind: 'methodDeclaration', name: 'store', ownerId: 'class-base',
+          qualifiedName: 'com.acme.BaseOrderService.store', signature: '()', type: 'void',
+          modifiers: [], annotations: [], isStatic: false, isAbstract: false, isDefault: false,
+          isVarargs: false, range: { startOffset: 35, endOffset: 90, startLine: 4, endLine: 7 },
+        },
+      ],
+      callSites: [], diagnostics: [],
+    }
+    const child: JavaParsedSource = {
+      ...source(),
+      path: 'src/OrderService.java',
+      declarations: source().declarations.filter(item => item.id !== 'field-audit').map(item =>
+        item.id === 'class-order' ? { ...item, superClass: 'BaseOrderService' } : item),
+    }
+    const inheritedWrite = write({
+      id: 'base-write-audit',
+      sourcePath: base.path,
+      declarationId: 'base-store',
+      ownerQualifiedName: 'com.acme.BaseOrderService',
+      methodQualifiedName: 'com.acme.BaseOrderService.store',
+    })
+    const inheritedRead = read({
+      id: 'child-read-audit',
+      sourcePath: child.path,
+      ownerQualifiedName: 'com.acme.BaseOrderService',
+      receiverExpression: 'this (implicit)',
+    })
+    const result = analyzeJavaFieldReferenceReads([base, child], [inheritedWrite], [inheritedRead])
+    expect(result.links).toMatchObject([{
+      writeId: 'base-write-audit',
+      readId: 'child-read-audit',
+      writerDeclarationId: 'base-store',
+      readerDeclarationId: 'inspect',
+      ownerQualifiedName: 'com.acme.BaseOrderService',
+      fieldName: 'auditService',
+      confidence: 'candidate',
+    }])
+    expect(result.unresolved).toEqual([])
+  })
+
   it('reports static field reads as unsupported', () => {
     const result = analyzeJavaFieldReferenceReads([source(['static'])], [write()], [read()])
     expect(result.unresolved).toMatchObject([{
