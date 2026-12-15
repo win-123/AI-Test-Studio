@@ -152,11 +152,12 @@ export const uiAutomationRunSchema = z.object({
   assetRevisionId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   assetVersion: z.number().int().positive(),
   /** Immutable copy of the exact steps executed; secret values remain references. */
+  /** Absent only on pre-snapshot historical records. */
   assetSnapshot: z.object({
     name: z.string().min(1).max(240),
     version: z.number().int().positive(),
     steps: z.array(uiAutomationStepSchema).min(1).max(500),
-  }).strict(),
+  }).strict().optional(),
   executorId: z.literal('playwright'),
   executorVersion: z.string().min(1).max(80),
   status: z.enum(['queued', 'running', 'passed', 'failed', 'cancelled', 'error']),
