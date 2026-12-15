@@ -125,6 +125,39 @@ export function extractJavaFieldAccessFacts(
         if (!/^[A-Za-z_$][\w$]*$/.test(fieldName)) continue
       }
 
+      if (!implicit && receiverExpression === 'this') {
+        const currentFields = source.declarations.filter(item =>
+          item.kind === 'fieldDeclaration' && item.ownerId === owner.id && item.name === fieldName)
+        if (currentFields.length > 1) continue
+        if (currentFields.length === 0) {
+          let currentType = owner
+          const visited = new Set<string>([owner.id])
+          let inheritedField: (typeof allDeclarations)[number] | undefined
+          let ambiguous = false
+          while (currentType.superClass) {
+            const parent = resolveType(currentType.superClass, source)
+            if (!parent || visited.has(parent.id)) break
+            visited.add(parent.id)
+            const parentFields = allDeclarations.filter(item =>
+              item.kind === 'fieldDeclaration' && item.ownerId === parent.id && item.name === fieldName)
+            if (parentFields.length > 1) { ambiguous = true; break }
+            if (parentFields.length === 1) {
+              inheritedField = parentFields[0]
+              break
+            }
+            currentType = parent
+          }
+          if (ambiguous) continue
+          if (inheritedField) {
+            const declaringType = allDeclarations.find(item => item.id === inheritedField!.ownerId)
+            if (!declaringType) continue
+            implicitFieldOwner = declaringType.qualifiedName
+            implicitFieldIsInherited = true
+          }
+        }
+      }
+
+
       let access: JavaFieldAccessFact['access'] = 'read'
       for (const assignment of facts) {
         if (assignment.kind !== 'assignment' || assignment.declarationId !== fact.declarationId) continue
