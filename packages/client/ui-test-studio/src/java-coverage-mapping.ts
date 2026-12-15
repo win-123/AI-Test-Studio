@@ -107,7 +107,7 @@ function javaTypeDescriptor(
   file: JavaAnalysisFileInput,
   allFiles: JavaAnalysisFileInput[],
 ): string | null {
-  let value = type.trim().replace(/\\s+/g, '')
+  let value = type.trim().replace(/\s+/g, '')
   let dimensions = 0
   if (value.endsWith('...')) { value = value.slice(0, -3); dimensions += 1 }
   while (value.endsWith('[]')) { value = value.slice(0, -2); dimensions += 1 }
@@ -146,7 +146,7 @@ function javaTypeDescriptor(
         value = candidates[0]!
       }
     }
-    if (!/^[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*$/.test(value)) return null
+    if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value)) return null
     base = `L${value.replaceAll('.', '/')};`
   }
   return '['.repeat(dimensions) + base
