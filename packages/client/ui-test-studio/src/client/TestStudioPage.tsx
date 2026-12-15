@@ -315,6 +315,10 @@ function ReportsWorkspace(): ReactNode {
   const detailEvents = Array.isArray(detailRoot.events) ? detailRoot.events
     : Array.isArray(detailRun.events) ? detailRun.events : []
   const detailEvidence = Array.isArray(detailRun.evidence) ? detailRun.evidence : []
+  const detailStepTitles = new Map((detailRun.assetSnapshot && typeof detailRun.assetSnapshot === 'object'
+    && Array.isArray((detailRun.assetSnapshot as Record<string, unknown>).steps)
+    ? (detailRun.assetSnapshot as { steps: Array<Record<string, unknown>> }).steps : [])
+    .map(step => [String(step.id ?? ''), String(step.title ?? step.kind ?? step.id ?? '步骤')]))
   const performanceMetrics = detail?.category === 'performance' && detailRoot.metrics && typeof detailRoot.metrics === 'object'
     ? Object.entries(detailRoot.metrics as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])) : []
   const detailAssertions = detailEvents.flatMap((event: unknown) => {
@@ -367,7 +371,9 @@ function ReportsWorkspace(): ReactNode {
           const data = item.data && typeof item.data === 'object' ? item.data as Record<string, unknown> : {}
           const passed = item.type === 'step_passed' || data.passed === true || item.status === 'passed'
           const failed = item.type === 'step_failed' || item.type === 'error' || data.passed === false || item.status === 'failed'
-          return <div className={css.reportEvidenceRow} key={`event-${index}`}><span>{passed ? '通过' : failed ? '失败' : String(item.type ?? '事件')}</span><strong>{String(item.title ?? item.message ?? data.stepId ?? data.requestId ?? `事件 ${index + 1}`)}</strong><small>{String(item.durationMs ?? data.durationMs ?? '')}{item.message && item.title ? ` · ${String(item.message)}` : ''}{data.actualStatus !== undefined ? ` · HTTP ${String(data.actualStatus)}` : ''}</small></div>
+          return <div className={css.reportEvidenceRow} key={`event-${index}`}><span>{passed ? '通过' : failed ? '失败' : String(item.type ?? '事件')}</span><strong>{detailStepTitles.get(String(item.stepId ?? data.stepId ?? '')) ?? String(item.title ?? item.message ?? data.requestId ?? `事件 ${index + 1}`)}</strong><small>{String(item.durationMs ?? data.durationMs ?? data.transportDurationMs ?? '')}{item.message && item.title ? ` · ${String(item.message)}` : ''}{data.actualStatus !== undefined ? ` · HTTP ${String(data.actualStatus)}` : ''}</small>
+            {typeof data.responseBody === 'string' && data.responseBody.length > 0 && <details><summary>查看响应内容</summary><pre>{data.responseBody.slice(0, 12000)}{data.responseBody.length > 12000 ? '\n…响应内容已截断' : ''}</pre></details>}
+          </div>
         })}</div>}
         {detailEvidence.length > 0 && <div className={css.reportEvidenceGroup}><h4>截图与执行证据</h4>{detailEvidence.map((evidence: unknown, index: number) => {
           const item = evidence && typeof evidence === 'object' ? evidence as Record<string, unknown> : {}
