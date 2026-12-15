@@ -54,8 +54,9 @@ export function traceJavaObjectInstanceFacts(
       .map(item => item.name.replace('.*', ''))
     const imported = allTypes.filter(item => wildcardPackages.some(pkg => item.qualifiedName === pkg + '.' + simple))
     if (imported.length) return imported.length === 1 ? imported[0] : undefined
-    const unique = allTypes.filter(item => item.name === simple)
-    return unique.length === 1 ? unique[0] : undefined
+    // A globally unique simple name is not enough in Java: a type in another
+    // package is not visible without an applicable import or same-package match.
+    return undefined
   }
   const isKnownAssignable = (allocatedName: string, declaredName: string, source: JavaParsedSource) => {
     const allocated = resolveType(allocatedName, source)
