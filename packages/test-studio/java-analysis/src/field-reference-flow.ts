@@ -93,7 +93,7 @@ export function traceJavaFieldReferenceWrites(
           const laterExpression = later.expression.trim().replace(/;$/, '')
           const equalsIndex = laterExpression.indexOf('=')
           if (equalsIndex < 0) return false
-          const laterLeft = laterExpression.slice(0, equalsIndex).replace(/[+\\-*/%&|^]\\s*$/, '').trim()
+          const laterLeft = laterExpression.slice(0, equalsIndex).replace(/[+\-*/%&|^]\s*$/, '').trim()
           return laterLeft === left
         }) ? 'possible-later-overwrite' : 'none-observed',
         confidence: 'candidate',
