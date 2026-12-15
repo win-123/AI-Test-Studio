@@ -627,4 +627,25 @@ describe('traceJavaObjectInstanceFacts', () => {
     }])
   })
 
+  it('does not infer an Outer.Inner reference from an import of an unrelated nested Inner type', () => {
+    const importedNestedType = {
+      ...source,
+      imports: [{
+        name: 'com.other.Outer.Inner', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 35, startLine: 1, endLine: 1 },
+      }],
+      declarations: [...source.declarations, {
+        id: 'other-outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'other-outer',
+        qualifiedName: 'com.other.Outer.Inner', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Outer.Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Outer.Inner()', declaredType: 'Outer.Inner',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([importedNestedType])).toEqual([])
+  })
+
 })
