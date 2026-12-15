@@ -6,6 +6,7 @@ export interface CoverageMethodInput {
   counters: Array<{ type: string; missed: number; covered: number; total: number; percentage: number | null }>
 }
 export interface CoverageClassInput {
+  classId?: string | null
   name: string
   sourceFile: string | null
   methods: CoverageMethodInput[]
@@ -30,6 +31,7 @@ export interface JavaAnalysisFileInput {
 export interface JavaCoverageMappingEntry {
   id: string
   className: string
+  classId: string | null
   methodName: string
   descriptor: string
   firstLine: number | null
@@ -202,6 +204,7 @@ export function mapJavaCoverageToDeclarations(
         output.push({
           id: `${coverageClass.name}#${method.name}${method.descriptor}#${method.firstLine ?? ''}`,
           className: expectedClass,
+          classId: typeof coverageClass.classId === 'string' ? coverageClass.classId : null,
           methodName,
           descriptor: method.descriptor,
           firstLine: method.firstLine,
