@@ -786,7 +786,7 @@ describe('Explicit constructor invocation placement', () => {
     const ctorName = node('identifier', 'C', ctorAt, ctorAt + 1)
     const params = node('formal_parameters', '()', ctorAt + 1, ctorAt + 3)
     const bodyAt = sourceText.indexOf('{', ctorAt + 3)
-    const bodyEnd = sourceText.lastIndexOf('}') 
+    const bodyEnd = sourceText.lastIndexOf('}')
     const body = node('constructor_body', sourceText.slice(bodyAt, bodyEnd),
       bodyAt, bodyEnd, bodyChildren)
     const constructor = node('constructor_declaration', sourceText.slice(ctorAt, bodyEnd),
@@ -819,6 +819,7 @@ describe('Explicit constructor invocation placement', () => {
     expect(parsed.diagnostics).toEqual([])
     expect(parsed.callSites).toEqual([expect.objectContaining({
       kind: 'explicitConstructorInvocation', name: 'super', callerDeclarationId: expect.any(String),
+      constructorInvocationPosition: 'first',
     })])
   })
 
