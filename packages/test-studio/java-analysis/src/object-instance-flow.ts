@@ -148,9 +148,25 @@ export function traceJavaObjectInstanceFacts(
         return match ? [{ fact, target: match[1]!, rhs: match[2]!.trim() }] : []
       }).sort((a, b) => a.fact.range.startOffset - b.fact.range.startOffset)
 
+      // The parser currently emits method-level data-flow facts without lexical
+      // scope identities. If a local name is declared more than once in a method,
+      // it may be a nested-block shadow; do not merge those distinct lifetimes into
+      // the single name-keyed environment used below.
+      const declarationCounts = new Map<string, number>()
+      for (const event of events) {
+        if (event.fact.kind === 'variable-declaration') {
+          declarationCounts.set(event.target, (declarationCounts.get(event.target) ?? 0) + 1)
+        }
+      }
+      const shadowedVariables = new Set([...declarationCounts]
+        .filter(([, count]) => count > 1).map(([name]) => name))
       const live = new Map<string, JavaObjectInstanceFact>()
       const history: JavaObjectInstanceFact[] = []
       for (const event of events) {
+        if (shadowedVariables.has(event.target)) {
+          live.delete(event.target)
+          continue
+        }
         const allocation = allocations.find(item => item.startOffset === event.fact.range.startOffset
           && item.variableName === event.target)
         let next: JavaObjectInstanceFact | undefined
