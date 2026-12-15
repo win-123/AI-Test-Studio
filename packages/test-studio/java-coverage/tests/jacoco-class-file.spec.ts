@@ -20,14 +20,14 @@ function minimalClassFile(majorVersion = 52): Uint8Array {
 
 const reportClass: JavaCoverageClass = {
   name: 'java/lang/Object', sourceFile: 'Object.java', methods: [], lines: [], counters: [],
-  classId: 'e5445897b58e333b',
+  classId: 'e0505f09b58e333b',
 }
 
 describe('inspectJavaClassFile', () => {
   it('extracts the internal name and JaCoCo class ID without executing bytecode', () => {
     const identity = inspectJavaClassFile(minimalClassFile())
     expect(identity.internalName).toBe('java/lang/Object')
-    expect(identity.classId).toBe('e5445897b58e333b')
+    expect(identity.classId).toBe('e0505f09b58e333b')
   })
 
   it('rejects truncated structures and trailing bytes', () => {
