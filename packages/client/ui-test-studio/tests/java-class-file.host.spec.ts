@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -129,6 +129,32 @@ describe('Java class-file verification HTTP route', () => {
       summary: { matched: 1, mismatched: 0 },
       matches: [{ className: 'java/lang/Object', status: 'matched' }],
     })
+  })
+
+  it('changes the inventory fingerprint when class-file paths change', async () => {
+    const root = await workspace()
+    const build = path.join(root, 'build/classes')
+    await mkdir(build, { recursive: true })
+    const classPath = path.join(build, 'A.class')
+    await writeFile(classPath, minimalClassFile())
+    const reportId = 'coverage-12345678-1234-1234-1234-123456789abc'
+    const request = () => handleJavaClassFileVerificationRequest(new Request('http://localhost/verify', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'payments', reportId, relativeDirectory: 'build/classes' }),
+    }), {
+      getProject: id => ({ id, workspacePath: root }),
+      getReport: id => id === reportId ? {
+        id, projectId: 'payments', reportFingerprint: 'b'.repeat(64),
+        report: { reportName: 'test', packages: [{ name: 'java/lang', classes: [{
+          name: 'java/lang/Object', classId: inspectJavaClassFile(minimalClassFile()).classId,
+          sourceFile: 'Object.java', methods: [], lines: [], counters: [],
+        }] }] },
+      } as never : undefined,
+    })
+    const first = await (await request()).json() as { classInventoryFingerprint: string }
+    await rename(classPath, path.join(build, 'Renamed.class'))
+    const second = await (await request()).json() as { classInventoryFingerprint: string }
+    expect(second.classInventoryFingerprint).not.toBe(first.classInventoryFingerprint)
   })
 
   it('does not allow a report from another project to be used', async () => {
