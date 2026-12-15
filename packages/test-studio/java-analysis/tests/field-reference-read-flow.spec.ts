@@ -89,6 +89,12 @@ describe('traceJavaFieldReferenceReads', () => {
     }])
   })
 
+  it('does not correlate a write that may be overwritten later in its method', () => {
+    expect(traceJavaFieldReferenceReads([source()], [
+      write({ supersession: 'possible-later-overwrite' }),
+    ], [read()])).toEqual([])
+  })
+
   it('accepts implicit this on both sides but never upgrades the relation to resolved', () => {
     expect(traceJavaFieldReferenceReads([source()], [
       write({ receiverExpression: 'this (implicit)' }),
