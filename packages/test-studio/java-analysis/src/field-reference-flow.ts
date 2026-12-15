@@ -16,7 +16,7 @@ export interface JavaFieldReferenceWrite {
   writeLine: number
   confidence: 'candidate'
   evidence: 'simple-local-reference-assignment-and-live-allocation-binding'
-  limitation: 'field-receiver-identity-and-runtime-write-order-unresolved' | 'allocation-site-may-represent-multiple-runtime-objects'
+  limitations: readonly ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved']
 }
 
 /**
@@ -83,7 +83,7 @@ export function traceJavaFieldReferenceWrites(
         writeLine: assignment.range.startLine,
         confidence: 'candidate',
         evidence: 'simple-local-reference-assignment-and-live-allocation-binding',
-        limitation: 'allocation-site-may-represent-multiple-runtime-objects',
+        limitations: ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved'],
       })
     }
   }
