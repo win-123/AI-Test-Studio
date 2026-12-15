@@ -2501,7 +2501,8 @@ type JavaAnalysisResult = {
   sourceFingerprint: string
   files: Array<{
     path: string; packageName: string | null
-    declarations: Array<{ id: string; kind: string; name: string; ownerId: string | null; qualifiedName: string; signature: string | null; range: { startLine: number; endLine: number }; annotations: string[] }>
+    imports: Array<{ name: string; isStatic: boolean; isWildcard: boolean }>
+    declarations: Array<{ id: string; kind: string; name: string; ownerId: string | null; qualifiedName: string; signature: string | null; parameterTypes?: string[]; parameterTypesComplete: boolean; range: { startLine: number; endLine: number }; annotations: string[] }>
     callSites: Array<{ id: string; kind: string; name: string; receiver: string | null; range: { startLine: number; endLine: number } }>
     diagnostics: Array<{ code: string; message: string; range?: { startLine: number; endLine: number } }>
   }>
