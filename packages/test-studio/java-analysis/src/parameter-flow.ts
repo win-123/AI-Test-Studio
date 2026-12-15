@@ -1,4 +1,4 @@
-import type { JavaCallGraph, JavaCallGraphEdge } from './call-graph.js'
+import type { JavaCallGraph } from './call-graph.js'
 import type { JavaCallSite, JavaDeclaration, JavaParsedSource } from './parser.js'
 
 export interface JavaParameterBinding {
