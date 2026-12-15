@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import type { JavaFieldAccessFact } from '../src/field-access-flow.js'
+import type { JavaParsedSource } from '../src/parser.js'
+import type { JavaObjectInstanceFact } from '../src/object-instance-flow.js'
+import { traceJavaFieldReferenceWrites } from '../src/field-reference-flow.js'
+
+const source: JavaParsedSource = {
+  path: 'src/OrderService.java',
+  parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+  packageName: 'com.acme',
+  imports: [],
+  declarations: [{
+    id: 'method-store', kind: 'methodDeclaration', name: 'store', ownerId: 'class-order',
+    qualifiedName: 'com.acme.OrderService.store', signature: '(AuditService)', type: 'void',
+    parameterNames: ['service'], parameterTypes: ['AuditService'], modifiers: [], annotations: [],
+    isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+    range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 },
+  }],
+  callSites: [],
+  dataFlowFacts: [{
+    id: 'store-service-assignment', declarationId: 'method-store', kind: 'assignment',
+    syntaxType: 'assignment_expression', expression: 'this.auditService = service',
+    range: { startOffset: 40, endOffset: 75, startLine: 5, endLine: 5 },
+  }],
+  diagnostics: [],
+}
+
+const fieldAccess: JavaFieldAccessFact = {
+  id: 'audit-service-write', declarationId: 'method-store', methodName: 'store',
+  methodQualifiedName: 'com.acme.OrderService.store', ownerQualifiedName: 'com.acme.OrderService',
+  receiverExpression: 'this', fieldName: 'auditService', access: 'write',
+  sourcePath: source.path, startLine: 5, endLine: 5,
+  confidence: 'declared-on-current-class', evidence: 'tree-sitter-field-access',
+}
+
+const instance: JavaObjectInstanceFact = {
+  id: 'parameter-service', variableName: 'service', declaredType: 'AuditService',
+  allocatedType: 'AuditService', creationCallSiteId: 'caller-new-audit',
+  declarationId: 'method-store', methodName: 'store', sourcePath: source.path,
+  startOffset: 20, endOffset: 90, startLine: 3, endLine: 7,
+  bindingKind: 'parameter', confidence: 'resolved-cross-method-parameter-binding',
+  evidence: 'resolved-call-argument-and-formal-parameter-type',
+}
+
+describe('traceJavaFieldReferenceWrites', () => {
+  it('records a candidate allocation-site reference stored in this.field', () => {
+    expect(traceJavaFieldReferenceWrites([source], [fieldAccess], [instance])).toEqual([{
+      id: 'store-service-assignment->audit-service-write',
+      sourcePath: source.path,
+      declarationId: 'method-store',
+      methodQualifiedName: 'com.acme.OrderService.store',
+      ownerQualifiedName: 'com.acme.OrderService',
+      receiverExpression: 'this',
+      fieldName: 'auditService',
+      sourceVariable: 'service',
+      sourceAllocationSiteId: 'caller-new-audit',
+      objectIdentity: 'allocation-site-only',
+      writeLine: 5,
+      confidence: 'candidate',
+      evidence: 'simple-local-reference-assignment-and-live-allocation-binding',
+      limitation: 'allocation-site-may-represent-multiple-runtime-objects',
+    }])
+  })
+
+  it('does not propagate a variable after its binding has expired', () => {
+    expect(traceJavaFieldReferenceWrites([source], [fieldAccess], [{
+      ...instance, endOffset: 40,
+    }])).toEqual([])
+  })
+
+  it('does not choose between multiple possible allocation sites', () => {
+    expect(traceJavaFieldReferenceWrites([source], [fieldAccess], [
+      instance,
+      { ...instance, id: 'other', creationCallSiteId: 'other-allocation' },
+    ])).toEqual([])
+  })
+
+  it('does not infer a stored reference from a complex expression', () => {
+    const complex = {
+      ...source,
+      dataFlowFacts: [{
+        ...source.dataFlowFacts![0]!,
+        expression: 'this.auditService = resolve(service)',
+      }],
+    }
+    expect(traceJavaFieldReferenceWrites([complex], [fieldAccess], [instance])).toEqual([])
+  })
+
+  it('requires matching field-write evidence for the assignment', () => {
+    expect(traceJavaFieldReferenceWrites([source], [{
+      ...fieldAccess, access: 'read',
+    }], [instance])).toEqual([])
+  })
+})
