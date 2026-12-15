@@ -665,4 +665,66 @@ describe('API request asset lifecycle HTTP routes', () => {
   })
 
 
+  it('retries journal persistence, blocks writes, and resumes an interrupted repair on the next Host start', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Repair retry project' })).status).toBe(200)
+
+    const firstMutation = pool.mutationCount
+    // Fail the second asset write, two compensating restores, and the first
+    // repair-journal write. The journal retry should persist the recovery plan.
+    for (const offset of [4, 5, 7, 8]) pool.failOnMutationNumbers.add(firstMutation + offset)
+    const failedImport = await call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [
+        requestAsset(0, 'https://example.test/orders?v=1'),
+        { ...requestAsset(0, 'https://example.test/customers?v=1'), id: 'api-history-request-second', name: 'Read customers' },
+      ],
+    })
+    expect(failedImport.status).not.toBe(200)
+    expect(await failedImport.json()).toMatchObject({
+      error: expect.stringContaining('rollback was incomplete'),
+    })
+
+    // A persisted repair journal is a write barrier until startup recovery
+    // completes; reads remain available for diagnosis.
+    const blockedWrite = await call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [requestAsset(0, 'https://example.test/blocked?v=1')],
+    })
+    expect(blockedWrite.status).toBe(503)
+
+    await close()
+    // Interrupt the first replay after the Host has reopened the medium.
+    pool.failOnMutationNumbers.add(pool.mutationCount + 1)
+    await expect(mountedRoutes(pool)).rejects.toThrow(/injected write failure/)
+
+    // The journal remains needs_repair because the status transition is only
+    // written after every before-image has been restored.
+    const reopened = await mountedRoutes(pool)
+    const currentAfterRecovery = await reopened.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
+    )
+    expect(currentAfterRecovery.status).toBe(200)
+    expect((await currentAfterRecovery.json() as { assets: unknown[] }).assets).toEqual([])
+    for (const id of [assetId, 'api-history-request-second']) {
+      const history = await reopened.call(
+        `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${id}`, undefined, 'GET',
+      )
+      expect(history.status).toBe(404)
+    }
+
+    const acceptedAfterRecovery = await reopened.call('/api/test-studio/api-request-assets', {
+      projectId,
+      collectionId,
+      sourceType: 'manual',
+      requests: [requestAsset(0, 'https://example.test/recovered?v=1')],
+    })
+    expect(acceptedAfterRecovery.status).toBe(200)
+  })
+
 })
