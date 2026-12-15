@@ -34,7 +34,7 @@ export function extractJavaFieldAccessFacts(
   const allDeclarations = sources.flatMap(source => source.declarations)
   const typeKinds = ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration']
   const resolveType = (name: string, source: JavaParsedSource) => {
-    const normalized = name.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+    const normalized = name.trim().replace(/<.*$/, '').replace(/\[\]$/, '')
     const simpleName = normalized.split('.').pop()!
     const types = allDeclarations.filter(item => typeKinds.includes(item.kind))
     if (normalized.includes('.')) {
@@ -60,7 +60,7 @@ export function extractJavaFieldAccessFacts(
 
     const wildcardPackages = source.imports
       .filter(item => !item.isStatic && item.isWildcard)
-      .map(item => item.name.replace(/\\.\\*$/, ''))
+      .map(item => item.name.replace(/\.\*$/, ''))
     if (wildcardPackages.length > 0) {
       const imported = types.filter(item => wildcardPackages.some(pkg =>
         item.qualifiedName === pkg + '.' + simpleName))
