@@ -35,11 +35,11 @@ export function traceJavaFieldReferenceWrites(
   for (const source of sources) {
     for (const assignment of source.dataFlowFacts ?? []) {
       if (assignment.kind !== 'assignment' || !assignment.declarationId) continue
-      const match = assignment.expression.trim().replace(/;$/, '').match(/^(.+?)\s*=\s*([A-Za-z_$][\\w$]*)$/)
+      const match = assignment.expression.trim().replace(/;$/, '').match(/^(.+?)\s*=\s*([A-Za-z_$][\w$]*)$/)
       if (!match) continue
       const left = match[1]!.trim()
       const variable = match[2]!
-      const fieldMatch = left.match(/^(?:(this|super|[A-Za-z_$][\\w$]*)\\.)?([A-Za-z_$][\\w$]*)$/)
+      const fieldMatch = left.match(/^(?:(this|super|[A-Za-z_$][\w$]*)\\.)?([A-Za-z_$][\w$]*)$/)
       if (!fieldMatch) continue
       const receiver = fieldMatch[1] ?? 'this (implicit)'
       const fieldName = fieldMatch[2]!
