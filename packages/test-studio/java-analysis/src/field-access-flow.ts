@@ -50,7 +50,7 @@ export function analyzeJavaFieldAccessResolutionDiagnostics(
       while (current.superClass) {
         const currentSource = sourceByTypeId.get(current.id) ?? source
         const parentMatches = (() => {
-          const name = current.superClass!.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+          const name = current.superClass!.trim().replace(/<.*$/, '').replace(/\[\]$/, '')
           const simple = name.split('.').pop()!
           if (name.includes('.')) return types.filter(item => item.qualifiedName === name)
           const explicit = currentSource.imports.filter(item => !item.isStatic && !item.isWildcard
@@ -63,7 +63,7 @@ export function analyzeJavaFieldAccessResolutionDiagnostics(
             item.qualifiedName === (currentSource.packageName ? currentSource.packageName + '.' : '') + simple)
           if (samePackage.length) return samePackage
           const wildcard = currentSource.imports.filter(item => !item.isStatic && item.isWildcard)
-            .map(item => item.name.replace(/\\.\\*$/, ''))
+            .map(item => item.name.replace(/\.\*$/, ''))
           const onDemand = types.filter(item => wildcard.some(pkg => item.qualifiedName === pkg + '.' + simple))
           return onDemand.length ? onDemand : types.filter(item => item.name === simple)
         })()
