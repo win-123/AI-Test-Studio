@@ -36,6 +36,16 @@ describe('analyzeJavaFieldNameDiagnostics', () => {
     expect(analyzeJavaFieldNameDiagnostics([missing])).toMatchObject([{ reason: 'missing-field' }])
     expect(analyzeJavaFieldNameDiagnostics([ambiguous])).toMatchObject([{ reason: 'ambiguous-field', candidateFieldDeclarationIds: ['a', 'b'] }])
   })
+  it('resolves multi-character Java field names without treating them as malformed identifiers', () => {
+    const parsed = make('Session.java', 'p', 'session', 'Session')
+    parsed.declarations.find(item => item.id === 'field')!.name = 'sessionToken'
+    parsed.dataFlowFacts = [{
+      id: 'session-token-read', declarationId: 'method-session', kind: 'field-access',
+      syntaxType: 'field_access', expression: 'this.sessionToken',
+      range: { startOffset: 30, endOffset: 48, startLine: 4, endLine: 4 },
+    }]
+    expect(analyzeJavaFieldNameDiagnostics([parsed])).toEqual([])
+  })
   it('uses the first declaring type for this and super field hiding', () => {
     const parent = make('Parent.java', 'p', 'parent', 'Parent')
     const child = make('Child.java', 'p', 'child', 'Child', 'Parent')
