@@ -65,10 +65,18 @@ export async function persistApiAssetRevisionOperations(
  * Keep the current asset and its immutable revision in sync. History is
  * written first so a visible current version never points at a missing revision.
  */
+export interface ApiAssetRepairSnapshot {
+  table: 'assets' | 'history'
+  id: string
+  existed: boolean
+  previous?: unknown
+}
+
 export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   writes: readonly ApiAssetRevisionWrite<TAsset, THistory>[],
   assets: ApiAssetRevisionTable<TAsset>,
   history: ApiAssetRevisionTable<THistory>,
+  recordIncompleteRollback?: (snapshots: ApiAssetRepairSnapshot[], error: unknown) => Promise<void>,
 ): Promise<void> {
   const operations: ApiAssetRevisionOperation[] = []
   // Stage every immutable revision before publishing current asset records.
@@ -80,5 +88,22 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   for (const item of writes) {
     operations.push({ table: assets, id: item.assetId, value: item.asset })
   }
-  await persistApiAssetRevisionOperations(operations)
+  try {
+    await persistApiAssetRevisionOperations(operations)
+  } catch (error) {
+    if (recordIncompleteRollback && error instanceof Error && error.name === 'ApiAssetRevisionRollbackError') {
+      const snapshots: ApiAssetRepairSnapshot[] = [
+        ...writes.map(item => {
+          const previous = history.get(item.historyId)
+          return { table: 'history' as const, id: item.historyId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
+        }),
+        ...writes.map(item => {
+          const previous = assets.get(item.assetId)
+          return { table: 'assets' as const, id: item.assetId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
+        }),
+      ]
+      await recordIncompleteRollback(snapshots, error)
+    }
+    throw error
+  }
 }
