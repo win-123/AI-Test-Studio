@@ -854,6 +854,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (matchingSources.length === 0) return jsonError('The requested historical API workflow revision is unavailable.', 404)
       if (matchingSources.length !== 1) return jsonError('The requested historical API workflow revision is ambiguous; restoration was rejected.', 409)
       const source = matchingSources[0]
+      if (!source) return jsonError('The requested historical API workflow revision is unavailable.', 404)
       const snapshot = source.snapshot
       if (!isRecord(snapshot) || snapshot.id !== value.assetId || snapshot.projectId !== value.projectId
         || snapshot.version !== value.version) return jsonError('The historical workflow snapshot identity is invalid.', 422)
@@ -898,6 +899,7 @@ export async function apply(ctx: Context): Promise<void> {
           const id = 'api-restore-' + randomUUID()
           const now = new Date().toISOString()
           const originalRequest = originalAsset.request
+          if (!isRecord(originalRequest)) return jsonError('A referenced historical request snapshot has an invalid request object.', 422)
           const restoredRequest = { ...originalRequest, id, name: String(originalRequest.name ?? originalAsset.name) + '（工作流恢复草稿）', reviewRequired: true }
           const candidate = {
             id, collectionId: originalAsset.collectionId, projectId: value.projectId,
@@ -1032,7 +1034,7 @@ export async function apply(ctx: Context): Promise<void> {
       const nextRevision = resolveNextApiWorkflowRevision(
         current,
         workflowHistory,
-        value.projectId,
+        value.projectId as string,
         id,
         Number(value.expectedVersion),
       )
