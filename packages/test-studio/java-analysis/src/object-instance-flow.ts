@@ -175,9 +175,13 @@ export function traceJavaObjectInstanceFacts(
         } else if (/^[A-Za-z_$][\w$]*$/.test(event.rhs)) {
           const sourceBinding = live.get(event.rhs)
           const declaredType = event.fact.declaredType?.trim().replace(/\s+/g, '')
+          // Assignment compatibility is determined by the source expression's
+          // compile-time type, not the object's runtime allocation type. A base-typed
+          // reference cannot be assigned to a child-typed local merely because its
+          // original allocation happened to use that child implementation.
           if (sourceBinding && (!declaredType || declaredType === 'var'
-            || declaredType === sourceBinding.allocatedType
-            || isKnownAssignable(sourceBinding.allocatedType, declaredType, source))) {
+            || declaredType === sourceBinding.declaredType
+            || isKnownAssignable(sourceBinding.declaredType, declaredType, source))) {
             next = {
               ...sourceBinding,
               id: source.path + '#object-alias:' + event.fact.range.startOffset + ':' + event.target,
