@@ -86,7 +86,9 @@ export function extractJavaFieldAccessFacts(
         if (assignment.kind !== 'assignment' || assignment.declarationId !== fact.declarationId) continue
         const text = assignment.expression.trim().replace(/;$/, '').trim()
         const match = text.match(/^(.+?)\s*(\+=|-=|\*=|\/=|%=|&=|\|=|\^=|=)/)
-        if (match?.[1]?.trim() === (implicit ? fieldName : expression)) {
+        if (match?.[1]?.trim() === (implicit ? fieldName : expression)
+          && assignment.range.startOffset <= fact.range.startOffset
+          && fact.range.endOffset <= assignment.range.endOffset) {
           access = match[2] === '=' ? 'write' : 'read-write'
           break
         }
@@ -101,12 +103,15 @@ export function extractJavaFieldAccessFacts(
       let resolvedLocalObject = false
 
       if (!implicit && receiverExpression && receiverExpression !== 'this' && receiverExpression !== 'super') {
-        const matchingInstances = instances.filter(item =>
+        const sameReceiverInstances = instances.filter(item =>
           item.sourcePath === source.path
           && item.declarationId === fact.declarationId
-          && item.variableName === receiverExpression
-          && item.startOffset <= fact.range.startOffset
+          && item.variableName === receiverExpression)
+        const matchingInstances = sameReceiverInstances.filter(item =>
+          item.startOffset <= fact.range.startOffset
           && fact.range.startOffset < item.endOffset)
+        // A known alias outside its live interval has been invalidated by reassignment.
+        if (sameReceiverInstances.length > 0 && matchingInstances.length === 0) continue
         if (matchingInstances.length === 1) {
           const instance = matchingInstances[0]!
           const simpleType = instance.allocatedType.split('<', 1)[0]!.split('.').pop()!
