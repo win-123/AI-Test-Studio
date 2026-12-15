@@ -65,6 +65,45 @@ describe('traceJavaFieldReferenceWrites', () => {
     }])
   })
 
+
+  it('does not record a private inherited field write from a subclass', () => {
+    const base: JavaParsedSource = {
+      ...source,
+      path: 'src/BaseService.java',
+      declarations: [
+        { id: 'base-class', kind: 'classDeclaration', name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'base-field', kind: 'fieldDeclaration', name: 'auditService', ownerId: 'base-class',
+          qualifiedName: 'com.acme.BaseService.auditService', signature: null, type: 'AuditService',
+          modifiers: ['private'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 30, startLine: 2, endLine: 2 } },
+      ],
+    }
+    const child: JavaParsedSource = {
+      ...source,
+      declarations: [
+        { id: 'child-class', kind: 'classDeclaration', name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          superClass: 'com.acme.BaseService',
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        source.declarations[0]!,
+      ],
+      dataFlowFacts: source.dataFlowFacts,
+    }
+    const access = {
+      ...fieldAccess,
+      fieldDeclarationId: 'base-field',
+      ownerQualifiedName: 'com.acme.BaseService',
+      receiverExpression: 'this',
+    }
+    expect(traceJavaFieldReferenceWrites([base, child], [access], [instance])).toEqual([])
+  })
+
+
   it('does not propagate a variable after its binding has expired', () => {
     expect(traceJavaFieldReferenceWrites([source], [fieldAccess], [{
       ...instance, endOffset: 40,
