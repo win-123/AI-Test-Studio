@@ -306,6 +306,44 @@ describe('extractJavaFieldAccessFacts', () => {
     }])
   })
 
+  it('resolves super.field to the nearest superclass declaration and keeps this.field separate', () => {
+    const base: JavaParsedSource = {
+      path: 'src/BaseService.java', parser: source.parser, packageName: 'com.acme', imports: [],
+      declarations: [
+        { id: 'super-base', kind: 'classDeclaration', name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'super-status', kind: 'fieldDeclaration', name: 'status', ownerId: 'super-base',
+          qualifiedName: 'com.acme.BaseService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
+      ],
+      callSites: [], diagnostics: [],
+    }
+    const child: JavaParsedSource = {
+      ...source,
+      declarations: [...source.declarations,
+        { id: 'child-status', kind: 'fieldDeclaration', name: 'status', ownerId: 'class-order',
+          qualifiedName: 'com.acme.OrderService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 15, endOffset: 25, startLine: 3, endLine: 3 } },
+      ].map(item => item.id === 'class-order' ? { ...item, superClass: 'BaseService' } : item),
+      dataFlowFacts: [
+        { id: 'super-status-read', declarationId: 'method-update', kind: 'field-access',
+          syntaxType: 'field_access', expression: 'super.status',
+          range: { startOffset: 70, endOffset: 82, startLine: 7, endLine: 7 } },
+        { id: 'this-status-read', declarationId: 'method-update', kind: 'field-access',
+          syntaxType: 'field_access', expression: 'this.status',
+          range: { startOffset: 85, endOffset: 96, startLine: 8, endLine: 8 } },
+      ],
+    }
+    expect(extractJavaFieldAccessFacts([child, base])).toMatchObject([
+      { id: 'super-status-read', ownerQualifiedName: 'com.acme.BaseService', receiverExpression: 'super' },
+      { id: 'this-status-read', ownerQualifiedName: 'com.acme.OrderService', receiverExpression: 'this' },
+    ])
+  })
+
   it('does not mistake a method invocation name for an implicit field access', () => {
     const invokedName = {
       ...source,
