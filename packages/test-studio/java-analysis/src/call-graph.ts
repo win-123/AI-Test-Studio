@@ -772,8 +772,10 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       const resolution: JavaCallResolution = reason === 'ambiguous-type-receiver' || candidates.length > 1 ? 'ambiguous'
         : candidates.length === 1 && reason !== 'insufficient-argument-type-information' ? 'resolved' : 'unresolved';
       const target = resolution === 'resolved' ? candidates[0] : undefined;
+      const receiverTypeName = call.receiver?.trim();
+      const receiverIsType = !!receiverTypeName && resolveReceiverType(source, receiverTypeName, sources).type !== null;
       const dispatchTargets = target && call.kind === 'methodInvocation'
-        && call.receiver !== 'super' && !call.receiver?.trim().match(/^[A-Z][A-Za-z0-9_$]*(?:\\.[A-Z][A-Za-z0-9_$]*)*$/)
+        && call.receiver !== 'super' && !receiverIsType
         ? runtimeDispatchTargets(target, sources, byId) : [];
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,
