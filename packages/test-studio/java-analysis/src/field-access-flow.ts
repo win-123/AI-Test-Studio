@@ -215,21 +215,34 @@ export function extractJavaFieldAccessFacts(
         if (sameReceiverInstances.length > 0 && matchingInstances.length === 0) continue
         if (matchingInstances.length === 1) {
           const instance = matchingInstances[0]!
-          const simpleType = instance.allocatedType.split('<', 1)[0]!.split('.').pop()!
-          const matchingTypes = allDeclarations.filter(item =>
-            ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(item.kind)
-            && (item.qualifiedName === instance.allocatedType
-              || item.name === simpleType
-              || item.qualifiedName.endsWith('.' + simpleType)))
-          if (matchingTypes.length === 1) {
-            const targetType = matchingTypes[0]!
-            const targetField = allDeclarations.find(item =>
-              item.kind === 'fieldDeclaration' && item.ownerId === targetType.id && item.name === fieldName)
-            if (targetField) {
-              receiverType = targetType.qualifiedName
-              resolvedOwner = targetType.qualifiedName
-              objectInstanceId = instance.creationCallSiteId
-              resolvedLocalObject = true
+          const targetType = resolveType(instance.allocatedType, source)
+          if (targetType) {
+            let currentType = targetType
+            const visited = new Set<string>()
+            let targetField: (typeof allDeclarations)[number] | undefined
+            let ambiguous = false
+            while (!visited.has(currentType.id)) {
+              visited.add(currentType.id)
+              const fields = allDeclarations.filter(item =>
+                item.kind === 'fieldDeclaration' && item.ownerId === currentType.id && item.name === fieldName)
+              if (fields.length > 1) { ambiguous = true; break }
+              if (fields.length === 1) {
+                targetField = fields[0]
+                break
+              }
+              if (!currentType.superClass) break
+              const parent = resolveType(currentType.superClass, source)
+              if (!parent) break
+              currentType = parent
+            }
+            if (targetField && !ambiguous) {
+              const declaringType = allDeclarations.find(item => item.id === targetField!.ownerId)
+              if (declaringType) {
+                receiverType = targetType.qualifiedName
+                resolvedOwner = declaringType.qualifiedName
+                objectInstanceId = instance.creationCallSiteId
+                resolvedLocalObject = true
+              }
             }
           }
         }
