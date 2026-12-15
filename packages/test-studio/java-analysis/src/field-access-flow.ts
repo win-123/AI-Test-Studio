@@ -34,17 +34,41 @@ export function extractJavaFieldAccessFacts(
   const allDeclarations = sources.flatMap(source => source.declarations)
   const typeKinds = ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration']
   const resolveType = (name: string, source: JavaParsedSource) => {
-    const normalized = name.trim().replace(/<.*$/, '')
+    const normalized = name.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
     const simpleName = normalized.split('.').pop()!
-    const imported = source.imports.find(item => !item.isStatic && !item.isWildcard
-      && item.name.endsWith('.' + simpleName))
-    const candidates = allDeclarations.filter(item => typeKinds.includes(item.kind)
-      && (item.qualifiedName === normalized
-        || (imported !== undefined && item.qualifiedName === imported.name)
-        || (!normalized.includes('.') && item.name === simpleName
-          && (item.qualifiedName.startsWith((source.packageName ? source.packageName + '.' : '') )
-            || allDeclarations.filter(candidate => typeKinds.includes(candidate.kind) && candidate.name === simpleName).length === 1))))
-    return candidates.length === 1 ? candidates[0] : undefined
+    const types = allDeclarations.filter(item => typeKinds.includes(item.kind))
+    if (normalized.includes('.')) {
+      const exact = types.filter(item => item.qualifiedName === normalized)
+      return exact.length === 1 ? exact[0] : undefined
+    }
+
+    // Java name lookup precedence: explicit single-type import, same package,
+    // then on-demand imports. Do not let an unrelated package win by basename.
+    const explicitImports = source.imports.filter(item =>
+      !item.isStatic && !item.isWildcard && item.name.split('.').pop() === simpleName)
+    if (explicitImports.length > 0) {
+      const names = new Set(explicitImports.map(item => item.name))
+      const matches = types.filter(item => names.has(item.qualifiedName))
+      return names.size === 1 && matches.length === 1 ? matches[0] : undefined
+    }
+
+    if (source.packageName) {
+      const samePackage = types.filter(item =>
+        item.qualifiedName === source.packageName + '.' + simpleName)
+      if (samePackage.length > 0) return samePackage.length === 1 ? samePackage[0] : undefined
+    }
+
+    const wildcardPackages = source.imports
+      .filter(item => !item.isStatic && item.isWildcard)
+      .map(item => item.name.replace(/\\.\\*$/, ''))
+    if (wildcardPackages.length > 0) {
+      const imported = types.filter(item => wildcardPackages.some(pkg =>
+        item.qualifiedName === pkg + '.' + simpleName))
+      if (imported.length > 0) return imported.length === 1 ? imported[0] : undefined
+    }
+
+    const globallyUnique = types.filter(item => item.name === simpleName)
+    return globallyUnique.length === 1 ? globallyUnique[0] : undefined
   }
   for (const source of sources) {
     const declarations = new Map(source.declarations.map(item => [item.id, item]))
