@@ -1329,6 +1329,35 @@ function UiAutomationWorkspace(): ReactNode {
     }
   }
 
+  const readEditableSteps = (): Array<Record<string, unknown>> | null => {
+    try {
+      const parsed: unknown = JSON.parse(stepsJson)
+      return Array.isArray(parsed) && parsed.every(item => item && typeof item === 'object' && !Array.isArray(item))
+        ? parsed as Array<Record<string, unknown>> : null
+    } catch { return null }
+  }
+  const editableSteps = readEditableSteps()
+  const updateEditableStep = (index: number, patch: Record<string, unknown>) => {
+    if (!editableSteps) return
+    setStepsJson(JSON.stringify(editableSteps.map((step, stepIndex) => stepIndex === index ? { ...step, ...patch } : step), null, 2))
+  }
+  const removeEditableStep = (index: number) => {
+    if (editableSteps) setStepsJson(JSON.stringify(editableSteps.filter((_, stepIndex) => stepIndex !== index), null, 2))
+  }
+  const moveEditableStep = (index: number, offset: number) => {
+    if (!editableSteps) return
+    const target = index + offset
+    if (target < 0 || target >= editableSteps.length) return
+    const next = [...editableSteps]
+    const [item] = next.splice(index, 1)
+    if (item) next.splice(target, 0, item)
+    setStepsJson(JSON.stringify(next, null, 2))
+  }
+  const addEditableStep = () => {
+    const next = editableSteps ?? []
+    setStepsJson(JSON.stringify([...next, { id: 'step-' + (next.length + 1) + '-' + crypto.randomUUID().slice(0, 8), kind: 'click', title: '点击元素', locator: { strategy: 'role', role: 'button', value: '提交' } }], null, 2))
+  }
+
   return (
     <div className={css.content}>
       <div className={css.apiToolbar}>
@@ -1370,7 +1399,54 @@ function UiAutomationWorkspace(): ReactNode {
           </div>
           <div className={css.editorField}><label>AI 生成要求</label><textarea rows={3} value={generationInstruction} onChange={event => setGenerationInstruction(event.target.value)} maxLength={5000} /></div>
           <div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={generating || !agentId || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void generateSteps()}>{generating ? '生成中…' : 'AI 生成步骤'}</button><span className={css.apiStatus}>{agents.length ? agents.length + ' 个可用 Harness 模型会话' : '请先打开已配置模型的对话'}</span></div>
-          <div className={css.editorField}><label>Playwright 步骤 JSON（保存时由 Host 严格校验；密码、Token、OTP 等敏感字段必须使用 secretRef，禁止明文）</label><textarea rows={18} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></div>
+          <section className={css.panelCard}>
+            <div className={css.panelTitle}><h3>结构化步骤</h3><span>{editableSteps ? editableSteps.length + ' STEPS' : 'JSON INVALID'}</span></div>
+            {!editableSteps && <div className={css.apiWarning} role="alert">步骤 JSON 当前无法解析为对象数组。请在高级 JSON 中修复后继续编辑。</div>}
+            {editableSteps?.map((step, index) => {
+              const kind = String(step.kind ?? '')
+              const needsLocator = ['click', 'fill', 'select', 'check', 'uncheck'].includes(kind)
+                || (kind === 'assert' && (step.assertion as Record<string, unknown> | undefined)?.operator !== 'url_matches')
+              const locator = step.locator && typeof step.locator === 'object' ? step.locator as Record<string, unknown> : {}
+              const assertion = step.assertion && typeof step.assertion === 'object' ? step.assertion as Record<string, unknown> : {}
+              return <article className={css.historyItem} key={String(step.id ?? index)} style={{ display: 'block', marginBottom: 12 }}>
+                <div className={css.apiActions}>
+                  <strong>步骤 {index + 1} · {String(step.id ?? '缺少 ID')}</strong>
+                  <button className={css.secondaryButton} type="button" disabled={index === 0} onClick={() => moveEditableStep(index, -1)}>上移</button>
+                  <button className={css.secondaryButton} type="button" disabled={index === editableSteps.length - 1} onClick={() => moveEditableStep(index, 1)}>下移</button>
+                  <button className={css.secondaryButton} type="button" onClick={() => removeEditableStep(index)}>删除</button>
+                </div>
+                <div className={css.editorGrid}>
+                  <div className={css.editorField}><label>步骤类型</label><select value={kind} onChange={event => {
+                    const nextKind = event.target.value
+                    const base: Record<string, unknown> = { id: step.id ?? 'step-' + (index + 1), kind: nextKind, title: step.title ?? '新步骤' }
+                    if (nextKind === 'navigate') base.url = 'https://example.test/'
+                    if (['click', 'fill', 'select', 'check', 'uncheck'].includes(nextKind)) base.locator = { strategy: 'role', role: 'button', value: '提交' }
+                    if (nextKind === 'fill' || nextKind === 'select') base.value = ''
+                    if (nextKind === 'assert') { base.assertion = { operator: 'visible' }; base.locator = { strategy: 'role', role: 'heading', value: '页面标题' } }
+                    if (nextKind === 'wait') base.timeoutMs = 1000
+                    setStepsJson(JSON.stringify(editableSteps.map((item, itemIndex) => itemIndex === index ? base : item), null, 2))
+                  }}>{['navigate', 'click', 'fill', 'select', 'check', 'uncheck', 'wait', 'assert', 'screenshot'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+                  <div className={css.editorField}><label>步骤标题</label><input value={String(step.title ?? '')} maxLength={240} onChange={event => updateEditableStep(index, { title: event.target.value })} /></div>
+                  {kind === 'navigate' && <div className={css.editorField}><label>目标 URL</label><input value={String(step.url ?? '')} onChange={event => updateEditableStep(index, { url: event.target.value })} placeholder="https://authorized.example/" /></div>}
+                  {needsLocator && <>
+                    <div className={css.editorField}><label>定位策略</label><select value={String(locator.strategy ?? 'role')} onChange={event => updateEditableStep(index, { locator: { ...locator, strategy: event.target.value } })}>{['role', 'label', 'placeholder', 'text', 'test_id', 'css'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+                    {locator.strategy === 'role' && <div className={css.editorField}><label>ARIA Role</label><input value={String(locator.role ?? '')} onChange={event => updateEditableStep(index, { locator: { ...locator, role: event.target.value } })} placeholder="button / textbox / heading" /></div>}
+                    <div className={css.editorField}><label>定位器值</label><input value={String(locator.value ?? '')} onChange={event => updateEditableStep(index, { locator: { ...locator, value: event.target.value } })} placeholder="可访问名称、标签、文本或 CSS" /></div>
+                    <label className={css.apiStatus}><input type="checkbox" checked={locator.exact === true} onChange={event => updateEditableStep(index, { locator: { ...locator, exact: event.target.checked } })} /> 精确匹配</label>
+                  </>}
+                  {(kind === 'fill' || kind === 'select') && <div className={css.editorField}><label>{kind === 'fill' ? '输入值（敏感内容请改用 Secret 引用）' : '选项值'}</label><input value={String(step.value ?? '')} onChange={event => updateEditableStep(index, { value: event.target.value, ...(step.secretRef ? { secretRef: undefined } : {}) })} /></div>}
+                  {kind === 'fill' && <div className={css.editorField}><label>Secret 引用 ID（可选）</label><input value={String(step.secretRef ?? '')} onChange={event => updateEditableStep(index, { secretRef: event.target.value || undefined, ...(event.target.value ? { value: undefined } : {}) })} placeholder="Host 安全存储中的引用 ID" /></div>}
+                  {kind === 'assert' && <>
+                    <div className={css.editorField}><label>断言类型</label><select value={String(assertion.operator ?? 'visible')} onChange={event => updateEditableStep(index, { assertion: { ...assertion, operator: event.target.value } })}>{['visible', 'hidden', 'enabled', 'disabled', 'text_equals', 'text_contains', 'value_equals', 'url_matches'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+                    {['text_equals', 'text_contains', 'value_equals', 'url_matches'].includes(String(assertion.operator)) && <div className={css.editorField}><label>预期值 / URL 模式</label><input value={String(assertion.expected ?? '')} onChange={event => updateEditableStep(index, { assertion: { ...assertion, expected: event.target.value } })} /></div>}
+                  </>}
+                  {kind === 'wait' && <div className={css.editorField}><label>等待时长（毫秒）</label><input type="number" min={1} max={120000} value={String(step.timeoutMs ?? 1000)} onChange={event => updateEditableStep(index, { timeoutMs: Number(event.target.value) })} /></div>}
+                </div>
+              </article>
+            })}
+            <div className={css.apiActions}><button className={css.secondaryButton} type="button" onClick={addEditableStep}>添加步骤</button><span className={css.apiStatus}>支持 9 种步骤类型；录制和 AI 生成结果进入同一编辑器。</span></div>
+            <details className={css.editorField}><summary>高级 JSON 编辑（原始步骤结构）</summary><textarea rows={16} spellCheck={false} value={stepsJson} onChange={event => setStepsJson(event.target.value)} /></details>
+          </section>
           <div className={css.apiActions}>
             <button className={css.primaryButton} type="button" disabled={busy || recording || !selectedScenario || selectedScenario.reviewStatus !== 'approved'} onClick={() => void saveDraft()}>保存新版本草稿</button>
             <button className={css.secondaryButton} type="button" disabled={busy || !selectedAsset || selectedAsset.reviewStatus === 'approved'} onClick={() => void reviewAsset('in_review')}>提交审核</button>
