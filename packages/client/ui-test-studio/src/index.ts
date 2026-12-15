@@ -253,6 +253,7 @@ export async function apply(ctx: Context): Promise<void> {
       status: 'repaired',
       updatedAt: new Date().toISOString(),
     })
+    apiAssetRepairJournalUnavailableProjects.delete(entry.projectId)
   }
   ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
@@ -594,6 +595,7 @@ export async function apply(ctx: Context): Promise<void> {
             // A transient journal write failure must not silently discard the
             // only durable recovery instructions; retry once before failing closed.
             await api_asset_repair_journal.put(journalId, journal)
+            apiAssetRepairJournalUnavailableProjects.add(value.projectId as string)
           } catch (firstJournalError) {
             try {
               await api_asset_repair_journal.put(journalId, journal)
