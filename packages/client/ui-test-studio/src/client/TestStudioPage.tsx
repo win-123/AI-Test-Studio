@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactN
 import { importHar, importOpenApi } from '@ai-test-studio/api-import'
 import type { ApiRequestCase } from '@ai-test-studio/api-import'
 import { parseRequirementDocument } from '../requirement-import.js'
+import { uiAutomationStepSchema } from '../ui-automation.js'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { mapJavaCoverageToDeclarations, mapUncoveredJavaLinesToDeclarations } from '../java-coverage-mapping.js'
 import { correlateJavaCoverageWithCallGraph } from '../java-coverage-callgraph.js'
@@ -1241,7 +1242,18 @@ function UiAutomationWorkspace(): ReactNode {
     if (!projectId || !scenarioId) { setMessage('请先选择一个 UI 类型的测试场景。'); return }
     let steps: unknown
     try { steps = JSON.parse(stepsJson) } catch { setMessage('步骤 JSON 格式无效。'); return }
-    if (!Array.isArray(steps)) { setMessage('步骤必须是 JSON 数组。'); return }
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > 500) { setMessage('步骤必须是 1–500 项的 JSON 数组。'); return }
+    const stepIds = new Set<string>()
+    for (const [index, step] of steps.entries()) {
+      const parsed = uiAutomationStepSchema.safeParse(step)
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]
+        setMessage(`第 ${index + 1} 步校验失败：${issue?.path.join('.') || 'step'} · ${issue?.message ?? '结构无效'}`)
+        return
+      }
+      if (stepIds.has(parsed.data.id)) { setMessage(`第 ${index + 1} 步 ID 重复：${parsed.data.id}`); return }
+      stepIds.add(parsed.data.id)
+    }
     setBusy(true)
     try {
       const response = await fetch('/api/test-studio/ui-automation/assets', {
