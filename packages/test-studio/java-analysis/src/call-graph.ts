@@ -270,7 +270,9 @@ function constructorArgumentTypesCompatible(call: JavaCallSite, candidate: JavaD
   if (!call.argumentTypes) return true;
   return call.argumentTypes.every((actual, index) => {
     const expected = parameters.types[index];
-    return !expected || actual === null || !definitelyIncompatibleArgument(actual, expected);
+    if (!expected) return true;
+    if (actual === null) return !PRIMITIVE_TYPES.has(normalizeTypeName(expected));
+    return !definitelyIncompatibleArgument(actual, expected);
   });
 }
 
