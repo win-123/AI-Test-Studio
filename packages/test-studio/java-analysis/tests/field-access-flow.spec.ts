@@ -134,6 +134,42 @@ describe('extractJavaFieldAccessFacts', () => {
   })
 
 
+
+  it('resolves explicit this.field access to an inherited declaration', () => {
+    const base: JavaParsedSource = {
+      path: 'src/BaseOrderService.java', parser: source.parser, packageName: 'com.acme', imports: [],
+      declarations: [
+        { id: 'base-class', kind: 'classDeclaration', name: 'BaseOrderService', ownerId: null,
+          qualifiedName: 'com.acme.BaseOrderService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'base-field', kind: 'fieldDeclaration', name: 'status', ownerId: 'base-class',
+          qualifiedName: 'com.acme.BaseOrderService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
+      ],
+      callSites: [], diagnostics: [],
+    }
+    const child: JavaParsedSource = {
+      ...source,
+      declarations: source.declarations.filter(item => item.id !== 'field-status').map(item =>
+        item.id === 'class-order' ? { ...item, superClass: 'BaseOrderService' } : item),
+      dataFlowFacts: [{
+        id: 'explicit-inherited-status', declarationId: 'method-update', kind: 'field-access',
+        syntaxType: 'field_access', expression: 'this.status',
+        range: { startOffset: 70, endOffset: 81, startLine: 7, endLine: 7 },
+      }],
+    }
+    expect(extractJavaFieldAccessFacts([base, child])).toMatchObject([{
+      id: 'explicit-inherited-status',
+      ownerQualifiedName: 'com.acme.BaseOrderService',
+      receiverExpression: 'this',
+      fieldName: 'status',
+      access: 'read',
+      confidence: 'syntax-only',
+    }])
+  })
+
   it('resolves an implicit inherited field to its declaring superclass across source files', () => {
     const base: JavaParsedSource = {
       path: 'src/BaseOrderService.java', parser: source.parser, packageName: 'com.acme', imports: [],
