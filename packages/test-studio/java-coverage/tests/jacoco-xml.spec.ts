@@ -4,7 +4,7 @@ import { importJaCoCoXml } from '../src/index.js';
 const fixture = `<?xml version="1.0" encoding="UTF-8"?>
 <report name="payments">
   <package name="com/example/payments">
-    <class name="com/example/payments/PaymentService" sourcefilename="PaymentService.java">
+    <class id="fedcba9876543210" name="com/example/payments/PaymentService" sourcefilename="PaymentService.java">
       <method name="pay" desc="(Ljava/lang/String;)V" line="12">
         <counter type="METHOD" missed="0" covered="1"/>
       </method>
@@ -42,6 +42,7 @@ describe('importJaCoCoXml', () => {
     const result = importJaCoCoXml(fixture);
     expect(result.reportName).toBe('payments');
     expect(result.packages[0]?.classes[0]?.methods).toHaveLength(2);
+    expect(result.packages[0]?.classes[0]?.classId).toBe('fedcba9876543210');
     expect(result.packages[0]?.sourceFiles).toHaveLength(1);
     expect(result.packages[0]?.sourceFiles[0]?.lines).toHaveLength(2);
     expect(result.totals.lines?.percentage).toBe(50);
@@ -57,6 +58,12 @@ describe('importJaCoCoXml', () => {
       line: 30,
     }]);
     expect(result.uncovered.branches[0]?.missed).toBe(1);
+  });
+
+  it('preserves reports without class IDs and rejects malformed class IDs', () => {
+    const legacy = importJaCoCoXml('<report><package name="p"><class name="p/Legacy" sourcefilename="Legacy.java"/></package></report>');
+    expect(legacy.packages[0]?.classes[0]?.classId).toBeNull();
+    expect(() => importJaCoCoXml('<report><package name="p"><class id="not-a-class-id" name="p/Bad"/></package></report>')).toThrow(/class id/i);
   });
 
   it('keeps percentages null when a counter has no executable elements', () => {
