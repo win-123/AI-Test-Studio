@@ -19,6 +19,7 @@ export function resolveApiWorkflowRequestReference(
   if (matches.length === 0) return { status: 'missing' }
   if (matches.length !== 1) return { status: 'ambiguous' }
   const reference = matches[0]
+  if (!reference) return { status: 'missing' }
   if (typeof reference.version !== 'number' || !Number.isInteger(reference.version) || reference.version < 1) {
     return { status: 'invalid' }
   }
