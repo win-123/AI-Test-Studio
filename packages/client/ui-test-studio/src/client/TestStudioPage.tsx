@@ -2465,6 +2465,8 @@ type JavaCoverageReportView = {
 type JavaClassVerificationResult = {
   reportId: string
   reportFingerprint: string | null
+  scannedAt: string
+  classInventoryFingerprint: string
   buildDirectory: string
   classFileCount: number
   totalBytes: number
@@ -2643,6 +2645,8 @@ function JavaAnalysisWorkspace(): ReactNode {
       setProjects(previous => previous.map(item => item.id === projectId ? payload.project : item))
       setMessage('工作区已由 Desktop 原生目录选择器授权。')
       setResult(null)
+      setClassVerification(null)
+      setClassVerificationStatus('工作区授权已更新，请重新执行 class 文件核验。')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
   }
@@ -2690,6 +2694,8 @@ function JavaAnalysisWorkspace(): ReactNode {
       const record = payload.report as JavaCoverageReportRecord
       setCoverageReports(previous => [record, ...previous])
       setSelectedCoverage(record)
+      setClassVerification(null)
+      setClassVerificationStatus('新报告已导入，请重新执行 class 文件核验。')
       setCoverageStatus(`已导入真实运行时报告：${record.reportName} · ${record.report.totals.lines?.covered ?? 0}/${record.report.totals.lines?.total ?? 0} 行覆盖；构建身份与源码身份未验证`)
     } catch (error) {
       setCoverageStatus(`导入失败：${error instanceof Error ? error.message : String(error)}`)
