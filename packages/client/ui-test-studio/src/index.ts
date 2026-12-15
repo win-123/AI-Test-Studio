@@ -580,7 +580,7 @@ export async function apply(ctx: Context): Promise<void> {
             id: journalId,
             projectId: value.projectId as string,
             status: 'needs_repair',
-            operations: snapshots,
+            operations: snapshots as never,
             createdAt: now,
             updatedAt: now,
             lastError: error instanceof Error ? error.message.slice(0, 2000) : 'Unknown rollback failure',
