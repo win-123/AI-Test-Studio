@@ -113,6 +113,7 @@ export interface JavaFieldReferenceWriteConflict {
   id: string
   ownerQualifiedName: string
   fieldName: string
+  fieldDeclarationId?: string
   writerDeclarationIds: string[]
   writerKinds: ('constructor' | 'method' | 'unknown')[]
   candidateWriteIds: string[]
@@ -133,7 +134,9 @@ export function analyzeJavaFieldReferenceWriteConflicts(
   const declarations = new Map(sources.flatMap(source => source.declarations).map(item => [item.id, item]))
   const groups = new Map<string, JavaFieldReferenceWrite[]>()
   for (const write of writes) {
-    const key = write.ownerQualifiedName + '#' + write.fieldName
+    const key = write.fieldDeclarationId !== undefined
+      ? 'field-id:' + write.fieldDeclarationId
+      : write.ownerQualifiedName + '#' + write.fieldName
     const group = groups.get(key) ?? []
     group.push(write)
     groups.set(key, group)
@@ -152,9 +155,11 @@ export function analyzeJavaFieldReferenceWriteConflicts(
     const hasConstructor = writerKinds.includes('constructor')
     const hasMethod = writerKinds.includes('method')
     conflicts.push({
-      id: writers[0]!.ownerQualifiedName + '#' + writers[0]!.fieldName + ':' + writers.map(item => item.declarationId).sort().join('|'),
+      id: (writers[0]!.fieldDeclarationId ?? writers[0]!.ownerQualifiedName + '#' + writers[0]!.fieldName)
+        + ':' + writers.map(item => item.declarationId).sort().join('|'),
       ownerQualifiedName: writers[0]!.ownerQualifiedName,
       fieldName: writers[0]!.fieldName,
+      ...(writers[0]!.fieldDeclarationId === undefined ? {} : { fieldDeclarationId: writers[0]!.fieldDeclarationId }),
       writerDeclarationIds: writers.map(item => item.declarationId).sort(),
       writerKinds,
       candidateWriteIds: group.map(item => item.id).sort(),
