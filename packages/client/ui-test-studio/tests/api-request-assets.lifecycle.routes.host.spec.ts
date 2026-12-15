@@ -758,6 +758,22 @@ describe('API request asset lifecycle HTTP routes', () => {
       requests: [requestAsset(0, 'https://example.test/must-not-write?v=1')],
     })
     expect(blockedWrite.status).toBe(503)
+
+    const blockedAssetRestore = await call('/api/test-studio/api-request-assets/restore', {
+      projectId: isolatedProjectId, assetId, version: 1,
+    })
+    expect(blockedAssetRestore.status).toBe(503)
+
+    const blockedWorkflowSave = await call('/api/test-studio/api-workflows', {
+      projectId: isolatedProjectId, expectedVersion: 0, name: 'Must remain blocked',
+      steps: [{ id: assetId, method: 'GET', url: 'https://example.test/orders' }],
+    })
+    expect(blockedWorkflowSave.status).toBe(503)
+
+    const blockedWorkflowDelete = await call('/api/test-studio/api-workflows', {
+      projectId: isolatedProjectId, id: 'apiwf-must-not-delete',
+    }, 'DELETE')
+    expect(blockedWorkflowDelete.status).toBe(503)
   })
 
 })
