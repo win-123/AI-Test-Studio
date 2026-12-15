@@ -543,8 +543,8 @@ function candidateMethods(sources: readonly JavaParsedSource[], source: JavaPars
  * Builds a deliberately conservative call graph over the selected source set.
  * It resolves unique same-type calls and type-qualified receiver calls when the
  * selected declarations and package/import metadata identify one candidate.
- * It does not perform Java compiler symbol binding, infer variable receiver types,
- * or model inherited lookup beyond an explicit direct `super.method()` call, virtual dispatch,
+ * It does not perform Java compiler symbol binding, infer arbitrary variable receiver types,
+ * or model virtual dispatch,
  * reflection, or external dependencies.
  */
 export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCallGraph {
