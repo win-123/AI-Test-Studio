@@ -868,4 +868,99 @@ describe('traceJavaObjectInstanceFacts', () => {
     ])).toEqual([])
   })
 
+  it('resolves three-level nested types only when every enclosing type is accessible', () => {
+    const nestedSource = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'outer-public', kind: 'classDeclaration' as const, name: 'Outer', ownerId: null,
+          qualifiedName: 'com.acme.Outer', signature: null, type: null, modifiers: ['public'],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 500, startLine: 14, endLine: 30 },
+        },
+        {
+          id: 'middle-nested', kind: 'classDeclaration' as const, name: 'Middle', ownerId: 'outer-public',
+          qualifiedName: 'com.acme.Outer.Middle', signature: null, type: null, modifiers: ['public'],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 240, endOffset: 450, startLine: 16, endLine: 27 },
+        },
+        {
+          id: 'inner-nested', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'middle-nested',
+          qualifiedName: 'com.acme.Outer.Middle.Inner', signature: null, type: null, modifiers: ['public'],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 270, endOffset: 400, startLine: 18, endLine: 24 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'Outer.Middle.Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Outer.Middle.Inner()', declaredType: 'Outer.Middle.Inner',
+      }],
+    }
+
+    expect(traceJavaObjectInstanceFacts([nestedSource])).toMatchObject([{
+      variableName: 'service', allocatedType: 'Outer.Middle.Inner', bindingKind: 'allocation',
+    }])
+
+    const inaccessibleMiddle = {
+      ...nestedSource,
+      declarations: nestedSource.declarations.map(item =>
+        item.id === 'middle-nested' ? { ...item, modifiers: [] } : item),
+      packageName: 'com.consumer',
+      imports: [{
+        name: 'com.acme.Outer.Middle.Inner', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 45, startLine: 1, endLine: 1 },
+      }],
+      callSites: [{ ...nestedSource.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...nestedSource.dataFlowFacts![0]!,
+        expression: 'service = new Inner()', declaredType: 'Inner',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([inaccessibleMiddle, {
+      ...nestedSource, callSites: [], dataFlowFacts: [],
+    }])).toEqual([])
+  })
+
+  it('does not resolve a package-relative nested type through a same-named outer type in another package', () => {
+    const localNested = {
+      ...source,
+      declarations: [...source.declarations, {
+        id: 'local-outer-inner', kind: 'classDeclaration' as const, name: 'Inner', ownerId: 'local-outer',
+        qualifiedName: 'com.acme.Outer.Inner', signature: null, type: null, modifiers: ['public'],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 210, endOffset: 280, startLine: 14, endLine: 18 },
+      }, {
+        id: 'local-outer', kind: 'classDeclaration' as const, name: 'Outer', ownerId: null,
+        qualifiedName: 'com.acme.Outer', signature: null, type: null, modifiers: ['public'],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 200, endOffset: 300, startLine: 13, endLine: 20 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Outer.Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Outer.Inner()', declaredType: 'Outer.Inner',
+      }],
+    }
+    const unrelatedNested: JavaParsedSource = {
+      ...source,
+      path: 'src/other/Outer.java',
+      packageName: 'com.other',
+      declarations: [{
+        id: 'other-outer', kind: 'classDeclaration', name: 'Outer', ownerId: null,
+        qualifiedName: 'com.other.Outer', signature: null, type: null, modifiers: ['public'],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 1, endOffset: 150, startLine: 1, endLine: 10 },
+      }, {
+        id: 'other-outer-inner', kind: 'classDeclaration', name: 'Inner', ownerId: 'other-outer',
+        qualifiedName: 'com.other.Outer.Inner', signature: null, type: null, modifiers: ['public'],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 20, endOffset: 100, startLine: 2, endLine: 7 },
+      }],
+      callSites: [],
+      dataFlowFacts: [],
+    }
+
+    expect(traceJavaObjectInstanceFacts([localNested, unrelatedNested])).toMatchObject([{
+      variableName: 'service', allocatedType: 'Outer.Inner', bindingKind: 'allocation',
+    }])
+  })
+
 })
