@@ -119,3 +119,47 @@ export async function scanAuthorizedJavaClassDirectory(
   await visit(buildRoot)
   return { classes, diagnostics, totalBytes }
 }
+
+type ClassScanProject = { id: string; workspacePath?: string | undefined }
+
+/** Host HTTP boundary for scanning a selected, authorized build output directory. */
+export async function handleJavaClassFileScanRequest(
+  request: Request,
+  dependencies: { getProject: (id: string) => ClassScanProject | undefined },
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed.' }, {
+      status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' },
+    })
+  }
+  try {
+    if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
+      return Response.json({ error: 'Expected application/json.' }, { status: 400, headers: { 'cache-control': 'no-store' } })
+    }
+    const body = await request.text()
+    if (Buffer.byteLength(body, 'utf8') > 16 * 1024) {
+      return Response.json({ error: 'Class scan request exceeds the 16 KiB limit.' }, { status: 413, headers: { 'cache-control': 'no-store' } })
+    }
+    const value: unknown = JSON.parse(body)
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+      || typeof (value as Record<string, unknown>).projectId !== 'string'
+      || typeof (value as Record<string, unknown>).relativeDirectory !== 'string') {
+      return Response.json({ error: 'Project id and workspace-relative build directory are required.' }, {
+        status: 400, headers: { 'cache-control': 'no-store' },
+      })
+    }
+    const input = value as { projectId: string; relativeDirectory: string }
+    if (!/^[a-z0-9-]{1,80}$/.test(input.projectId)) {
+      return Response.json({ error: 'Invalid project id.' }, { status: 400, headers: { 'cache-control': 'no-store' } })
+    }
+    const project = dependencies.getProject(input.projectId)
+    if (!project) return Response.json({ error: 'Project was not found.' }, { status: 404, headers: { 'cache-control': 'no-store' } })
+    const result = await scanAuthorizedJavaClassDirectory(project.workspacePath, input.relativeDirectory)
+    return Response.json({ projectId: project.id, ...result }, { headers: { 'cache-control': 'no-store' } })
+  } catch (error) {
+    const status = error instanceof JavaWorkspaceAuthorizationError ? 409 : 422
+    return Response.json({ error: error instanceof Error ? error.message : 'Unable to scan Java class files.' }, {
+      status, headers: { 'cache-control': 'no-store' },
+    })
+  }
+}
