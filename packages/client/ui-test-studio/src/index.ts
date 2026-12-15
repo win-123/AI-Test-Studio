@@ -492,7 +492,9 @@ export async function apply(ctx: Context): Promise<void> {
           return jsonError('This request asset is referenced by a saved API workflow. Delete or revise the workflow before deleting the request.', 409)
         }
         if (deletion.status !== 'available') return jsonError('A valid API request asset version is required.')
-        await api_request_assets.delete(deletion.id)
+        await persistApiAssetRevisionOperations([
+          { table: api_request_assets, repairTable: 'assets', action: 'delete', id: deletion.id, value: current },
+        ], (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
         // Immutable api_request_asset_history rows are deliberately retained for audit and restore.
         return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
       }
@@ -912,7 +914,9 @@ export async function apply(ctx: Context): Promise<void> {
           if (repairBlock) return repairBlock
           const current = api_workflow_assets.get(value.id as string)
           if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
-          await api_workflow_assets.delete(current.id)
+          await persistApiAssetRevisionOperations([
+            { table: api_workflow_assets, repairTable: 'workflow_assets', action: 'delete', id: current.id, value: current },
+          ], (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
           return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
         }))
       }
