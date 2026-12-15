@@ -1013,4 +1013,43 @@ describe('traceJavaObjectInstanceFacts', () => {
     }])
   })
 
+
+  it('keeps nested type resolution unresolved when duplicate declarations share the same qualified name', () => {
+    const importingSource = {
+      ...source,
+      packageName: 'com.consumer',
+      imports: [{
+        name: 'com.other.Outer.Inner', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 35, startLine: 1, endLine: 1 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Inner()', declaredType: 'Inner',
+      }],
+    }
+    const declaringSource = (suffix: string): JavaParsedSource => ({
+      ...source,
+      path: 'src/com/other/Outer' + suffix + '.java',
+      packageName: 'com.other',
+      imports: [],
+      declarations: [{
+        id: 'outer' + suffix, kind: 'classDeclaration', name: 'Outer', ownerId: null,
+        qualifiedName: 'com.other.Outer', signature: null, type: null, modifiers: ['public'],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 1, endOffset: 150, startLine: 1, endLine: 10 },
+      }, {
+        id: 'inner' + suffix, kind: 'classDeclaration', name: 'Inner', ownerId: 'outer' + suffix,
+        qualifiedName: 'com.other.Outer.Inner', signature: null, type: null, modifiers: ['public'],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 20, endOffset: 100, startLine: 2, endLine: 7 },
+      }],
+      callSites: [],
+      dataFlowFacts: [],
+    })
+
+    expect(traceJavaObjectInstanceFacts([
+      importingSource, declaringSource('-copy-a'), declaringSource('-copy-b'),
+    ])).toEqual([])
+  })
+
 })
