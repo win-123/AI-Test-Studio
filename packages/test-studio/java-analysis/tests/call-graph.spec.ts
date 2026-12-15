@@ -1217,9 +1217,13 @@ describe('Java source-local call graph', () => {
       name: 'service', ownerId: caller.ownerId, qualifiedName: 'demo.A.service',
       signature: null, type: 'Parent', annotationSources: ['@Autowired'],
     };
+    const baseClass = {
+      ...parsed.declarations[0]!, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base',
+      interfaces: ['ChildContract'],
+    };
     const runtimeType = {
       ...parsed.declarations[0]!, id: 'Impl#type', name: 'Impl', qualifiedName: 'demo.Impl',
-      interfaces: ['ChildContract'],
+      superClass: 'Base',
     };
     parsed.declarations = [parsed.declarations[0]!, caller, field];
     const parentSource = {
@@ -1228,10 +1232,13 @@ describe('Java source-local call graph', () => {
     const childSource = {
       ...source(), path: 'src/ChildContract.java', declarations: [child, childDefault], callSites: [],
     };
+    const baseSource = {
+      ...source(), path: 'src/Base.java', declarations: [baseClass], callSites: [],
+    };
     const runtimeSource = {
       ...source(), path: 'src/Impl.java', declarations: [runtimeType], callSites: [],
     };
-    const graph = buildJavaCallGraph([parsed, parentSource, childSource, runtimeSource]);
+    const graph = buildJavaCallGraph([parsed, parentSource, childSource, baseSource, runtimeSource]);
     expect(graph.edges[0]).toMatchObject({
       targetId: parentDefault.id,
       dispatchTargetIds: [parentDefault.id, childDefault.id],
