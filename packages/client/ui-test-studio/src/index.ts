@@ -444,7 +444,7 @@ export async function apply(ctx: Context): Promise<void> {
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
       if (apiAssetRepairJournalUnavailableProjects.has(value.projectId)) {
-        return jsonError('API request asset mutations are blocked because an incomplete rollback could not be durably recorded. Restart after storage is healthy and reconcile this project before retrying.', 503)
+        return jsonError('API request asset mutations are blocked because an incomplete rollback could not be durably recorded. Keep this Host process running and manually reconcile this project's current assets and revision history before retrying; restarting would discard the in-memory safety block.', 503)
       }
       return await withApiRequestAssetMutationLock(async () => {
       if (request.method === 'DELETE') {
