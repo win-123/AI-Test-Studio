@@ -2470,10 +2470,17 @@ export async function apply(ctx: Context): Promise<void> {
     const project = projects.get(projectId)
     if (!project) return jsonError('Project was not found.', 404)
     const reports: Array<Record<string, unknown>> = []
-    for (const [, run] of ui_automation_runs.entries()) {
-      if (run.projectId !== projectId) continue
+    const uiRunCandidates = [...ui_automation_runs.entries()].map(([id, value]) => ({
+      id,
+      projectId: isRecord(value) && typeof value.projectId === 'string' ? value.projectId : undefined,
+      parsed: uiAutomationRunSchema.safeParse(value),
+    })).filter(candidate => candidate.projectId === projectId)
+    for (const { parsed } of uiRunCandidates) {
+      if (!parsed.success) continue
+      const run = parsed.data
       reports.push({ id: run.id, projectId, category: 'ui', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: 'UI automation', scenarioId: run.scenarioId, assetVersion: run.assetVersion, passed: run.passed, failed: run.failed, message: run.message })
     }
+    const skippedCorruptUiRuns = uiRunCandidates.filter(candidate => !candidate.parsed.success).length
     for (const [, run] of executions.entries()) {
       if (run.projectId !== projectId) continue
       reports.push({ id: run.id, projectId, category: 'api', status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, title: run.scenarioId ? (scenarios.get(run.scenarioId)?.title ?? 'API scenario') : 'API workflow', scenarioId: run.scenarioId, scenarioVersion: run.scenarioVersion, total: run.total, passed: run.passed, failed: run.failed, message: run.message })
@@ -2506,7 +2513,7 @@ export async function apply(ctx: Context): Promise<void> {
     }
     reports.sort((a, b) => String(b.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))
     try {
-      return Response.json(await redactStoredValue({ reports: reports.slice(0, 100), availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only API executions with a validated project association are included; older unlinked runs remain in API history.' }), { headers: { 'cache-control': 'no-store' } })
+      return Response.json(await redactStoredValue({ reports: reports.slice(0, 100), skippedCorruptUiRuns, availableCategories: ['ui', 'api', 'performance'], omittedCategories: [], note: 'Only validated UI automation records and API executions with a validated project association are included; older unlinked API runs remain in API history.' }), { headers: { 'cache-control': 'no-store' } })
     } catch {
       return jsonError('Unable to safely redact historical execution data.', 422)
     }
