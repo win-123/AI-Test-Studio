@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const browserHarness = vi.hoisted(() => {
@@ -34,6 +37,7 @@ describe('Playwright cancellation evidence', () => {
   afterEach(() => vi.clearAllMocks())
 
   it('records cancellation as a cancelled step, not a failed step, and always emits a terminal summary', async () => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), 'ai-test-studio-ui-cancel-'))
     const controller = new AbortController()
     const asset = {
       id: 'uiav-cancel-test',
@@ -51,7 +55,7 @@ describe('Playwright cancellation evidence', () => {
     } as UiAutomationAsset
 
     const execution = executeUiAutomationAsset(asset, {
-      workspaceRoot: process.cwd(),
+      workspaceRoot,
       allowedOrigins: ['https://example.test'],
       signal: controller.signal,
     })
@@ -67,5 +71,6 @@ describe('Playwright cancellation evidence', () => {
       expect.objectContaining({ type: 'run_finished', status: 'cancelled', total: 1, passed: 0, failed: 0 }),
     ]))
     expect(result.events.some(event => event.type === 'step_failed')).toBe(false)
+    await rm(workspaceRoot, { recursive: true, force: true })
   })
 })
