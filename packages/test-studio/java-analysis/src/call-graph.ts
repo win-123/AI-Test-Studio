@@ -95,7 +95,7 @@ function eraseGenericTypeArguments(type: string): string {
     if (character === '>') { depth = Math.max(0, depth - 1); continue; }
     if (depth === 0) result += character;
   }
-  return result.replace(/\\s+/g, '');
+  return result.replace(/\s+/g, '');
 }
 
 function erasedParameterKey(parameters: readonly string[]): string {
