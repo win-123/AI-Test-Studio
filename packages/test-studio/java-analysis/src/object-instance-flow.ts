@@ -28,6 +28,52 @@ export function traceJavaObjectInstanceFacts(
   sources: readonly JavaParsedSource[],
 ): JavaObjectInstanceFact[] {
   const result: JavaObjectInstanceFact[] = []
+  const typeKinds = ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration']
+  const allTypes = sources.flatMap(item => item.declarations.filter(declaration => typeKinds.includes(declaration.kind)))
+  const sourceByTypeId = new Map(sources.flatMap(item => item.declarations
+    .filter(declaration => typeKinds.includes(declaration.kind)).map(declaration => [declaration.id, item] as const)))
+  const resolveType = (name: string, source: JavaParsedSource) => {
+    const normalized = name.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+    const simple = normalized.split('.').pop()!
+    if (normalized.includes('.')) {
+      const exact = allTypes.filter(item => item.qualifiedName === normalized)
+      return exact.length === 1 ? exact[0] : undefined
+    }
+    const explicit = source.imports.filter(item => !item.isStatic && !item.isWildcard
+      && item.name.split('.').pop() === simple)
+    if (explicit.length) {
+      const names = new Set(explicit.map(item => item.name))
+      const matches = allTypes.filter(item => names.has(item.qualifiedName))
+      return names.size === 1 && matches.length === 1 ? matches[0] : undefined
+    }
+    if (source.packageName) {
+      const samePackage = allTypes.filter(item => item.qualifiedName === source.packageName + '.' + simple)
+      if (samePackage.length) return samePackage.length === 1 ? samePackage[0] : undefined
+    }
+    const wildcardPackages = source.imports.filter(item => !item.isStatic && item.isWildcard)
+      .map(item => item.name.replace(/\\.\\*$/, ''))
+    const imported = allTypes.filter(item => wildcardPackages.some(pkg => item.qualifiedName === pkg + '.' + simple))
+    if (imported.length) return imported.length === 1 ? imported[0] : undefined
+    const unique = allTypes.filter(item => item.name === simple)
+    return unique.length === 1 ? unique[0] : undefined
+  }
+  const isKnownAssignable = (allocatedName: string, declaredName: string, source: JavaParsedSource) => {
+    const allocated = resolveType(allocatedName, source)
+    const declared = resolveType(declaredName, source)
+    if (!allocated || !declared) return false
+    const visited = new Set<string>()
+    let current = allocated
+    while (!visited.has(current.id)) {
+      if (current.id === declared.id) return true
+      visited.add(current.id)
+      if (!current.superClass) return false
+      const currentSource = sourceByTypeId.get(current.id) ?? source
+      const parent = resolveType(current.superClass, currentSource)
+      if (!parent) return false
+      current = parent
+    }
+    return false
+  }
   for (const source of sources) {
     const declarations = new Map(source.declarations.map(item => [item.id, item]))
     for (const fact of source.dataFlowFacts ?? []) {
@@ -49,7 +95,8 @@ export function traceJavaObjectInstanceFacts(
       const creation = creations[0]!
       const allocatedType = creation.name.replace(/\s+/g, '')
       const normalizedDeclared = declaredType.replace(/\s+/g, '')
-      if (normalizedDeclared !== 'var' && normalizedDeclared !== allocatedType) continue
+      if (normalizedDeclared !== 'var' && normalizedDeclared !== allocatedType
+        && !isKnownAssignable(allocatedType, declaredType, source)) continue
       // `var` has an inferred compile-time type; do not propagate the literal token
       // into later receiver resolution as though it were a Java type name.
       const effectiveDeclaredType = normalizedDeclared === 'var' ? allocatedType : declaredType
