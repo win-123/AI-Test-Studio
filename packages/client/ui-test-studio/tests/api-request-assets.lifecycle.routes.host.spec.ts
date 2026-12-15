@@ -537,6 +537,23 @@ describe('API request asset lifecycle HTTP routes', () => {
     }
   })
 
+  it('treats an identical import replay as a no-op without creating duplicate history', async () => {
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Idempotent import project' })).status).toBe(200)
+    const request = { ...requestAsset(0, 'https://example.test/idempotent-import'), expectedVersion: undefined }
+    const payload = { projectId, collectionId, sourceType: 'manual', requests: [request] }
+    const first = await call('/api/test-studio/api-request-assets', payload)
+    expect(first.status).toBe(200)
+    const replay = await call('/api/test-studio/api-request-assets', payload)
+    expect(replay.status).toBe(200)
+    const replayBody = await replay.json() as { assets: Array<{ id: string; version: number }> }
+    expect(replayBody.assets).toEqual([expect.objectContaining({ id: assetId, version: 1 })])
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    expect((await current.json() as { assets: Array<{ id: string; version: number }> }).assets)
+      .toEqual([expect.objectContaining({ id: assetId, version: 1 })])
+    const history = await call(`/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET')
+    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
+  })
   it('compensates a real Host batch import when the storage backend fails on a later current-asset write', async () => {
     const pool = new MemoryMediaPool()
     const { call, close } = await mountedRoutes(pool)
