@@ -438,4 +438,20 @@ describe('JaCoCo source declaration mapping', () => {
       coverage('<init>', '(Lcom/example/Outer;)V'), [{ ...file, declarations: [...file.declarations, constructor] }])
     expect(result).toMatchObject({ status: 'unmatched', declaration: null })
   })
+
+  it('maps an interface member type using its JVM dollar-separated binary name', () => {
+    const contract = { id: 'contract-interface', kind: 'interfaceDeclaration', name: 'Contract', ownerId: null,
+      qualifiedName: 'com.example.Contract', signature: null, range: { startLine: 1, endLine: 30 } }
+    const payload = { id: 'contract-payload', kind: 'classDeclaration', name: 'Payload', ownerId: contract.id,
+      qualifiedName: 'com.example.Contract.Payload', signature: null, range: { startLine: 3, endLine: 15 } }
+    const nestedMethod = { id: 'payload-read', kind: 'methodDeclaration', name: 'read', ownerId: payload.id,
+      qualifiedName: 'com.example.Contract.Payload.read', signature: 'read()',
+      parameterTypes: [], parameterTypesComplete: true, range: { startLine: 5, endLine: 9 } }
+    const report = coverage('read', '()V')
+    report.packages[0]!.classes[0]!.name = 'com/example/Contract$Payload'
+    const [result] = mapJavaCoverageToDeclarations(report, [{ ...file,
+      declarations: [contract, payload, nestedMethod] }])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'payload-read' } })
+  })
+
 })
