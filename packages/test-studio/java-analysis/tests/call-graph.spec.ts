@@ -610,6 +610,17 @@ describe('Java source-local call graph', () => {
     expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: variable.id, reason: 'this-constructor-delegation-match' });
   });
 
+  it('matches array constructor parameters and prefers an exact array overload', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const arrayCtor = { ...caller, id: 'A#constructor:array', signature: 'A(String[])', modifiers: ['public'] };
+    const objectCtor = { ...caller, id: 'A#constructor:object', signature: 'A(Object)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, arrayCtor, objectCtor];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-array', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['java.lang.String[]'] }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: arrayCtor.id, reason: 'this-constructor-delegation-match' });
+  });
+
   it('rejects a private superclass constructor from a subclass', () => {
     const child = source();
     const childType = child.declarations[0]!;
