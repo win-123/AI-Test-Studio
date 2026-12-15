@@ -30,6 +30,58 @@ function source(overrides: Partial<JavaParsedSource> = {}): JavaParsedSource {
 }
 
 describe('Java source-local call graph', () => {
+  it('prefers an explicit type import over a same-name wildcard-import candidate', () => {
+    const caller = source({ imports: [
+      { name: 'billing.api.*', isStatic: false, isWildcard: true,
+        range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } },
+      { name: 'payments.api.Worker', isStatic: false, isWildcard: false,
+        range: { startOffset: 0, endOffset: 0, startLine: 2, endLine: 2 } },
+    ] });
+    caller.callSites[0]!.receiver = 'worker';
+    const field = {
+      ...caller.declarations[1]!, id: 'A#field:worker', kind: 'fieldDeclaration' as const,
+      name: 'worker', signature: null, type: 'Worker', ownerId: caller.declarations[0]!.id,
+    };
+    caller.declarations = [caller.declarations[0]!, caller.declarations[1]!, field, caller.declarations[2]!];
+    const makeWorker = (id: string, packageName: string) => {
+      const type = { ...caller.declarations[0]!, id: id + '#type', name: 'Worker',
+        qualifiedName: packageName + '.Worker' };
+      const method = { ...caller.declarations[2]!, id: id + '#work', ownerId: type.id,
+        qualifiedName: packageName + '.Worker.work' };
+      return { ...source(), path: 'src/' + packageName.replaceAll('.', '/') + '/Worker.java',
+        packageName, declarations: [type, method], callSites: [] };
+    };
+    const billing = makeWorker('Billing', 'billing.api');
+    const payments = makeWorker('Payments', 'payments.api');
+    const graph = buildJavaCallGraph([caller, billing, payments]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'resolved', targetId: 'Payments#work' });
+  });
+
+  it('prefers a same-package type over a same-name wildcard-import candidate', () => {
+    const caller = source({ imports: [
+      { name: 'billing.api.*', isStatic: false, isWildcard: true,
+        range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 } },
+    ] });
+    caller.callSites[0]!.receiver = 'worker';
+    const field = {
+      ...caller.declarations[1]!, id: 'A#field:worker', kind: 'fieldDeclaration' as const,
+      name: 'worker', signature: null, type: 'Worker', ownerId: caller.declarations[0]!.id,
+    };
+    caller.declarations = [caller.declarations[0]!, caller.declarations[1]!, field, caller.declarations[2]!];
+    const billingType = { ...caller.declarations[0]!, id: 'Billing#type', name: 'Worker',
+      qualifiedName: 'billing.api.Worker' };
+    const billingMethod = { ...caller.declarations[2]!, id: 'Billing#work', ownerId: billingType.id };
+    const billing = { ...source(), path: 'src/billing/api/Worker.java', packageName: 'billing.api',
+      declarations: [billingType, billingMethod], callSites: [] };
+    const localType = { ...caller.declarations[0]!, id: 'Local#type', name: 'Worker',
+      qualifiedName: 'demo.Worker' };
+    const localMethod = { ...caller.declarations[2]!, id: 'Local#work', ownerId: localType.id };
+    const local = { ...source(), path: 'src/Worker.java', packageName: 'demo',
+      declarations: [localType, localMethod], callSites: [] };
+    const graph = buildJavaCallGraph([caller, billing, local]);
+    expect(graph.edges[0]).toMatchObject({ resolution: 'resolved', targetId: 'Local#work' });
+  });
+
   it('resolves a unique same-type method when argument type evidence is complete', () => {
     const graph = buildJavaCallGraph([source()]);
     expect(graph.nodes).toHaveLength(2);
