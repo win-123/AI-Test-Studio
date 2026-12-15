@@ -63,13 +63,13 @@ async function mountedRoutes(failurePool?: MemoryMediaPool) {
     inject: ['connection', 'credentials', 'storageDomain', 'agents'],
     apply: applyTestStudio,
   })
-  await studioFiber.await()
   cleanups.push(() => { unregisterCredentials(); unregisterAgents() })
   cleanups.push(async () => { unregisterBackend(); unregisterBackendService(); await backend.close() })
   cleanups.push(() => { unmountDomain(); unregisterDomain() })
   cleanups.push(async () => { await domains.closeAll() })
   cleanups.push(async () => { await connectionFiber.dispose() })
   cleanups.push(async () => { await studioFiber.dispose() })
+  await studioFiber.await()
   const shared = connection.createSharedFetchHandler('/api')
   async function call(path: string, body?: unknown, method = 'POST'): Promise<Response> {
     return shared.fetch(new Request(`http://host${path}`, {
