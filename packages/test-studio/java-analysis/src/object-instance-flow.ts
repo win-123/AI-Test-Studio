@@ -33,7 +33,7 @@ export function traceJavaObjectInstanceFacts(
   const sourceByTypeId = new Map(sources.flatMap(item => item.declarations
     .filter(declaration => typeKinds.includes(declaration.kind)).map(declaration => [declaration.id, item] as const)))
   const resolveType = (name: string, source: JavaParsedSource) => {
-    const normalized = name.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+    const normalized = name.trim().replace(/<.*$/, '').replace('[]', '')
     const simple = normalized.split('.').pop()!
     if (normalized.includes('.')) {
       const exact = allTypes.filter(item => item.qualifiedName === normalized)
@@ -51,7 +51,7 @@ export function traceJavaObjectInstanceFacts(
       if (samePackage.length) return samePackage.length === 1 ? samePackage[0] : undefined
     }
     const wildcardPackages = source.imports.filter(item => !item.isStatic && item.isWildcard)
-      .map(item => item.name.replace(/\\.\\*$/, ''))
+      .map(item => item.name.replace('.*', ''))
     const imported = allTypes.filter(item => wildcardPackages.some(pkg => item.qualifiedName === pkg + '.' + simple))
     if (imported.length) return imported.length === 1 ? imported[0] : undefined
     const unique = allTypes.filter(item => item.name === simple)
