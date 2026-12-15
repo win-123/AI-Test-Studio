@@ -643,14 +643,25 @@ describe('API request asset lifecycle HTTP routes', () => {
       `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
     )
     expect(currentAfterRestart.status).toBe(200)
-    expect((await currentAfterRestart.json() as { assets: Array<{ id: string; version: number }> }).assets)
-      .toEqual([expect.objectContaining({ id: assetId, version: 1 })])
+    expect((await currentAfterRestart.json() as { assets: unknown[] }).assets).toEqual([])
     const historyAfterRestart = await reopened.call(
       `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
     )
-    expect(historyAfterRestart.status).toBe(200)
-    expect((await historyAfterRestart.json() as { revisions: Array<{ version: number }> }).revisions)
-      .toEqual([expect.objectContaining({ version: 1 })])
+    expect(historyAfterRestart.status).toBe(404)
+
+    // A second restart must not replay the already completed repair or
+    // resurrect records from the failed batch.
+    await reopened.close()
+    const reopenedAgain = await mountedRoutes(pool)
+    const currentAfterSecondRestart = await reopenedAgain.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET',
+    )
+    expect(currentAfterSecondRestart.status).toBe(200)
+    expect((await currentAfterSecondRestart.json() as { assets: unknown[] }).assets).toEqual([])
+    const historyAfterSecondRestart = await reopenedAgain.call(
+      `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET',
+    )
+    expect(historyAfterSecondRestart.status).toBe(404)
   })
 
 
