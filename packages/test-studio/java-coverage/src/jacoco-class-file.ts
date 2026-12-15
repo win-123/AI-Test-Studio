@@ -7,10 +7,17 @@ type ConstantPoolEntry =
   | { tag: 7; nameIndex: number }
   | { tag: number }
 
+export interface JavaClassFileMethod {
+  accessFlags: number
+  name: string
+  descriptor: string
+}
+
 export interface JavaClassFileIdentity {
   internalName: string
   classId: string
   byteLength: number
+  methods: JavaClassFileMethod[]
 }
 
 export type JaCoCoClassFileMatchStatus =
@@ -184,14 +191,21 @@ function validateAttributes(reader: ClassFileReader, pool: ConstantPoolEntry[]):
   }
 }
 
-function validateMembers(reader: ClassFileReader, pool: ConstantPoolEntry[]): void {
+function validateMembers(
+  reader: ClassFileReader,
+  pool: ConstantPoolEntry[],
+  collectMethods = false,
+): JavaClassFileMethod[] {
+  const methods: JavaClassFileMethod[] = []
   const count = reader.readU2()
   for (let i = 0; i < count; i += 1) {
-    reader.skip(2)
-    utf8(pool, reader.readU2())
-    utf8(pool, reader.readU2())
+    const accessFlags = reader.readU2()
+    const name = utf8(pool, reader.readU2())
+    const descriptor = utf8(pool, reader.readU2())
+    if (collectMethods) methods.push({ accessFlags, name, descriptor })
     validateAttributes(reader, pool)
   }
+  return methods
 }
 
 /**
