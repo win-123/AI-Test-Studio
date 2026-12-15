@@ -88,20 +88,20 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   for (const item of writes) {
     operations.push({ table: assets, id: item.assetId, value: item.asset })
   }
+  const snapshots: ApiAssetRepairSnapshot[] = [
+    ...writes.map(item => {
+      const previous = history.get(item.historyId)
+      return { table: 'history' as const, id: item.historyId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
+    }),
+    ...writes.map(item => {
+      const previous = assets.get(item.assetId)
+      return { table: 'assets' as const, id: item.assetId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
+    }),
+  ]
   try {
     await persistApiAssetRevisionOperations(operations)
   } catch (error) {
     if (recordIncompleteRollback && error instanceof Error && error.name === 'ApiAssetRevisionRollbackError') {
-      const snapshots: ApiAssetRepairSnapshot[] = [
-        ...writes.map(item => {
-          const previous = history.get(item.historyId)
-          return { table: 'history' as const, id: item.historyId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
-        }),
-        ...writes.map(item => {
-          const previous = assets.get(item.assetId)
-          return { table: 'assets' as const, id: item.assetId, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }
-        }),
-      ]
       await recordIncompleteRollback(snapshots, error)
     }
     throw error
