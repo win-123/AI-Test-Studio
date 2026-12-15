@@ -3,6 +3,7 @@ import type { JavaParserBackend } from '@ai-test-studio/java-analysis'
 import { generateJavaJUnitTestDraftsFromParsedSources } from './java-test-codegen.js'
 import type { JavaTestGapRecommendation } from './java-test-gap-recommendations.js'
 import { resolveAuthorizedJavaWorkspace } from './java-analysis-host.js'
+import { createJavaSourceFingerprint } from './java-source-fingerprint.js'
 
 type Project = { id: string; workspacePath?: string | undefined }
 type Dependencies = {
@@ -42,6 +43,7 @@ export async function handleJavaTestDraftGenerationRequest(request: Request, dep
     if (Buffer.byteLength(body, 'utf8') > 1024 * 1024) return fail('Java test draft generation request is too large.', 413)
     const value: unknown = JSON.parse(body)
     if (!isRecord(value) || typeof value.projectId !== 'string'
+      || typeof value.sourceFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(value.sourceFingerprint)
       || !Array.isArray(value.paths) || value.paths.length < 1 || value.paths.length > 100
       || !value.paths.every(path => typeof path === 'string' && path.length > 0 && path.length <= 4096)
       || !isRecommendation(value.recommendation)) {
@@ -53,6 +55,10 @@ export async function handleJavaTestDraftGenerationRequest(request: Request, dep
     if (!parser) return fail(dependencies.isParserInitializationFailed() ? 'Java parser runtime could not be initialized.' : 'Java parser runtime is not ready.', 503)
     const root = await resolveAuthorizedJavaWorkspace(project.workspacePath)
     const workspace = await loadJavaSourceWorkspace(root, value.paths as string[], { maxFiles: 100, maxFileBytes: 256 * 1024, maxTotalBytes: 2 * 1024 * 1024 })
+    if (workspace.diagnostics.length) return fail('Source diagnostics prevent reliable JUnit draft generation. Resolve or remove the affected files and retry.', 422)
+    if (createJavaSourceFingerprint(workspace.sources) !== value.sourceFingerprint) {
+      return fail('Selected Java source changed after analysis. Re-run source analysis and regenerate the draft from current evidence.', 409)
+    }
     const parsed = workspace.sources.map(source => parseJavaSource(source, parser, { maxNodes: 50_000, maxDepth: 128 }))
     if (workspace.diagnostics.length || parsed.some(source => source.diagnostics.length)) {
       return fail('Source diagnostics prevent reliable JUnit draft generation. Resolve or remove the affected files and retry.', 422)
