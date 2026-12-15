@@ -321,4 +321,43 @@ describe('JaCoCo source declaration mapping', () => {
     expect(result).toMatchObject({ status: 'matched', declaration: { id: 'map-param' } })
   })
 
+  it('maps a nested source type to its JVM dollar-separated binary name using owner declarations', () => {
+    const outer = { id: 'outer-type', kind: 'classDeclaration', name: 'Outer', ownerId: null,
+      qualifiedName: 'com.example.Outer', signature: null, range: { startLine: 1, endLine: 30 } }
+    const inner = { id: 'inner-type', kind: 'classDeclaration', name: 'Inner', ownerId: outer.id,
+      qualifiedName: 'com.example.Outer.Inner', signature: null, range: { startLine: 2, endLine: 20 } }
+    const typed = { ...file, declarations: [owner, outer, inner,
+      { ...method('accept-inner', 'accept', 'accept(Outer.Inner)', 70), parameterTypes: ['com.example.Outer.Inner'] }] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '(Lcom/example/Outer$Inner;)V'), [typed])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'accept-inner' } })
+  })
+
+  it('does not infer a nested binary name when the owner declaration chain is absent', () => {
+    const typed = { ...file, declarations: [owner,
+      { ...method('accept-inner-unknown', 'accept', 'accept(com.example.Outer.Inner)', 70),
+        parameterTypes: ['com.example.Outer.Inner'] }] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '(Lcom/example/Outer$Inner;)V'), [typed])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+
+  it('does not resolve same simple nested type imported from two owners', () => {
+    const outerA = { id: 'outer-a', kind: 'classDeclaration', name: 'A', ownerId: null,
+      qualifiedName: 'com.example.A', signature: null, range: { startLine: 1, endLine: 20 } }
+    const outerB = { id: 'outer-b', kind: 'classDeclaration', name: 'B', ownerId: null,
+      qualifiedName: 'com.example.B', signature: null, range: { startLine: 1, endLine: 20 } }
+    const innerA = { id: 'inner-a', kind: 'classDeclaration', name: 'Inner', ownerId: outerA.id,
+      qualifiedName: 'com.example.A.Inner', signature: null, range: { startLine: 2, endLine: 10 } }
+    const innerB = { id: 'inner-b', kind: 'classDeclaration', name: 'Inner', ownerId: outerB.id,
+      qualifiedName: 'com.example.B.Inner', signature: null, range: { startLine: 2, endLine: 10 } }
+    const typed = { ...file, imports: [
+      { name: 'com.example.A.Inner', isStatic: false, isWildcard: false },
+      { name: 'com.example.B.Inner', isStatic: false, isWildcard: false },
+    ], declarations: [owner, outerA, outerB, innerA, innerB,
+      { ...method('accept-ambiguous-inner', 'accept', 'accept(Inner)', 70), parameterTypes: ['Inner'] }] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '(Lcom/example/A$Inner;)V'), [typed])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
 })
