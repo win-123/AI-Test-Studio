@@ -995,4 +995,37 @@ describe('Java source-local call graph', () => {
     });
   });
 
+
+  it('prefers a subclass static method over the hidden superclass static method', () => {
+    const child = source();
+    child.callSites[0]!.receiver = 'A';
+    const childMethod = child.declarations[2]!;
+    childMethod.isStatic = true;
+    const baseType = { ...child.declarations[0]!, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base' };
+    child.declarations[0]!.superClass = 'Base';
+    const baseMethod = { ...childMethod, id: 'Base#static:work', ownerId: baseType.id, isStatic: true, modifiers: ['public'] };
+    const base = { ...source(), path: 'src/Base.java', declarations: [baseType, baseMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, base]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: childMethod.id, reason: 'same-type-match',
+    });
+  });
+
+  it('does not inherit static interface methods through an implementing class', () => {
+    const child = source();
+    child.declarations[0]!.interfaces = ['StaticContract'];
+    child.callSites[0]!.receiver = 'this';
+    const contract = {
+      ...child.declarations[0]!, id: 'Static#interface', kind: 'interfaceDeclaration' as const,
+      name: 'StaticContract', qualifiedName: 'demo.StaticContract',
+    };
+    const staticMethod = {
+      ...child.declarations[2]!, id: 'Static#method:work', ownerId: contract.id,
+      isStatic: true, modifiers: ['public'],
+    };
+    const contractSource = { ...source(), path: 'src/StaticContract.java', declarations: [contract, staticMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, contractSource]).edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'no-local-target',
+    });
+  });
+
 });
