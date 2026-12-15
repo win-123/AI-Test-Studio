@@ -453,8 +453,8 @@ describe('extractJavaFieldAccessFacts', () => {
       ],
     }
     expect(extractJavaFieldAccessFacts([child, base])).toMatchObject([
-      { id: 'super-status-read', ownerQualifiedName: 'com.acme.BaseService', receiverExpression: 'super' },
-      { id: 'this-status-read', ownerQualifiedName: 'com.acme.OrderService', receiverExpression: 'this' },
+      { id: 'super-status-read', ownerQualifiedName: 'com.acme.BaseService', fieldDeclarationId: 'super-status', receiverExpression: 'super' },
+      { id: 'this-status-read', ownerQualifiedName: 'com.acme.OrderService', fieldDeclarationId: 'child-status', receiverExpression: 'this' },
     ])
   })
 
