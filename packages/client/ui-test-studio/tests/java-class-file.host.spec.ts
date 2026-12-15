@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { scanAuthorizedJavaClassDirectory } from '../src/java-class-file-host.js'
+import { handleJavaClassFileScanRequest, scanAuthorizedJavaClassDirectory } from '../src/java-class-file-host.js'
 
 const roots: string[] = []
 async function workspace(): Promise<string> {
@@ -65,5 +65,39 @@ describe('scanAuthorizedJavaClassDirectory', () => {
 
   it('requires the previously authorized canonical workspace', async () => {
     await expect(scanAuthorizedJavaClassDirectory(undefined, 'build')).rejects.toThrow(/Authorize a project workspace/)
+  })
+})
+
+describe('Java class-file scan HTTP route', () => {
+  it('scans only an existing project workspace and returns class identities', async () => {
+    const root = await workspace()
+    await mkdir(path.join(root, 'target/classes'), { recursive: true })
+    await writeFile(path.join(root, 'target/classes/A.class'), minimalClassFile())
+    const response = await handleJavaClassFileScanRequest(new Request('http://localhost/api/test-studio/projects/java-class-files/scan', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'payments', relativeDirectory: 'target/classes' }),
+    }), { getProject: id => id === 'payments' ? { id, workspacePath: root } : undefined })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      projectId: 'payments',
+      classes: [{ path: 'A.class', internalName: 'java/lang/Object' }],
+      diagnostics: [],
+    })
+  })
+
+  it('rejects unknown projects, malformed input and unsupported methods', async () => {
+    const root = await workspace()
+    const deps = { getProject: (id: string) => id === 'payments' ? { id, workspacePath: root } : undefined }
+    const missing = await handleJavaClassFileScanRequest(new Request('http://localhost/scan', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'missing', relativeDirectory: 'target/classes' }),
+    }), deps)
+    expect(missing.status).toBe(404)
+    const malformed = await handleJavaClassFileScanRequest(new Request('http://localhost/scan', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    }), deps)
+    expect(malformed.status).toBe(400)
+    const method = await handleJavaClassFileScanRequest(new Request('http://localhost/scan'), deps)
+    expect(method.status).toBe(405)
   })
 })
