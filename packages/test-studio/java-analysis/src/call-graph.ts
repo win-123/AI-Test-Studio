@@ -23,7 +23,7 @@ export interface JavaCallGraphEdge {
   resolution: JavaCallResolution;
   /** Preserves the semantic direction of explicit Java constructor chaining. */
   constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'cyclic-constructor-delegation' | 'insufficient-argument-type-information';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'cyclic-constructor-delegation' | 'inaccessible-constructor' | 'insufficient-argument-type-information';
 }
 
 export interface JavaCallGraph {
@@ -144,6 +144,77 @@ function definitelyIncompatibleArgument(actualValue: string, expectedValue: stri
   const simpleExpected = expected.split('.').at(-1) ?? expected;
   return actual !== expected && finalReferenceTypes.has(actual) && finalReferenceTypes.has(expected)
     && simpleActual !== simpleExpected;
+}
+
+function sourceForDeclaration(declaration: JavaDeclaration, sources: readonly JavaParsedSource[]): JavaParsedSource | undefined {
+  return sources.find(source => source.declarations.some(item => item.id === declaration.id));
+}
+
+function constructorAccessible(
+  constructor: JavaDeclaration,
+  targetType: JavaDeclaration,
+  caller: JavaDeclaration,
+  source: JavaParsedSource,
+  sources: readonly JavaParsedSource[],
+  invocationKind: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization' | 'object-creation',
+  byId: Map<string, JavaDeclaration>,
+): boolean {
+  const modifiers = constructor.modifiers;
+  if (modifiers.includes('public')) return true;
+  const declaringSource = sourceForDeclaration(targetType, sources);
+  const samePackage = !!declaringSource && declaringSource.packageName === source.packageName;
+  if (modifiers.includes('private')) {
+    return invocationKind === 'this-delegation'
+      || enclosingType(caller, byId)?.id === targetType.id;
+  }
+  if (modifiers.includes('protected')) {
+    if (samePackage) return true;
+    return invocationKind === 'super-initialization' || invocationKind === 'qualified-super-initialization';
+  }
+  return samePackage;
+}
+
+function primitiveWideningDistance(actualValue: string, expectedValue: string): number | null {
+  const actual = BOXED_TYPES[normalizeTypeName(actualValue)] ?? normalizeTypeName(actualValue);
+  const expected = BOXED_TYPES[normalizeTypeName(expectedValue)] ?? normalizeTypeName(expectedValue);
+  if (actual === expected) return 0;
+  const path = NUMERIC_WIDENING[actual] ?? [];
+  const index = path.indexOf(expected);
+  return index < 0 ? null : index + 1;
+}
+
+function constructorConversionScore(call: JavaCallSite, signature: string | null): number | null {
+  if (!hasCompleteArgumentTypeEvidence(call)) return null;
+  const actualTypes = call.argumentTypes ?? [];
+  const expectedTypes = signatureParameterTypes(signature);
+  if (!expectedTypes || expectedTypes.length !== actualTypes.length) return null;
+  let score = 0;
+  for (let index = 0; index < actualTypes.length; index += 1) {
+    const actual = actualTypes[index];
+    const expected = expectedTypes[index];
+    if (!actual || !expected) return null;
+    const actualName = normalizeTypeName(actual);
+    const expectedName = normalizeTypeName(expected);
+    if (actualName === expectedName) continue;
+    const widening = primitiveWideningDistance(actualName, expectedName);
+    if (widening !== null) {
+      score += widening;
+      continue;
+    }
+    // Reference subtyping, boxing/unboxing, and varargs require compiler type binding.
+    // Do not rank these candidates from simple names or guessed inheritance.
+    return null;
+  }
+  return score;
+}
+
+function selectConstructorOverload(call: JavaCallSite, candidates: JavaDeclaration[]): JavaDeclaration[] {
+  if (candidates.length < 2) return candidates;
+  const scores = candidates.map(candidate => constructorConversionScore(call, candidate.signature));
+  if (scores.some(score => score === null)) return candidates;
+  const minimum = Math.min(...scores as number[]);
+  const best = candidates.filter((_, index) => scores[index] === minimum);
+  return best.length === 1 ? best : candidates;
 }
 
 function hasCompleteArgumentTypeEvidence(call: JavaCallSite): boolean {
@@ -337,10 +408,14 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         if (!targetType && reason !== 'ambiguous-type-receiver') {
           reason = invocationKind === 'this-delegation' ? 'no-local-target' : 'unsupported-super-dispatch';
         } else if (targetType) {
-          candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
+          const declaredConstructors = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
             && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
             && argumentTypesAreCompatible(call, declaration.signature)));
+          const accessibleConstructors = declaredConstructors.filter(declaration =>
+            constructorAccessible(declaration, targetType, caller, source, sources, invocationKind, byId));
+          if (declaredConstructors.length > 0 && accessibleConstructors.length === 0) reason = 'inaccessible-constructor';
+          candidates = selectConstructorOverload(call, accessibleConstructors);
           if (candidates.length === 0 && invocationKind !== 'this-delegation'
             && targetType.kind === 'classDeclaration'
             && targetType.ownerId === null
@@ -390,10 +465,14 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           reason = 'ambiguous-type-receiver';
         } else if (resolved.type) {
           const targetType = resolved.type;
-          candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
+          const declaredConstructors = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
             && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
             && argumentTypesAreCompatible(call, declaration.signature)));
+          const accessibleConstructors = declaredConstructors.filter(declaration =>
+            constructorAccessible(declaration, targetType, caller, source, sources, 'object-creation', byId));
+          if (declaredConstructors.length > 0 && accessibleConstructors.length === 0) reason = 'inaccessible-constructor';
+          candidates = selectConstructorOverload(call, accessibleConstructors);
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
             if (!hasCompleteArgumentTypeEvidence(call)) {
