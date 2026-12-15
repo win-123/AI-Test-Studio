@@ -56,6 +56,9 @@ describe('traceJavaFieldReferenceWrites', () => {
       sourceAllocationSiteId: 'caller-new-audit',
       objectIdentity: 'allocation-site-only',
       writeLine: 5,
+      writeStartOffset: 40,
+      writeEndOffset: 75,
+      supersession: 'none-observed',
       confidence: 'candidate',
       evidence: 'simple-local-reference-assignment-and-live-allocation-binding',
       limitations: ['allocation-site-may-represent-multiple-runtime-objects', 'field-receiver-identity-and-runtime-write-order-unresolved'],
@@ -84,6 +87,42 @@ describe('traceJavaFieldReferenceWrites', () => {
       }],
     }
     expect(traceJavaFieldReferenceWrites([complex], [fieldAccess], [instance])).toEqual([])
+  })
+
+  it('marks an earlier reference write when a later assignment may overwrite it', () => {
+    const reassigned = {
+      ...source,
+      dataFlowFacts: [
+        source.dataFlowFacts![0]!,
+        {
+          id: 'clear-audit-service', declarationId: 'method-store', kind: 'assignment' as const,
+          syntaxType: 'assignment_expression', expression: 'this.auditService = null',
+          range: { startOffset: 80, endOffset: 105, startLine: 7, endLine: 7 },
+        },
+      ],
+    }
+    const writes = traceJavaFieldReferenceWrites([reassigned], [fieldAccess], [instance])
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      supersession: 'possible-later-overwrite',
+      confidence: 'candidate',
+    })
+  })
+
+  it('marks a previous reference write when a later identifier assignment replaces it', () => {
+    const reassigned = {
+      ...source,
+      dataFlowFacts: [
+        source.dataFlowFacts![0]!,
+        {
+          id: 'replace-audit-service', declarationId: 'method-store', kind: 'assignment' as const,
+          syntaxType: 'assignment_expression', expression: 'this.auditService = replacement',
+          range: { startOffset: 80, endOffset: 112, startLine: 7, endLine: 7 },
+        },
+      ],
+    }
+    expect(traceJavaFieldReferenceWrites([reassigned], [fieldAccess], [instance])[0])
+      .toMatchObject({ supersession: 'possible-later-overwrite' })
   })
 
   it('requires matching field-write evidence for the assignment', () => {
