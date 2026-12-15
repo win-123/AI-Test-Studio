@@ -390,4 +390,41 @@ describe('JaCoCo source declaration mapping', () => {
       coverage('accept', '(Lcom/example/Outer$Local;)V'), [typed])
     expect(result).toMatchObject({ status: 'unmatched', declaration: null })
   })
+  it('does not collapse an anonymous JaCoCo binary name onto its enclosing source class', () => {
+    const report = coverage('run', '()V')
+    report.packages[0]!.classes[0]!.name = 'com/example/PaymentService$1'
+    const [result] = mapJavaCoverageToDeclarations(report, [file])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+    expect(result?.reason).toContain('no matching parsed Java type')
+  })
+
+  it('maps a named nested class using its JVM binary name, not the dotted source spelling', () => {
+    const nested = { id: 'payment-inner', kind: 'classDeclaration', name: 'Inner', ownerId: owner.id,
+      qualifiedName: 'com.example.PaymentService.Inner', signature: null, range: { startLine: 5, endLine: 20 } }
+    const nestedMethod = { id: 'inner-run', kind: 'methodDeclaration', name: 'run', ownerId: nested.id,
+      qualifiedName: 'com.example.PaymentService.Inner.run', signature: 'run()',
+      parameterTypes: [], parameterTypesComplete: true, range: { startLine: 8, endLine: 12 } }
+    const report = coverage('run', '()V')
+    report.packages[0]!.classes[0]!.name = 'com/example/PaymentService$Inner'
+    const [result] = mapJavaCoverageToDeclarations(report, [{ ...file, declarations: [...file.declarations, nested, nestedMethod] }])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'inner-run' } })
+  })
+
+  it('maps an explicit source constructor only when its complete parameter descriptor matches', () => {
+    const constructor = { id: 'payment-constructor', kind: 'constructorDeclaration', name: owner.name,
+      ownerId: owner.id, qualifiedName: `${owner.qualifiedName}.${owner.name}`, signature: 'PaymentService(int)',
+      parameterTypes: ['int'], parameterTypesComplete: true, range: { startLine: 2, endLine: 5 } }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('<init>', '(I)V'), [{ ...file, declarations: [...file.declarations, constructor] }])
+    expect(result).toMatchObject({ status: 'matched', methodName: 'PaymentService', declaration: { id: 'payment-constructor' } })
+  })
+
+  it('does not map a constructor when compiler-added parameters are absent from source metadata', () => {
+    const constructor = { id: 'payment-inner-constructor', kind: 'constructorDeclaration', name: owner.name,
+      ownerId: owner.id, qualifiedName: `${owner.qualifiedName}.${owner.name}`, signature: 'PaymentService()',
+      parameterTypes: [], parameterTypesComplete: true, range: { startLine: 2, endLine: 5 } }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('<init>', '(Lcom/example/Outer;)V'), [{ ...file, declarations: [...file.declarations, constructor] }])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
 })
