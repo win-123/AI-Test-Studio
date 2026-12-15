@@ -1247,6 +1247,48 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('does not inherit a parent default through a child interface abstract redeclaration', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'service';
+    const caller = parsed.declarations[1]!;
+    const parent = {
+      ...parsed.declarations[0]!, id: 'Parent#type', kind: 'interfaceDeclaration' as const,
+      name: 'Parent', qualifiedName: 'demo.Parent',
+    };
+    const parentDefault = {
+      ...parsed.declarations[2]!, id: 'Parent#default', ownerId: parent.id,
+      modifiers: ['public'], isAbstract: false, isDefault: true,
+    };
+    const child = {
+      ...parent, id: 'Child#type', name: 'Child', qualifiedName: 'demo.Child', interfaces: ['Parent'],
+    };
+    const abstractRedeclaration = {
+      ...parentDefault, id: 'Child#abstract', ownerId: child.id,
+      modifiers: ['public', 'abstract'], isAbstract: true, isDefault: false,
+    };
+    const field = {
+      ...parsed.declarations[1]!, id: 'A#field:service', kind: 'fieldDeclaration' as const,
+      name: 'service', ownerId: caller.ownerId, qualifiedName: 'demo.A.service',
+      signature: null, type: 'Child', annotationSources: ['@Autowired'],
+    };
+    const runtimeType = {
+      ...parsed.declarations[0]!, id: 'Impl#type', name: 'Impl', qualifiedName: 'demo.Impl',
+      interfaces: ['Child'],
+    };
+    parsed.declarations = [parsed.declarations[0]!, caller, field];
+    const parentSource = {
+      ...source(), path: 'src/Parent.java', declarations: [parent, parentDefault], callSites: [],
+    };
+    const childSource = {
+      ...source(), path: 'src/Child.java', declarations: [child, abstractRedeclaration], callSites: [],
+    };
+    const runtimeSource = {
+      ...source(), path: 'src/Impl.java', declarations: [runtimeType], callSites: [],
+    };
+    const graph = buildJavaCallGraph([parsed, parentSource, childSource, runtimeSource]);
+    expect(graph.edges[0]?.dispatchTargetIds).not.toContain(parentDefault.id);
+  });
+
   it('does not guess between unrelated inherited interface defaults', () => {
     const parsed = source();
     parsed.callSites[0]!.receiver = 'service';
