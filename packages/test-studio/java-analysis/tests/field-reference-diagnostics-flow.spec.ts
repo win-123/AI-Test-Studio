@@ -38,7 +38,7 @@ const makeSource = (fieldIds: string[], withAccess = false): JavaParsedSource =>
 })
 
 const access = (overrides: Partial<JavaFieldAccessFact> = {}): JavaFieldAccessFact => ({
-  id: 'read-token', declarationId: 'reader', methodName: 'reader',
+  id: 'missing-access', declarationId: 'reader', methodName: 'reader',
   methodQualifiedName: 'p.Service.reader', ownerQualifiedName: 'p.Service',
   fieldDeclarationId: 'field-token', receiverExpression: 'this', fieldName: 'token',
   access: 'read', sourcePath: 'src/Service.java', startLine: 6, endLine: 6,
@@ -47,7 +47,7 @@ const access = (overrides: Partial<JavaFieldAccessFact> = {}): JavaFieldAccessFa
 })
 
 const write = (): JavaFieldReferenceWrite => ({
-  id: 'write-token', sourcePath: 'src/Service.java', declarationId: 'writer',
+  id: 'assignment->missing-access', sourcePath: 'src/Service.java', declarationId: 'writer',
   methodQualifiedName: 'p.Service.writer', ownerQualifiedName: 'p.Service',
   fieldDeclarationId: 'field-token', receiverExpression: 'this', fieldName: 'token',
   sourceVariable: 'value', sourceAllocationSiteId: 'allocation-value',
@@ -62,7 +62,7 @@ describe('analyzeJavaFieldReferenceFlow', () => {
     const result = analyzeJavaFieldReferenceFlow(
       [makeSource([], true)], [write()], [access()],
     )
-    expect(result.diagnostics).toMatchObject([{ reason: 'missing-field', fieldName: 'token' }])
+    expect(result.diagnostics).toMatchObject([{ reason: 'missing-field', fieldName: 'token', accessId: 'missing-access', startOffset: 60, endOffset: 70 }])
     expect(result.writes).toEqual([])
     expect(result.reads.links).toEqual([])
   })
@@ -73,6 +73,7 @@ describe('analyzeJavaFieldReferenceFlow', () => {
       [write()], [access()],
     )
     expect(result.diagnostics).toMatchObject([{
+      accessId: 'missing-access', startOffset: 60, endOffset: 70,
       reason: 'ambiguous-field',
       candidateFieldDeclarationIds: ['field-a', 'field-b'],
     }])
@@ -88,7 +89,7 @@ describe('analyzeJavaFieldReferenceFlow', () => {
     expect(result.diagnostics).toEqual([])
     expect(result.writes).toHaveLength(1)
     expect(result.reads.links).toMatchObject([{
-      writeId: 'write-token', readId: 'read-token',
+      writeId: 'assignment->missing-access', readId: 'missing-access',
       fieldDeclarationId: 'field-token', confidence: 'candidate',
     }])
   })
