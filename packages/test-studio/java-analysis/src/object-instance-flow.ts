@@ -32,7 +32,19 @@ export function traceJavaObjectInstanceFacts(
   const allTypes = sources.flatMap(item => item.declarations.filter(declaration => typeKinds.includes(declaration.kind)))
   const sourceByTypeId = new Map(sources.flatMap(item => item.declarations
     .filter(declaration => typeKinds.includes(declaration.kind)).map(declaration => [declaration.id, item] as const)))
+  const isTypeAccessible = (type: typeof allTypes[number], source: JavaParsedSource) => {
+    if (!type.ownerId) return true
+    const modifiers = new Set(type.modifiers)
+    // Private member types require enclosing/nest access information that this
+    // resolver does not currently model. Protected cross-package access also
+    // depends on the accessing subclass context, so neither is inferred here.
+    if (modifiers.has('private')) return false
+    if (modifiers.has('public')) return true
+    const declaringSource = sourceByTypeId.get(type.id)
+    return Boolean(declaringSource && declaringSource.packageName === source.packageName)
+  }
   const resolveType = (name: string, source: JavaParsedSource) => {
+    const accessibleTypes = allTypes.filter(item => isTypeAccessible(item, source))
     const rawName = name.trim().replace(/\s+/g, '')
     // This resolver proves class/interface identity only. Array and varargs
     // types are not interchangeable with their component class types.
@@ -53,23 +65,23 @@ export function traceJavaObjectInstanceFacts(
           && item.name === normalized)
           .map(item => item.name),
       ])
-      const exact = allTypes.filter(item => qualifiedCandidates.has(item.qualifiedName))
+      const exact = accessibleTypes.filter(item => qualifiedCandidates.has(item.qualifiedName))
       return exact.length === 1 ? exact[0] : undefined
     }
     const explicit = source.imports.filter(item => !item.isStatic && !item.isWildcard
       && item.name.split('.').pop() === simple)
     if (explicit.length) {
       const names = new Set(explicit.map(item => item.name))
-      const matches = allTypes.filter(item => names.has(item.qualifiedName))
+      const matches = accessibleTypes.filter(item => names.has(item.qualifiedName))
       return names.size === 1 && matches.length === 1 ? matches[0] : undefined
     }
     if (source.packageName) {
-      const samePackage = allTypes.filter(item => item.qualifiedName === source.packageName + '.' + simple)
+      const samePackage = accessibleTypes.filter(item => item.qualifiedName === source.packageName + '.' + simple)
       if (samePackage.length) return samePackage.length === 1 ? samePackage[0] : undefined
     }
     const wildcardPackages = source.imports.filter(item => !item.isStatic && item.isWildcard)
       .map(item => item.name.replace('.*', ''))
-    const imported = allTypes.filter(item => wildcardPackages.some(pkg => item.qualifiedName === pkg + '.' + simple))
+    const imported = accessibleTypes.filter(item => wildcardPackages.some(pkg => item.qualifiedName === pkg + '.' + simple))
     if (imported.length) return imported.length === 1 ? imported[0] : undefined
     // A globally unique simple name is not enough in Java: a type in another
     // package is not visible without an applicable import or same-package match.
