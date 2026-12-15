@@ -73,6 +73,25 @@ describe('Tree-sitter Java backend mapping', () => {
     ]))
   })
 
+  it('does not treat a missing formal-parameters CST field as a confirmed zero-argument method', () => {
+    const sourceText = 'class A { void run() {} }'
+    const className = node('identifier', 'A', 6, 7)
+    const methodName = node('identifier', 'run', 15, 18)
+    const returnType = node('void_type', 'void', 10, 14)
+    const body = node('block', '{}', 21, 23)
+    const method = node('method_declaration', 'void run() {}', 10, 23,
+      [returnType, methodName, body], { name: methodName, type: returnType, body })
+    const classBody = node('class_body', '{ void run() {} }', 8, 25, [method])
+    const klass = node('class_declaration', sourceText, 0, sourceText.length,
+      [className, classBody], { name: className, body: classBody })
+    const parsed = parseJavaSource({
+      path: 'A.java', content: sourceText, byteLength: new TextEncoder().encode(sourceText).length,
+    }, createTreeSitterJavaBackend(parser(node('program', sourceText, 0, sourceText.length, [klass]))))
+    expect(parsed.declarations.find(item => item.name === 'run')).toMatchObject({
+      parameterTypes: [], parameterTypesComplete: false,
+    })
+  })
+
   it('maps package, imports, declarations and call sites', () => {
     const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { String run(String id, Request request) { String normalized = id.trim(); normalized = request.id(); return normalized; svc.charge(/* note */ id); new Request(id); } }';
     const at = (fragment: string, from = 0): number => {
