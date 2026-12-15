@@ -151,7 +151,7 @@ describe('extractJavaFieldAccessFacts', () => {
     }
     const child: JavaParsedSource = {
       ...source,
-      declarations: source.declarations.map(item => item.id === 'class-order'
+      declarations: source.declarations.filter(item => item.id !== 'field-status').map(item => item.id === 'class-order'
         ? { ...item, superClass: 'BaseOrderService', superTypes: ['BaseOrderService'] } : item),
       dataFlowFacts: [{
         id: 'inherited-status-read', declarationId: 'method-update', kind: 'identifier-candidate',
@@ -173,7 +173,7 @@ describe('extractJavaFieldAccessFacts', () => {
   it('prefers a subclass field when it shadows a superclass field', () => {
     const inherited = {
       ...source,
-      declarations: source.declarations.map(item => item.id === 'class-order'
+      declarations: source.declarations.filter(item => item.id !== 'field-status').map(item => item.id === 'class-order'
         ? { ...item, superClass: 'BaseOrderService' } : item),
       dataFlowFacts: [{
         id: 'shadowed-status-read', declarationId: 'method-update', kind: 'identifier-candidate' as const,
