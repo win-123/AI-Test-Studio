@@ -458,3 +458,31 @@ describe('Tree-sitter anonymous Java class ownership', () => {
     ]))
   })
 })
+
+
+describe('Tree-sitter Java nested and local type ownership', () => {
+  it('preserves interface member type owner identity and qualified name', () => {
+    const sourceText = 'interface Contract { class Payload {} }'
+    const nameAt = sourceText.indexOf('Contract')
+    const nestedAt = sourceText.indexOf('Payload')
+    const outerName = node('identifier', 'Contract', nameAt, nameAt + 8)
+    const nestedName = node('identifier', 'Payload', nestedAt, nestedAt + 7)
+    const nestedBodyAt = sourceText.indexOf('{}', nestedAt)
+    const nestedBody = node('class_body', '{}', nestedBodyAt, nestedBodyAt + 2)
+    const nestedType = node('class_declaration', sourceText.slice(nestedAt, nestedBodyAt + 2), nestedAt, nestedBodyAt + 2,
+      [nestedName, nestedBody], { name: nestedName, body: nestedBody })
+    const interfaceBodyAt = sourceText.indexOf('{')
+    const interfaceBody = node('interface_body', sourceText.slice(interfaceBodyAt), interfaceBodyAt, sourceText.length, [nestedType])
+    const contract = node('interface_declaration', sourceText, 0, sourceText.length,
+      [outerName, interfaceBody], { name: outerName, body: interfaceBody })
+    const parsed = parseJavaSource({ path: 'src/Contract.java', content: sourceText,
+      byteLength: Buffer.byteLength(sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', sourceText, 0, sourceText.length, [contract]))))
+    expect(parsed.diagnostics).toEqual([])
+    const outer = parsed.declarations.find(item => item.name === 'Contract')
+    const nested = parsed.declarations.find(item => item.name === 'Payload')
+    expect(outer).toBeDefined()
+    expect(nested).toMatchObject({ qualifiedName: 'Contract.Payload', ownerId: outer?.id })
+    expect(nested?.range).toMatchObject({ startOffset: nestedAt, endOffset: nestedBodyAt + 2 })
+  })
+})
