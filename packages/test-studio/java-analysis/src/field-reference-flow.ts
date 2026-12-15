@@ -139,6 +139,7 @@ export function analyzeJavaFieldReferenceWriteConflicts(
   const conflicts: JavaFieldReferenceWriteConflict[] = []
   for (const group of groups.values()) {
     const writers = [...new Map(group.map(write => [write.declarationId, write])).values()]
+      .sort((left, right) => left.declarationId.localeCompare(right.declarationId))
     if (writers.length < 2) continue
     const writerKinds = writers.map(write => {
       const declaration = declarations.get(write.declarationId)
