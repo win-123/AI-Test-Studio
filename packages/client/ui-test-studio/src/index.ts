@@ -81,6 +81,8 @@ const withApiRequestAssetMutationLock = createAsyncMutationLock()
 const apiAssetRepairJournalUnavailableProjects = new Set<string>()
 // Serialize workflow restoration commits so their pinned request drafts and workflow stay atomic against other restorations.
 const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
+// Keep JaCoCo imports and project deletion ordered so reports cannot be orphaned by a concurrent import.
+const withJavaCoverageMutationLock = createAsyncMutationLock()
 // Run persisted execution recovery once per Host process, not once per plugin apply().
 let recoverApiExecutionsOnce: (() => Promise<void>) | undefined
 
@@ -368,13 +370,13 @@ export async function apply(ctx: Context): Promise<void> {
   ), 'ai-test-studio: workspace-confined Java test draft export')
 
   ctx.effect(() => register('/api/test-studio/projects/java-coverage', ['GET', 'POST'], request =>
-    handleJavaCoverageRequest(request, {
+    withJavaCoverageMutationLock(() => handleJavaCoverageRequest(request, {
       getProject: id => projects.get(id),
       listReports: projectId => [...java_coverage_reports.entries()]
         .map(([, record]) => record).filter(record => record.projectId === projectId)
         .sort((a, b) => b.importedAt.localeCompare(a.importedAt)),
       saveReport: async record => { await java_coverage_reports.put(record.id, record) },
-    }),
+    })),
   ), 'ai-test-studio: project-scoped JaCoCo runtime coverage import')
 
 
@@ -435,19 +437,25 @@ export async function apply(ctx: Context): Promise<void> {
   }), 'ai-test-studio: selected project workspace authorization')
 
   ctx.effect(() => register('/api/test-studio/projects/delete', ['POST'], async request => {
-    try {
-      const value = await readJson(request)
-      if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Project id is required.')
-      if (!projects.get(value.id)) return jsonError('Project was not found.', 404)
-      const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
-      const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
-      const hasUiAssets = [...ui_automation_assets.entries()].some(([, item]) => item.projectId === value.id)
-      const hasApiAssets = [...api_request_assets.entries()].some(([, item]) => item.projectId === value.id)
-      const hasApiWorkflows = [...api_workflow_assets.entries()].some(([, item]) => item.projectId === value.id)
-      if (hasRequirements || hasScenarios || hasUiAssets || hasApiAssets || hasApiWorkflows) return jsonError('Delete or reassign this project’s requirements, scenarios, UI automation assets, API request assets, and API workflows before deleting the project.', 409)
-      await projects.delete(value.id)
-      return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
-    } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
+    return withJavaCoverageMutationLock(async () => {
+      try {
+        const value = await readJson(request)
+        if (!isRecord(value) || typeof value.id !== 'string') return jsonError('Project id is required.')
+        if (!projects.get(value.id)) return jsonError('Project was not found.', 404)
+        const hasRequirements = [...requirements.entries()].some(([, item]) => item.projectId === value.id)
+        const hasScenarios = [...scenarios.entries()].some(([, item]) => item.projectId === value.id)
+        const hasUiAssets = [...ui_automation_assets.entries()].some(([, item]) => item.projectId === value.id)
+        const hasApiAssets = [...api_request_assets.entries()].some(([, item]) => item.projectId === value.id)
+        const hasApiWorkflows = [...api_workflow_assets.entries()].some(([, item]) => item.projectId === value.id)
+        if (hasRequirements || hasScenarios || hasUiAssets || hasApiAssets || hasApiWorkflows) return jsonError('Delete or reassign this project’s requirements, scenarios, UI automation assets, API request assets, and API workflows before deleting the project.', 409)
+        // JaCoCo reports are derived runtime evidence. Remove them with their owning project.
+        for (const [reportId, report] of java_coverage_reports.entries()) {
+          if (report.projectId === value.id) await java_coverage_reports.delete(reportId)
+        }
+        await projects.delete(value.id)
+        return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to delete project.') }
+    })
   }), 'ai-test-studio: project deletion')
 
   ctx.effect(() => register('/api/test-studio/assets', ['GET'], async request => {
