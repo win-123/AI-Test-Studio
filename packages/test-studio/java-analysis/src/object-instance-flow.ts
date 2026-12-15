@@ -50,7 +50,7 @@ export function traceJavaObjectInstanceFacts(
       const qualifiedCandidates = new Set([normalized,
         ...(source.packageName ? [source.packageName + '.' + normalized] : []),
         ...source.imports.filter(item => !item.isStatic && !item.isWildcard
-          && (item.name === normalized || item.name.endsWith('.' + normalized)))
+          && item.name === normalized)
           .map(item => item.name),
       ])
       const exact = allTypes.filter(item => qualifiedCandidates.has(item.qualifiedName))
