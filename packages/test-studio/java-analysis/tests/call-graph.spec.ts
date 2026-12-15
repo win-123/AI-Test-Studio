@@ -41,6 +41,7 @@ describe('Java source-local call graph', () => {
     const field = {
       ...caller.declarations[1]!, id: 'A#field:worker', kind: 'fieldDeclaration' as const,
       name: 'worker', signature: null, type: 'Worker', ownerId: caller.declarations[0]!.id,
+      annotationSources: ['@Autowired'],
     };
     caller.declarations = [caller.declarations[0]!, caller.declarations[1]!, field, caller.declarations[2]!];
     const makeWorker = (id: string, packageName: string) => {
