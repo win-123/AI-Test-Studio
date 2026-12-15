@@ -360,4 +360,34 @@ describe('JaCoCo source declaration mapping', () => {
       coverage('accept', '(Lcom/example/A$Inner;)V'), [typed])
     expect(result).toMatchObject({ status: 'unmatched', declaration: null })
   })
+  it('resolves static nested and multi-level member types with JVM dollar separators', () => {
+    const outer = { id: 'static-outer', kind: 'classDeclaration', name: 'Outer', ownerId: null,
+      qualifiedName: 'com.example.Outer', signature: null, range: { startLine: 1, endLine: 80 } }
+    const middle = { id: 'static-middle', kind: 'classDeclaration', name: 'Middle', ownerId: outer.id,
+      qualifiedName: 'com.example.Outer.Middle', signature: null, isStatic: true, range: { startLine: 5, endLine: 70 } }
+    const inner = { id: 'static-inner', kind: 'classDeclaration', name: 'Inner', ownerId: middle.id,
+      qualifiedName: 'com.example.Outer.Middle.Inner', signature: null, range: { startLine: 10, endLine: 40 } }
+    const typed = { ...file, declarations: [owner, outer, middle, inner,
+      { ...method('accept-multilevel', 'accept', 'accept(com.example.Outer.Middle.Inner)', 70),
+        parameterTypes: ['com.example.Outer.Middle.Inner'] }] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '(Lcom/example/Outer$Middle$Inner;)V'), [typed])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'accept-multilevel' } })
+  })
+
+  it('does not infer a local class JVM name from its enclosing type owner', () => {
+    const outer = { id: 'local-outer', kind: 'classDeclaration', name: 'Outer', ownerId: null,
+      qualifiedName: 'com.example.Outer', signature: null, range: { startLine: 1, endLine: 80 } }
+    const enclosingMethod = { id: 'local-method', kind: 'methodDeclaration', name: 'build',
+      ownerId: outer.id, qualifiedName: 'com.example.Outer.build', signature: 'build()',
+      parameterTypes: [], parameterTypesComplete: true, range: { startLine: 30, endLine: 60 } }
+    const local = { id: 'local-type', kind: 'classDeclaration', name: 'Local', ownerId: outer.id,
+      qualifiedName: 'com.example.Outer.Local', signature: null, range: { startLine: 40, endLine: 50 } }
+    const typed = { ...file, declarations: [owner, outer, enclosingMethod, local,
+      { ...method('accept-local', 'accept', 'accept(com.example.Outer.Local)', 70),
+        parameterTypes: ['com.example.Outer.Local'] }] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '(Lcom/example/Outer$Local;)V'), [typed])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
 })
