@@ -673,3 +673,59 @@ describe('Java qualified and generic method references', () => {
   })
 })
 
+describe('Explicit Java constructor invocation extraction', () => {
+  it.each([
+    { sourceText: 'class Child extends Base { Child() { super(1); } }', target: 'super', receiver: null, argument: '1' },
+    { sourceText: 'class Child { Child() { this(1); } }', target: 'this', receiver: null, argument: '1' },
+    { sourceText: 'class Child extends Base { Child(Outer outer) { outer.super(1); } }', target: 'super', receiver: 'outer', argument: '1' },
+  ])('models $target constructor delegation without treating it as a method call', fixture => {
+    const start = fixture.sourceText.indexOf(fixture.receiver ? 'outer.super' : fixture.target + '(')
+    const end = fixture.sourceText.indexOf(')', start) + 1
+    const constructorAt = fixture.sourceText.indexOf(fixture.target, start)
+    const constructor = node(fixture.target, fixture.target, constructorAt, constructorAt + fixture.target.length)
+    const receiver = fixture.receiver
+      ? node('identifier', fixture.receiver, start, start + fixture.receiver.length)
+      : null
+    const argumentAt = fixture.sourceText.indexOf(fixture.argument, constructorAt + fixture.target.length)
+    const argument = node('decimal_integer_literal', fixture.argument, argumentAt, argumentAt + 1)
+    const args = node('argument_list', fixture.sourceText.slice(fixture.sourceText.indexOf('(', constructorAt), end),
+      fixture.sourceText.indexOf('(', constructorAt), end, [argument])
+    const children = receiver ? [receiver, constructor, args] : [constructor, args]
+    const invocation = node('explicit_constructor_invocation', fixture.sourceText.slice(start, end),
+      start, end, children, { object: receiver, constructor, arguments: args })
+    const ctorNameAt = fixture.sourceText.indexOf('Child(')
+    const ctorName = node('identifier', 'Child', ctorNameAt, ctorNameAt + 5)
+    const paramsStart = fixture.sourceText.indexOf('(', ctorNameAt)
+    const paramsEnd = fixture.sourceText.indexOf(')', paramsStart) + 1
+    const params = node('formal_parameters', fixture.sourceText.slice(paramsStart, paramsEnd),
+      paramsStart, paramsEnd)
+    const bodyStart = fixture.sourceText.indexOf('{', paramsEnd)
+    const bodyEnd = fixture.sourceText.lastIndexOf('}')
+    const body = node('constructor_body', fixture.sourceText.slice(bodyStart, bodyEnd),
+      bodyStart, bodyEnd, [invocation])
+    const declaration = node('constructor_declaration', fixture.sourceText.slice(ctorNameAt, bodyEnd),
+      ctorNameAt, bodyEnd, [ctorName, params, body], { name: ctorName, parameters: params, body })
+    const classNameAt = fixture.sourceText.indexOf('Child')
+    const className = node('identifier', 'Child', classNameAt, classNameAt + 5)
+    const classBodyStart = fixture.sourceText.indexOf('{')
+    const classBody = node('class_body', fixture.sourceText.slice(classBodyStart),
+      classBodyStart, fixture.sourceText.length, [declaration])
+    const type = node('class_declaration', fixture.sourceText, 0, fixture.sourceText.length,
+      [className, classBody], { name: className, body: classBody })
+    const parsed = parseJavaSource({ path: 'src/Child.java', content: fixture.sourceText,
+      byteLength: Buffer.byteLength(fixture.sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', fixture.sourceText, 0, fixture.sourceText.length, [type]))))
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.callSites).toEqual([
+      expect.objectContaining({
+        kind: 'explicitConstructorInvocation',
+        name: fixture.target,
+        receiver: fixture.receiver,
+        callerDeclarationId: expect.any(String),
+        argumentCount: 1,
+        argumentExpressions: ['1'],
+      }),
+    ])
+  })
+})
+
