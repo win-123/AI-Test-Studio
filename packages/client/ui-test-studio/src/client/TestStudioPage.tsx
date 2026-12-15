@@ -2462,6 +2462,24 @@ type JavaCoverageReportView = {
     branches: Array<{ className: string | null; sourceFile: string; line: number; missed: number }>
   }
 }
+type JavaClassVerificationResult = {
+  reportId: string
+  reportFingerprint: string | null
+  buildDirectory: string
+  classFileCount: number
+  totalBytes: number
+  diagnostics: Array<{ path: string; reason: string }>
+  matches: Array<{
+    className: string; reportClassId: string | null; classFileId: string | null
+    classFileSha256: string | null
+    status: 'missing-class-id' | 'missing-class-file' | 'ambiguous-class-file' | 'class-id-mismatch' | 'matched'
+    paths: string[]
+  }>
+  summary: { matched: number; missingClassId: number; missingClassFile: number; ambiguous: number; mismatched: number }
+  verificationLevel: 'bytecode-identity-only'
+  sourceIdentity: 'unverified'
+  buildIdentity: 'unverified'
+}
 type JavaCoverageReportRecord = {
   id: string; projectId: string; reportName: string; importedAt: string; reportFingerprint: string | null
   provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
@@ -2558,6 +2576,10 @@ function JavaAnalysisWorkspace(): ReactNode {
   const [coverageReports, setCoverageReports] = useState<JavaCoverageReportRecord[]>([])
   const [selectedCoverage, setSelectedCoverage] = useState<JavaCoverageReportRecord | null>(null)
   const [coverageStatus, setCoverageStatus] = useState('覆盖率来自真实 JaCoCo 运行时报告；静态分析不会生成覆盖率。')
+  const [classBuildDirectory, setClassBuildDirectory] = useState('target/classes')
+  const [classVerification, setClassVerification] = useState<JavaClassVerificationResult | null>(null)
+  const [classVerificationBusy, setClassVerificationBusy] = useState(false)
+  const [classVerificationStatus, setClassVerificationStatus] = useState('选择报告和编译产物目录后，可核对 JaCoCo class ID。')
   const [savingRecommendationId, setSavingRecommendationId] = useState('')
   const [savedRecommendationIds, setSavedRecommendationIds] = useState<string[]>([])
   const [recommendationSaveStatus, setRecommendationSaveStatus] = useState('')
@@ -2623,6 +2645,30 @@ function JavaAnalysisWorkspace(): ReactNode {
       setResult(null)
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
+  }
+
+  const verifyClassFiles = async () => {
+    if (!projectId || !selectedCoverage || !classBuildDirectory.trim()) {
+      setClassVerificationStatus('请先选择项目、JaCoCo 报告和编译产物目录。')
+      return
+    }
+    setClassVerificationBusy(true)
+    setClassVerification(null)
+    setClassVerificationStatus('正在重新扫描编译产物并核对 class ID…')
+    try {
+      const response = await fetch('/api/test-studio/projects/java-class-files/verify', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, reportId: selectedCoverage.id, relativeDirectory: classBuildDirectory.trim() }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error ?? 'class 文件核验失败')
+      setClassVerification(payload as JavaClassVerificationResult)
+      setClassVerificationStatus('核验完成。结果仅表示 JaCoCo class ID 与当前扫描到的字节码身份一致，不证明源码或构建来源可信。')
+    } catch (error) {
+      setClassVerificationStatus(error instanceof Error ? error.message : String(error))
+    } finally {
+      setClassVerificationBusy(false)
+    }
   }
 
   const importCoverage = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -2761,6 +2807,18 @@ function JavaAnalysisWorkspace(): ReactNode {
       <p className={css.apiStatus}>{coverageStatus}</p>
       {selectedCoverage && <>
         <p className={css.apiStatus} role="note">来源边界：此报告确实来自导入的 JaCoCo XML，但未携带可验证的构建 / 源码身份。方法名、描述符和源码位置匹配仅表示结构性关联，不足以证明覆盖率是在当前这份源码上执行得到。生成的缺口建议必须人工核对构建版本。</p>
+        <div className={css.editorGrid}>
+          <div className={css.editorField}><label>编译产物目录（工作区相对路径）</label><input value={classBuildDirectory} onChange={event => { setClassBuildDirectory(event.target.value); setClassVerification(null) }} placeholder="target/classes 或 build/classes" /></div>
+          <div className={css.editorField}><label>Class 文件核验</label><div className={css.apiActions}><button className={css.secondaryButton} type="button" disabled={classVerificationBusy || busy || !selectedProject?.workspacePath || !selectedCoverage} onClick={() => void verifyClassFiles()}>{classVerificationBusy ? '核验中…' : '扫描并核验 class ID'}</button><span className={css.apiStatus}>{classVerificationStatus}</span></div></div>
+        </div>
+        {classVerification && <>
+          <p className={css.apiStatus}>本次扫描：{classVerification.buildDirectory} · class 文件 {classVerification.classFileCount} 个 · {classVerification.totalBytes.toLocaleString()} bytes · 匹配 {classVerification.summary.matched} · 缺少 class ID {classVerification.summary.missingClassId} · 缺少 class 文件 {classVerification.summary.missingClassFile} · 重复歧义 {classVerification.summary.ambiguous} · ID 不匹配 {classVerification.summary.mismatched}</p>
+          <p className={css.apiStatus} role="note">核验级别：bytecode identity only。报告指纹：{classVerification.reportFingerprint ?? '不可用'}。源码身份和构建身份仍未验证；切换报告、项目或目录后需要重新核验。</p>
+          <div className={css.tableWrap}><table><thead><tr><th>类</th><th>状态</th><th>JaCoCo class ID</th><th>class 文件路径</th><th>class SHA-256</th></tr></thead><tbody>
+            {classVerification.matches.map((item, index) => <tr key={item.className + ':' + index}><td>{item.className}</td><td>{({ matched: '匹配', 'missing-class-id': '报告缺少 ID', 'missing-class-file': '缺少 class 文件', 'ambiguous-class-file': '重复类歧义', 'class-id-mismatch': 'ID 不匹配' } as const)[item.status]}</td><td>{item.reportClassId ?? '—'}</td><td>{item.paths.join(', ') || '—'}</td><td>{item.classFileSha256 ?? '—'}</td></tr>)}
+          </tbody></table></div>
+          {classVerification.diagnostics.length > 0 && <div className={css.apiStatus}>扫描诊断：{classVerification.diagnostics.map(item => `${item.path}: ${item.reason}`).join('；')}</div>}
+        </>}
         <p className={css.apiStatus}>报告 SHA-256：{selectedCoverage.reportFingerprint ?? '历史报告未保存原始 XML 指纹'} · 含 class ID 的类：{selectedCoverage.report.packages.flatMap(pkg => pkg.classes).filter(item => typeof item.classId === 'string').length} / {selectedCoverage.report.packages.flatMap(pkg => pkg.classes).length}。Class ID 可用于与相同 JaCoCo / class 文件证据交叉核对，但不是源码指纹。</p>
         <div className={css.performanceMetricGrid}>
           <article><small>行覆盖率</small><strong>{selectedCoverage.report.totals.lines?.percentage == null ? (selectedCoverage.report.totals.lines ? '—' : '未提供') : `${selectedCoverage.report.totals.lines.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.lines ? `覆盖 ${selectedCoverage.report.totals.lines.covered} / ${selectedCoverage.report.totals.lines.total}` : '报告未包含行计数器'}</small></article>
