@@ -7,6 +7,7 @@ import {
   executionRecordSchema,
   apiRequestAssetRecordSchema,
   apiTestFindingRecordSchema,
+  apiImportBatchReceiptSchema,
   projectRecordSchema,
   requirementRecordSchema,
   scenarioRecordSchema,
@@ -76,6 +77,25 @@ describe('AI Test Studio durable records', () => {
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_assets')
     expect(Object.keys(apiTestStudioDomain.tables)).toContain('ui_automation_runs')
     expect(Object.keys(apiTestStudioDomain.tables).every(name => /^[a-z][a-z0-9_]*$/.test(name))).toBe(true)
+  })
+
+
+  it('validates durable import receipts without persisting request payloads or secrets', () => {
+    const receipt = {
+      id: 'api-import-' + 'a'.repeat(64),
+      projectId: 'project-1',
+      batchId: 'batch-001',
+      payloadDigest: 'b'.repeat(64),
+      results: [{ assetId: 'request-1', version: 2 }],
+      createdAt: new Date(0).toISOString(),
+    }
+    expect(apiImportBatchReceiptSchema.safeParse(receipt).success).toBe(true)
+    expect(apiImportBatchReceiptSchema.safeParse({
+      ...receipt, payload: { headers: { authorization: 'Bearer secret-value' } },
+    }).success).toBe(false)
+    expect(apiImportBatchReceiptSchema.safeParse({
+      ...receipt, results: [{ assetId: '../outside', version: 0 }],
+    }).success).toBe(false)
   })
 
   it('accepts optional project and scenario links on API execution records while keeping legacy records valid', () => {
