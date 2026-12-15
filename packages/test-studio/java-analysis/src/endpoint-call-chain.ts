@@ -7,6 +7,12 @@ export interface JavaEndpointCallChain {
   nodes: JavaCallGraphNode[]
   edges: JavaCallGraphEdge[]
   unresolvedEdges: JavaCallGraphEdge[]
+  /** True when this endpoint's selected-source traversal contains unresolved or ambiguous calls. */
+  hasUnresolvedCalls: boolean
+  /** True when any traversed call has runtime dispatch candidates from a partial source snapshot. */
+  hasPartialDispatch: boolean
+  /** The trace is always bounded by the source files supplied to the analyzer. */
+  sourceScope: 'selected-sources'
 }
 
 /**
@@ -29,7 +35,10 @@ export function traceJavaEndpointCallChains(
   return endpoints.map(endpoint => {
     const root = nodesById.get(endpoint.declarationId) ?? null
     if (!root) {
-      return { endpointId: endpoint.id, root: null, nodes: [], edges: [], unresolvedEdges: [] }
+      return {
+        endpointId: endpoint.id, root: null, nodes: [], edges: [], unresolvedEdges: [],
+        hasUnresolvedCalls: false, hasPartialDispatch: false, sourceScope: 'selected-sources',
+      }
     }
 
     const visited = new Set<string>([root.id])
@@ -62,6 +71,11 @@ export function traceJavaEndpointCallChains(
       nodes: reachableNodes,
       edges: reachableEdges,
       unresolvedEdges,
+      hasUnresolvedCalls: unresolvedEdges.length > 0,
+      hasPartialDispatch: reachableEdges.some(edge =>
+        edge.dispatchScope === 'selected-sources' && edge.dispatchComplete === false
+        && (edge.dispatchTargetIds?.length ?? 0) > 0),
+      sourceScope: 'selected-sources',
     }
   })
 }
