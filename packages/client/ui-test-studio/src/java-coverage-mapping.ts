@@ -102,6 +102,31 @@ function descriptorParameters(descriptor: string): string[] | null {
   return returnEnd === descriptor.length ? result : null
 }
 
+function internalTypeName(declaration: JavaDeclarationInput, files: JavaAnalysisFileInput[]): string | null {
+  const typeKinds = new Set(['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'])
+  const file = files.find(candidate => candidate.declarations.some(item => item.id === declaration.id))
+  if (!file || !typeKinds.has(declaration.kind)) return null
+  const byId = new Map(files.flatMap(candidate => candidate.declarations).map(item => [item.id, item]))
+  const owner = declaration.ownerId ? byId.get(declaration.ownerId) : undefined
+  if (!owner) {
+    const prefix = file.packageName ? `${file.packageName}.` : ''
+    if (!declaration.qualifiedName.startsWith(prefix)) return null
+    const sourceTail = declaration.qualifiedName.slice(prefix.length)
+    if (sourceTail !== declaration.name) return null
+    return `${file.packageName ? file.packageName.replaceAll('.', '/') + '/' : ''}${declaration.name}`
+  }
+  if (!typeKinds.has(owner.kind)) return null
+  const ownerInternalName = internalTypeName(owner, files)
+  return ownerInternalName ? `${ownerInternalName}${declaration.name}` : null
+}
+
+function resolveKnownTypeInternalName(sourceName: string, files: JavaAnalysisFileInput[]): string | null {
+  const candidates = files.flatMap(file => file.declarations.filter(declaration =>
+    ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(declaration.kind)
+    && declaration.qualifiedName === sourceName))
+  if (candidates.length !== 1) return null
+  return internalTypeName(candidates[0]!, files)
+}
 function javaTypeDescriptor(
   type: string,
   file: JavaAnalysisFileInput,
@@ -147,7 +172,8 @@ function javaTypeDescriptor(
       }
     }
     if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value)) return null
-    base = `L${value.replaceAll('.', '/')};`
+    const knownInternalName = value.includes('.') ? resolveKnownTypeInternalName(value, allFiles) : null
+    base = `L${knownInternalName ?? value.replaceAll('.', '/')};`
   }
   return '['.repeat(dimensions) + base
 }
