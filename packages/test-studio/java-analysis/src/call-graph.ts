@@ -19,7 +19,9 @@ export interface JavaCallGraphEdge {
   /** Unique arity-compatible target retained when type evidence is insufficient to confirm dispatch. */
   candidateTargetId?: string | null;
   resolution: JavaCallResolution;
-  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'insufficient-argument-type-information';
+  /** Preserves the semantic direction of explicit Java constructor chaining. */
+  constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
+  reason: 'same-type-match' | 'cross-file-type-match' | 'no-local-target' | 'multiple-overloads' | 'external-or-dynamic-receiver' | 'ambiguous-type-receiver' | 'unsupported-super-dispatch' | 'cross-file-constructor-match' | 'superclass-declaration-match' | 'this-constructor-delegation-match' | 'superclass-constructor-match' | 'qualified-super-constructor-match' | 'insufficient-argument-type-information';
 }
 
 export interface JavaCallGraph {
@@ -298,8 +300,41 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       if (!caller || (caller.kind !== 'methodDeclaration' && caller.kind !== 'constructorDeclaration')) continue;
       let candidates: JavaDeclaration[] = [];
       let reason: JavaCallGraphEdge['reason'] = 'no-local-target';
+      let constructorInvocationKind: JavaCallGraphEdge['constructorInvocationKind'];
 
-      if (call.kind === 'methodInvocation') {
+      if (call.kind === 'explicitConstructorInvocation') {
+        const owner = enclosingType(caller, byId);
+        const invocationKind = call.constructorInvocationKind
+          ?? (call.name === 'this' ? 'this-delegation'
+            : call.receiver ? 'qualified-super-initialization' : 'super-initialization');
+        const targetType = invocationKind === 'this-delegation'
+          ? owner
+          : owner?.superClass ? resolveReceiverType(source, owner.superClass, sources).type : null;
+        if (invocationKind !== 'this-delegation' && owner?.superClass) {
+          const parentResolution = resolveReceiverType(source, owner.superClass, sources);
+          if (parentResolution.ambiguous) reason = 'ambiguous-type-receiver';
+        }
+        if (!targetType && reason !== 'ambiguous-type-receiver') {
+          reason = invocationKind === 'this-delegation' ? 'no-local-target' : 'unsupported-super-dispatch';
+        } else if (targetType) {
+          candidates = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
+            declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
+            && (invocationKind !== 'this-delegation' || declaration.id !== caller.id)
+            && (call.argumentCount === null || signatureArity(declaration.signature) === call.argumentCount)
+            && argumentTypesAreCompatible(call, declaration.signature)));
+          if (candidates.length > 1) reason = 'multiple-overloads';
+          else if (candidates.length === 1) {
+            if (!hasCompleteArgumentTypeEvidence(call)) {
+              reason = 'insufficient-argument-type-information';
+            } else {
+              reason = invocationKind === 'this-delegation' ? 'this-constructor-delegation-match'
+                : invocationKind === 'qualified-super-initialization' ? 'qualified-super-constructor-match'
+                  : 'superclass-constructor-match';
+            }
+          }
+        }
+        constructorInvocationKind = invocationKind;
+      } else if (call.kind === 'methodInvocation') {
         const match = candidateMethods(sources, source, caller, call, byId);
         candidates = match.candidates;
         reason = match.reason;
@@ -339,6 +374,7 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
         ...(resolution === 'unresolved' && reason === 'insufficient-argument-type-information' && candidates.length === 1
           ? { candidateTargetId: candidates[0]?.id ?? null } : {}),
         resolution, reason,
+        ...(constructorInvocationKind === undefined ? {} : { constructorInvocationKind }),
       });
     }
   }
