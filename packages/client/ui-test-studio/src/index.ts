@@ -77,6 +77,8 @@ const MAX_CONCURRENT_UI_STEP_GENERATIONS = 2
 const withSecretReferenceMutationLock = createAsyncMutationLock()
 // Serialize request-asset read/validate/write cycles so concurrent imports cannot reuse a revision.
 const withApiRequestAssetMutationLock = createAsyncMutationLock()
+// Fail closed for projects whose rollback could not be durably journaled.
+const apiAssetRepairJournalUnavailableProjects = new Set<string>()
 // Serialize workflow restoration commits so their pinned request drafts and workflow stay atomic against other restorations.
 const withApiWorkflowRestoreMutationLock = createAsyncMutationLock()
 // Run persisted execution recovery once per Host process, not once per plugin apply().
@@ -439,6 +441,9 @@ export async function apply(ctx: Context): Promise<void> {
       }
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
+      if (apiAssetRepairJournalUnavailableProjects.has(value.projectId)) {
+        return jsonError('API request asset mutations are blocked because an incomplete rollback could not be durably recorded. Restart after storage is healthy and reconcile this project before retrying.', 503)
+      }
       return await withApiRequestAssetMutationLock(async () => {
       if (request.method === 'DELETE') {
         if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
@@ -576,15 +581,30 @@ export async function apply(ctx: Context): Promise<void> {
         async (snapshots, error) => {
           const journalId = `api-repair-${randomUUID()}`
           const now = new Date().toISOString()
-          await api_asset_repair_journal.put(journalId, {
+          const journal = {
             id: journalId,
             projectId: value.projectId as string,
-            status: 'needs_repair',
+            status: 'needs_repair' as const,
             operations: snapshots as never,
             createdAt: now,
             updatedAt: now,
             lastError: error instanceof Error ? error.message.slice(0, 2000) : 'Unknown rollback failure',
-          })
+          }
+          try {
+            // A transient journal write failure must not silently discard the
+            // only durable recovery instructions; retry once before failing closed.
+            await api_asset_repair_journal.put(journalId, journal)
+          } catch (firstJournalError) {
+            try {
+              await api_asset_repair_journal.put(journalId, journal)
+            } catch (secondJournalError) {
+              apiAssetRepairJournalUnavailableProjects.add(value.projectId as string)
+              throw new AggregateError(
+                [error, firstJournalError, secondJournalError],
+                'API batch rollback was incomplete and its repair journal could not be persisted after retry; project mutations are blocked for this Host process.',
+              )
+            }
+          }
         },
       )
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
