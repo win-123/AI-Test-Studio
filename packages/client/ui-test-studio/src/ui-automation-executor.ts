@@ -11,6 +11,8 @@ export const UI_AUTOMATION_EXECUTOR_ID = 'playwright' as const
 export const UI_AUTOMATION_EXECUTOR_VERSION = '1.61.1'
 
 export interface UiAutomationExecutorOptions {
+  /** Caller-generated identifier so a separate Host request can cancel this run. */
+  runId?: string
   workspaceRoot: string
   allowedOrigins: string[]
   allowHttp?: boolean
@@ -481,13 +483,14 @@ export async function executeUiAutomationAsset(
   asset: UiAutomationAsset,
   options: UiAutomationExecutorOptions,
 ): Promise<UiAutomationExecutionResult> {
+  if (options.runId !== undefined && !/^uir-[a-f0-9-]{36}$/.test(options.runId)) throw new Error('UI automation run id is invalid.')
   if (activeExecutions >= MAX_CONCURRENT_EXECUTIONS) throw new Error('Too many UI automation runs are active. Try again shortly.')
   if (asset.steps.length < 1 || asset.steps.length > 500) throw new Error('UI automation asset must contain 1–500 steps.')
   if (!options.allowedOrigins.length) throw new Error('UI automation is disabled: configure AI_TEST_STUDIO_ALLOWED_ORIGINS in the Desktop Host environment.')
   activeExecutions += 1
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(MAX_EXECUTION_TIMEOUT_MS)])
 
-  const id = 'uir-' + randomUUID()
+  const id = options.runId ?? 'uir-' + randomUUID()
   const startedAt = new Date().toISOString()
   const started = Date.now()
   const events: Record<string, unknown>[] = []
