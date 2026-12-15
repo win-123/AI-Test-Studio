@@ -508,7 +508,7 @@ export async function apply(ctx: Context): Promise<void> {
           const replayed = existingReceipt.results.map(result => {
             const matches = [...api_request_asset_history.entries()].map(([, item]) => item)
               .filter(item => item.projectId === value.projectId && item.assetId === result.assetId && item.version === result.version)
-            return matches.length === 1 ? matches[0].snapshot : undefined
+            return matches.length === 1 ? matches[0]?.snapshot : undefined
           })
           if (replayed.some(item => item === undefined)) {
             return jsonError('The committed import batch receipt exists but its immutable result snapshots are unavailable or ambiguous.', 409)
