@@ -1192,4 +1192,106 @@ describe('Java source-local call graph', () => {
   });
 
 
+  it('prefers a more-specific inherited interface default for a concrete runtime class', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'service';
+    const caller = parsed.declarations[1]!;
+    const parent = {
+      ...parsed.declarations[0]!, id: 'Parent#type', kind: 'interfaceDeclaration' as const,
+      name: 'Parent', qualifiedName: 'demo.Parent',
+    };
+    const parentDefault = {
+      ...parsed.declarations[2]!, id: 'Parent#default', ownerId: parent.id,
+      modifiers: ['public'], isAbstract: false, isDefault: true,
+    };
+    const child = {
+      ...parsed.declarations[0]!, id: 'ChildContract#type', kind: 'interfaceDeclaration' as const,
+      name: 'ChildContract', qualifiedName: 'demo.ChildContract', interfaces: ['Parent'],
+    };
+    const childDefault = {
+      ...parentDefault, id: 'ChildContract#default', ownerId: child.id,
+      qualifiedName: 'demo.ChildContract.work',
+    };
+    const field = {
+      ...parsed.declarations[1]!, id: 'A#field:service', kind: 'fieldDeclaration' as const,
+      name: 'service', ownerId: caller.ownerId, qualifiedName: 'demo.A.service',
+      signature: null, type: 'Parent', annotationSources: ['@Autowired'],
+    };
+    const runtimeType = {
+      ...parsed.declarations[0]!, id: 'Impl#type', name: 'Impl', qualifiedName: 'demo.Impl',
+      interfaces: ['ChildContract'],
+    };
+    parsed.declarations = [parsed.declarations[0]!, caller, field];
+    const parentSource = {
+      ...source(), path: 'src/Parent.java', declarations: [parent, parentDefault], callSites: [],
+    };
+    const childSource = {
+      ...source(), path: 'src/ChildContract.java', declarations: [child, childDefault], callSites: [],
+    };
+    const runtimeSource = {
+      ...source(), path: 'src/Impl.java', declarations: [runtimeType], callSites: [],
+    };
+    const graph = buildJavaCallGraph([parsed, parentSource, childSource, runtimeSource]);
+    expect(graph.edges[0]).toMatchObject({
+      targetId: parentDefault.id,
+      dispatchTargetIds: [parentDefault.id, childDefault.id],
+      dispatchScope: 'selected-sources',
+      dispatchComplete: false,
+    });
+  });
+
+  it('does not guess between unrelated inherited interface defaults', () => {
+    const parsed = source();
+    parsed.callSites[0]!.receiver = 'service';
+    const caller = parsed.declarations[1]!;
+    const contract = {
+      ...parsed.declarations[0]!, id: 'Contract#type', kind: 'interfaceDeclaration' as const,
+      name: 'Contract', qualifiedName: 'demo.Contract',
+    };
+    const contractMethod = {
+      ...parsed.declarations[2]!, id: 'Contract#method', ownerId: contract.id,
+      modifiers: ['public'], isAbstract: true, isDefault: false,
+    };
+    const field = {
+      ...parsed.declarations[1]!, id: 'A#field:service', kind: 'fieldDeclaration' as const,
+      name: 'service', ownerId: caller.ownerId, qualifiedName: 'demo.A.service',
+      signature: null, type: 'Contract', annotationSources: ['@Autowired'],
+    };
+    const left = {
+      ...parsed.declarations[0]!, id: 'Left#type', kind: 'interfaceDeclaration' as const,
+      name: 'Left', qualifiedName: 'demo.Left',
+    };
+    const right = {
+      ...left, id: 'Right#type', name: 'Right', qualifiedName: 'demo.Right',
+    };
+    const leftDefault = {
+      ...parsed.declarations[2]!, id: 'Left#default', ownerId: left.id,
+      modifiers: ['public'], isAbstract: false, isDefault: true,
+    };
+    const rightDefault = {
+      ...leftDefault, id: 'Right#default', ownerId: right.id,
+    };
+    const runtimeType = {
+      ...parsed.declarations[0]!, id: 'Impl#type', name: 'Impl', qualifiedName: 'demo.Impl',
+      interfaces: ['Left', 'Right'],
+    };
+    parsed.declarations = [parsed.declarations[0]!, caller, field];
+    const contractSource = {
+      ...source(), path: 'src/Contract.java', declarations: [contract, contractMethod], callSites: [],
+    };
+    const leftSource = {
+      ...source(), path: 'src/Left.java', declarations: [left, leftDefault], callSites: [],
+    };
+    const rightSource = {
+      ...source(), path: 'src/Right.java', declarations: [right, rightDefault], callSites: [],
+    };
+    const runtimeSource = {
+      ...source(), path: 'src/Impl.java', declarations: [runtimeType], callSites: [],
+    };
+    const graph = buildJavaCallGraph([parsed, contractSource, leftSource, rightSource, runtimeSource]);
+    expect(graph.edges[0]?.dispatchTargetIds).not.toContain(leftDefault.id);
+    expect(graph.edges[0]?.dispatchTargetIds).not.toContain(rightDefault.id);
+  });
+
+
 });
