@@ -160,7 +160,7 @@ export const apiAssetRepairJournalRecordSchema = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   status: z.enum(['needs_repair', 'repaired']),
   operations: z.array(z.object({
-    table: z.enum(['assets', 'history']),
+    table: z.enum(['assets', 'history', 'workflow_assets', 'workflow_history']),
     id: z.string().regex(/^[a-z0-9-]{1,120}$/),
     existed: z.boolean(),
     previous: z.json().optional(),
