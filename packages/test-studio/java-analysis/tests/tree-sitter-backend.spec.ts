@@ -28,8 +28,8 @@ function parser(rootNode: TreeSitterJavaNode): TreeSitterJavaParser {
 describe('Tree-sitter Java backend mapping', () => {
   it('carries the enclosing local declaration type onto its variable declarator fact', () => {
     const sourceText = 'class Sample { void run() { OrderService service = new OrderService(); } }'
-    const at = (value: string): number => {
-      const index = sourceText.indexOf(value)
+    const at = (value: string, from = 0): number => {
+      const index = sourceText.indexOf(value, from)
       if (index < 0) throw new Error('Missing fixture text: ' + value)
       return index
     }
@@ -74,7 +74,7 @@ describe('Tree-sitter Java backend mapping', () => {
   })
 
   it('maps package, imports, declarations and call sites', () => {
-    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { void run() { svc.charge(/* note */ id); new Request(id); } }';
+    const sourceText = 'package com.acme; import static java.util.Collections.*; class Pay extends BasePay implements Payable { String run(String id, Request request) { String normalized = id.trim(); normalized = request.id(); return normalized; svc.charge(/* note */ id); new Request(id); } }';
     const at = (fragment: string, from = 0): number => {
       const value = sourceText.indexOf(fragment, from);
       if (value < 0) throw new Error(`Fixture text not found: ${fragment}`);
@@ -92,8 +92,9 @@ describe('Tree-sitter Java backend mapping', () => {
     const importText = 'import static java.util.Collections.*;';
     const imported = node('import_declaration', importText, importStart, importStart + importText.length);
     const methodName = node('identifier', 'run', at('run', methodStart), at('run', methodStart) + 3);
-    const returnType = node('void_type', 'void', methodStart, methodStart + 4);
-    const parameterList = node('formal_parameters', '()', at('()', methodStart), at('()', methodStart) + 2);
+    const returnType = node('type_identifier', 'String', methodStart, methodStart + 'String'.length);
+    const parameterStart = at('(String id, Request request)', methodStart);
+    const parameterList = node('formal_parameters', '(String id, Request request)', parameterStart, parameterStart + '(String id, Request request)'.length);
     const receiver = node('identifier', 'svc', callStart, callStart + 3);
     const callName = node('identifier', 'charge', callStart + 4, callStart + 10);
     const argsStart = callStart + 'svc.charge'.length;
@@ -116,9 +117,15 @@ describe('Tree-sitter Java backend mapping', () => {
     const creation = node('object_creation_expression', 'new Request(id)', creationStart,
       creationStart + 'new Request(id)'.length, [createdType, createdArgs],
       { type: createdType, arguments: createdArgs });
-    const variableDeclarator = node('variable_declarator', 'normalized = id.trim()', methodStart + 5, methodStart + 27);
-    const assignment = node('assignment_expression', 'normalized = request.id()', methodStart + 28, methodStart + 54);
-    const returnStatement = node('return_statement', 'return normalized;', methodStart + 55, methodStart + 73);
+    const variableDeclaratorStart = at('normalized = id.trim()', bodyStart);
+    const variableDeclaratorText = 'normalized = id.trim()';
+    const variableDeclarator = node('variable_declarator', variableDeclaratorText, variableDeclaratorStart, variableDeclaratorStart + variableDeclaratorText.length);
+    const assignmentText = 'normalized = request.id()';
+    const assignmentStart = at(assignmentText, variableDeclaratorStart + variableDeclaratorText.length);
+    const assignment = node('assignment_expression', assignmentText, assignmentStart, assignmentStart + assignmentText.length);
+    const returnText = 'return normalized;';
+    const returnStart = at(returnText, assignmentStart + assignmentText.length);
+    const returnStatement = node('return_statement', returnText, returnStart, returnStart + returnText.length);
     const body = node('block', sourceText.slice(bodyStart, classEnd - 1), bodyStart, classEnd - 1, [call, creation, variableDeclarator, assignment, returnStatement]);
     const method = node('method_declaration', sourceText.slice(methodStart, classEnd - 1), methodStart, classEnd - 1,
       [returnType, methodName, parameterList, body], { name: methodName, type: returnType, parameters: parameterList });
@@ -324,8 +331,8 @@ describe('Tree-sitter Java backend mapping', () => {
 describe('Tree-sitter Java field access facts', () => {
   it('preserves field_access nodes as method-scoped data flow facts', () => {
     const sourceText = 'class A { void update() { this.status = next; } }'
-    const at = (value: string) => {
-      const index = sourceText.indexOf(value)
+    const at = (value: string, from = 0) => {
+      const index = sourceText.indexOf(value, from)
       if (index < 0) throw new Error('Fixture text not found: ' + value)
       return index
     }
