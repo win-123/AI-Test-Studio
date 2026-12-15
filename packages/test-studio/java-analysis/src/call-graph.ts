@@ -531,7 +531,7 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           const declaredConstructors = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
             && (call.argumentCount === null || constructorParameterTypes(declaration, call) !== null)
-            && argumentTypesAreCompatible(call, declaration.signature)));
+            && constructorArgumentTypesCompatible(call, declaration)));
           const accessibleConstructors = declaredConstructors.filter(declaration =>
             constructorAccessible(declaration, targetType, caller, source, sources, invocationKind, byId));
           if (declaredConstructors.length > 0 && accessibleConstructors.length === 0) reason = 'inaccessible-constructor';
@@ -588,7 +588,7 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
           const declaredConstructors = sources.flatMap(candidateSource => candidateSource.declarations.filter(declaration =>
             declaration.kind === 'constructorDeclaration' && declaration.ownerId === targetType.id
             && (call.argumentCount === null || constructorParameterTypes(declaration, call) !== null)
-            && argumentTypesAreCompatible(call, declaration.signature)));
+            && constructorArgumentTypesCompatible(call, declaration)));
           const accessibleConstructors = declaredConstructors.filter(declaration =>
             constructorAccessible(declaration, targetType, caller, source, sources, 'object-creation', byId));
           if (declaredConstructors.length > 0 && accessibleConstructors.length === 0) reason = 'inaccessible-constructor';
