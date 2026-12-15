@@ -225,7 +225,7 @@ export async function handleJavaClassFileVerificationRequest(
       const status = !reportClassId ? 'missing-class-id'
         : entries.length === 0 ? 'missing-class-file'
         : entries.length > 1 ? 'ambiguous-class-file'
-        : entries[0]!.classId === reportClassId ? 'matched' : 'class-id-mismatch'
+        : entries[0]!.classId.toLowerCase() === reportClassId ? 'matched' : 'class-id-mismatch'
       return {
         className: item.name,
         reportClassId,
