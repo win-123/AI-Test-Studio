@@ -295,4 +295,30 @@ describe('JaCoCo source declaration mapping', () => {
     expect(result).toMatchObject({ status: 'matched', declaration: { id: 'save-list' } })
   })
 
+
+  it('normalizes whitespace around fully qualified array parameter types', () => {
+    const typed = { ...file, declarations: [owner,
+      method('array-param', 'accept', 'accept( java.lang.String [] )', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '([Ljava/lang/String;)V'), [typed])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'array-param' } })
+  })
+
+  it('does not treat a static import as a type import', () => {
+    const imported = { ...file,
+      imports: [{ name: 'com.domain.Customer', isStatic: true, isWildcard: false }],
+      declarations: [owner, method('save-customer', 'save', 'save(Customer)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('save', '(Lcom/domain/Customer;)V'), [imported])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+
+  it('erases nested generic arguments without losing the raw parameter type', () => {
+    const typed = { ...file, declarations: [owner,
+      method('map-param', 'accept', 'accept(java.util.Map<String, java.util.List<Integer>>)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('accept', '(Ljava/util/Map;)V'), [typed])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'map-param' } })
+  })
+
 })
