@@ -490,6 +490,40 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('does not infer an accessible implicit constructor for an inaccessible cross-package superclass', () => {
+    const child = source();
+    child.packageName = 'demo.child';
+    const childType = child.declarations[0]!;
+    childType.superClass = 'Base';
+    const caller = {
+      ...child.declarations[1]!, id: 'A#constructor:caller',
+      kind: 'constructorDeclaration' as const, name: 'A', ownerId: childType.id, signature: 'A()',
+    };
+    child.declarations = [childType, caller];
+    child.imports = [{
+      name: 'demo.parent.Base', isStatic: false, isWildcard: false,
+      range: { startOffset: 0, endOffset: 0, startLine: 1, endLine: 1 },
+    }];
+    const parentType = {
+      ...childType, id: 'Base#class:0', name: 'Base', qualifiedName: 'demo.parent.Base',
+      ownerId: null, modifiers: [],
+    };
+    const parent = {
+      ...source(), path: 'src/Base.java', packageName: 'demo.parent',
+      declarations: [parentType], callSites: [],
+    };
+    child.callSites = [{
+      ...child.callSites[0]!, id: 'inaccessible-implicit-super', kind: 'explicitConstructorInvocation',
+      callerDeclarationId: caller.id, name: 'super', receiver: null,
+      constructorInvocationKind: 'super-initialization', argumentCount: 0, argumentTypes: [],
+    }];
+    const graph = buildJavaCallGraph([child, parent]);
+    expect(graph.nodes.some(node => node.synthetic && node.path === 'src/Base.java')).toBe(false);
+    expect(graph.edges[0]).toMatchObject({
+      resolution: 'unresolved', targetId: null, reason: 'no-local-target',
+    });
+  });
+
   it('marks every edge in a resolved this(...) delegation cycle as unresolved', () => {
     const parsed = source();
     const type = parsed.declarations[0]!;
