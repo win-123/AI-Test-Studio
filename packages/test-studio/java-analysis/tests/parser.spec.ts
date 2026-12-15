@@ -43,6 +43,20 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('distinguishes a confirmed zero-argument method from incomplete parameter metadata', () => {
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [
+        { kind: 'classDeclaration', name: 'PaymentController', range: range(0, source.content.length), children: [
+          { kind: 'methodDeclaration', name: 'knownEmpty', parameterTypes: [], range: range(20, 30) },
+          { kind: 'methodDeclaration', name: 'unknownParameters', range: range(31, 50) },
+        ] },
+      ],
+    };
+    const declarations = parseJavaSource(source, backend(tree)).declarations;
+    expect(declarations[1]).toMatchObject({ name: 'knownEmpty', parameterTypes: [], parameterTypesComplete: true });
+    expect(declarations[2]).toMatchObject({ name: 'unknownParameters', parameterTypes: [], parameterTypesComplete: false });
+  });
+
   it('preserves superclass and interface relations separately', () => {
     const tree: JavaSyntaxNode = {
       kind: 'compilationUnit', range: range(0, source.content.length), children: [
