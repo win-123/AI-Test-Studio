@@ -1171,4 +1171,25 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('rejects a runtime override that narrows protected visibility', () => {
+    const base = source();
+    base.callSites[0]!.receiver = 'this';
+    const baseMethod = base.declarations[2]!;
+    baseMethod.modifiers = ['protected'];
+    const childType = {
+      ...base.declarations[0]!, id: 'Child#type', name: 'Child',
+      qualifiedName: 'demo.Child', superClass: 'A',
+    };
+    const narrowed = {
+      ...baseMethod, id: 'Child#method', ownerId: childType.id,
+      qualifiedName: 'demo.Child.work', modifiers: [],
+    };
+    const childSource = {
+      ...source(), path: 'src/Child.java', declarations: [childType, narrowed], callSites: [],
+    };
+    const graph = buildJavaCallGraph([base, childSource]);
+    expect(graph.edges[0]?.dispatchTargetIds).not.toContain(narrowed.id);
+  });
+
+
 });
