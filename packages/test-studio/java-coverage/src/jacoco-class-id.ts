@@ -51,3 +51,11 @@ export function calculateJaCoCoClassId(bytes: Uint8Array): string {
   }
   return checksum.toString(16).padStart(16, '0')
 }
+
+/** Compares a JaCoCo XML class ID with the identity computed from raw class bytes. */
+export function matchesJaCoCoClassId(expectedClassId: string, bytes: Uint8Array): boolean {
+  if (!/^[a-fA-F0-9]{16}$/.test(expectedClassId)) {
+    throw new Error('Invalid JaCoCo class ID: expected 16 hexadecimal characters')
+  }
+  return calculateJaCoCoClassId(bytes) === expectedClassId.toLowerCase()
+}
