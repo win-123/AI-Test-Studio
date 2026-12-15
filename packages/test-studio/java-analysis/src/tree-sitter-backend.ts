@@ -316,6 +316,20 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     }];
   }
 
+  if (node.type === 'method_reference') {
+    const receiver = textOf(field(node, 'object'));
+    const target = textOf(field(node, 'name'))
+      ?? namedChildrenOf(node).at(-1)?.text.trim();
+    const isConstructor = target === 'new' || node.text.trim().endsWith('::new');
+    return receiver && target ? [{
+      ...base,
+      kind: 'methodReference',
+      receiver,
+      name: isConstructor ? 'new' : target,
+      referenceKind: isConstructor ? 'constructor' as const : 'method' as const,
+    }] : [{ ...base, kind: 'other', syntaxType: 'method_reference', syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
+  }
+
   if (node.type === 'method_invocation') {
     const nameNode = field(node, 'name');
     const name = textOf(nameNode);
