@@ -48,6 +48,9 @@ describe('Java JaCoCo project coverage route', () => {
     expect(response.status).toBe(200)
     expect(payload.report.projectId).toBe('payments')
     expect(payload.report.reportName).toBe('payments-runtime')
+    expect(payload.report.provenance).toEqual({
+      format: 'jacoco-xml', buildIdentity: 'unverified', sourceIdentity: 'unverified',
+    })
     expect(payload.report.report.totals.lines?.percentage).toBe(50)
     expect(payload.report.report.uncovered.methods).toEqual([{
       className: 'com/example/PaymentService', methodName: 'refund', descriptor: '()V',
