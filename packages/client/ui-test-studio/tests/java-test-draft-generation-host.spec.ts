@@ -46,12 +46,12 @@ describe('Java JUnit draft generation Host boundary', () => {
       const parser = { id: 'test-parser', grammarVersion: 'test' } as never
       const sourceFingerprint = createJavaSourceFingerprint([{
         path: 'src/main/java/PaymentService.java',
-        content: 'package com.example; class PaymentService { void refund() {} }',
+        content: 'package com.example; class PaymentService { void refund() { } }',
       }])
       const response = await handleJavaTestDraftGenerationRequest(post({
         projectId: 'project-1',
         paths: ['src/main/java/PaymentService.java'],
-        sourceFingerprint: '0'.repeat(64) === sourceFingerprint ? 'f'.repeat(64) : '0'.repeat(64),
+        sourceFingerprint,
         recommendation,
       }), {
         ...dependencies,
