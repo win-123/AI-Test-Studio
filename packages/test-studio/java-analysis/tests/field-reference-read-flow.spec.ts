@@ -1,7 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import type { JavaFieldAccessFact } from '../src/field-access-flow.js'
 import type { JavaFieldReferenceWrite } from '../src/field-reference-flow.js'
+import type { JavaParsedSource } from '../src/parser.js'
 import { traceJavaFieldReferenceReads } from '../src/field-reference-read-flow.js'
+
+const source = (modifiers: string[] = []): JavaParsedSource => ({
+  path: 'src/OrderService.java',
+  parser: { id: 'tree-sitter-java', grammarVersion: 'test' },
+  packageName: 'com.acme',
+  imports: [],
+  declarations: [
+    {
+      id: 'class-order', kind: 'classDeclaration', name: 'OrderService', ownerId: null,
+      qualifiedName: 'com.acme.OrderService', signature: null, type: null, modifiers: [],
+      annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+      range: { startOffset: 0, endOffset: 200, startLine: 1, endLine: 20 },
+    },
+    {
+      id: 'field-audit', kind: 'fieldDeclaration', name: 'auditService', ownerId: 'class-order',
+      qualifiedName: 'com.acme.OrderService.auditService', signature: null, type: 'AuditService',
+      modifiers, annotations: [], isStatic: modifiers.includes('static'), isAbstract: false,
+      isDefault: false, isVarargs: false,
+      range: { startOffset: 10, endOffset: 30, startLine: 2, endLine: 2 },
+    },
+  ],
+  callSites: [],
+  diagnostics: [],
+})
 
 const write = (overrides: Partial<JavaFieldReferenceWrite> = {}): JavaFieldReferenceWrite => ({
   id: 'write-audit-field',
@@ -40,7 +65,7 @@ const read = (overrides: Partial<JavaFieldAccessFact> = {}): JavaFieldAccessFact
 
 describe('traceJavaFieldReferenceReads', () => {
   it('links one same-class this.field write to a read as an allocation-site candidate', () => {
-    expect(traceJavaFieldReferenceReads([write()], [read()])).toEqual([{
+    expect(traceJavaFieldReferenceReads([source()], [write()], [read()])).toEqual([{
       id: 'write-audit-field->read-audit-field',
       writeId: 'write-audit-field',
       readId: 'read-audit-field',
@@ -62,7 +87,7 @@ describe('traceJavaFieldReferenceReads', () => {
   })
 
   it('accepts implicit this on both sides but never upgrades the relation to resolved', () => {
-    expect(traceJavaFieldReferenceReads([
+    expect(traceJavaFieldReferenceReads([source()], [
       write({ receiverExpression: 'this (implicit)' }),
     ], [read({ receiverExpression: 'this (implicit)' })])).toMatchObject([{
       confidence: 'candidate',
@@ -70,34 +95,38 @@ describe('traceJavaFieldReferenceReads', () => {
     }])
   })
 
+  it('rejects static fields using their declaration modifiers', () => {
+    expect(traceJavaFieldReferenceReads([source(['static'])], [write()], [read()])).toEqual([])
+  })
+
   it('does not correlate reads across different declaring owners or fields', () => {
-    expect(traceJavaFieldReferenceReads([write()], [
+    expect(traceJavaFieldReferenceReads([source()], [write()], [
       read({ ownerQualifiedName: 'com.acme.OtherService' }),
       read({ fieldName: 'repository' }),
     ])).toEqual([])
   })
 
-  it('does not infer receiver identity for arbitrary object receivers or static fields', () => {
-    expect(traceJavaFieldReferenceReads([
+  it('does not infer receiver identity for arbitrary object receivers', () => {
+    expect(traceJavaFieldReferenceReads([source()], [
       write({ receiverExpression: 'other' }),
     ], [read({ receiverExpression: 'other' })])).toEqual([])
   })
 
   it('does not choose between multiple possible field writes', () => {
-    expect(traceJavaFieldReferenceReads([
+    expect(traceJavaFieldReferenceReads([source()], [
       write(),
       write({ id: 'second-write', declarationId: 'replace', sourceAllocationSiteId: 'other-allocation' }),
     ], [read()])).toEqual([])
   })
 
   it('does not connect a write and read in the same method', () => {
-    expect(traceJavaFieldReferenceReads([write()], [
+    expect(traceJavaFieldReferenceReads([source()], [write()], [
       read({ declarationId: 'store' }),
     ])).toEqual([])
   })
 
   it('does not treat write-only or read-write accesses as pure reads', () => {
-    expect(traceJavaFieldReferenceReads([write()], [
+    expect(traceJavaFieldReferenceReads([source()], [write()], [
       read({ access: 'write' }),
       read({ id: 'compound', access: 'read-write' }),
     ])).toEqual([])
