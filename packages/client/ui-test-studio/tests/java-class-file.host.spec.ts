@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { handleJavaClassFileScanRequest, scanAuthorizedJavaClassDirectory } from '../src/java-class-file-host.js'
+import { handleJavaClassFileScanRequest, handleJavaClassFileVerificationRequest, scanAuthorizedJavaClassDirectory } from '../src/java-class-file-host.js'
 
 const roots: string[] = []
 async function workspace(): Promise<string> {
@@ -99,5 +99,46 @@ describe('Java class-file scan HTTP route', () => {
     expect(malformed.status).toBe(400)
     const method = await handleJavaClassFileScanRequest(new Request('http://localhost/scan'), deps)
     expect(method.status).toBe(405)
+  })
+})
+
+describe('Java class-file verification HTTP route', () => {
+  it('compares report class IDs with the selected project build output', async () => {
+    const root = await workspace()
+    await mkdir(path.join(root, 'build/classes'), { recursive: true })
+    await writeFile(path.join(root, 'build/classes/A.class'), minimalClassFile())
+    const response = await handleJavaClassFileVerificationRequest(new Request('http://localhost/verify', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'payments', reportId: 'coverage-12345678-1234-1234-1234-123456789abc', relativeDirectory: 'build/classes' }),
+    }), {
+      getProject: id => id === 'payments' ? { id, workspacePath: root } : undefined,
+      getReport: id => id === 'coverage-12345678-1234-1234-1234-123456789abc' ? {
+        id, projectId: 'payments', reportFingerprint: 'a'.repeat(64),
+        report: { reportName: 'test', packages: [{ name: 'java/lang', classes: [{
+          name: 'java/lang/Object', classId: 'e0505f09b58e333b', sourceFile: 'Object.java',
+          methods: [], lines: [], counters: [],
+        }] }] },
+      } as never : undefined,
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      reportFingerprint: 'a'.repeat(64),
+      verificationLevel: 'bytecode-identity-only',
+      sourceIdentity: 'unverified',
+      summary: { matched: 1, mismatched: 0 },
+      matches: [{ className: 'java/lang/Object', status: 'matched' }],
+    })
+  })
+
+  it('does not allow a report from another project to be used', async () => {
+    const root = await workspace()
+    const response = await handleJavaClassFileVerificationRequest(new Request('http://localhost/verify', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'payments', reportId: 'coverage-12345678-1234-1234-1234-123456789abc', relativeDirectory: 'build/classes' }),
+    }), {
+      getProject: id => ({ id, workspacePath: root }),
+      getReport: id => ({ id, projectId: 'other', report: { reportName: 'x', packages: [] } } as never),
+    })
+    expect(response.status).toBe(404)
   })
 })
