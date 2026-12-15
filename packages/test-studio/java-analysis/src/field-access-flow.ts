@@ -141,6 +141,8 @@ export function extractJavaFieldAccessFacts(
     const globallyUnique = types.filter(item => item.name === simpleName)
     return globallyUnique.length === 1 ? globallyUnique[0] : undefined
   }
+  const sourceByTypeId = new Map(sources.flatMap(source =>
+    source.declarations.filter(item => typeKinds.includes(item.kind)).map(item => [item.id, source] as const)))
   for (const source of sources) {
     const declarations = new Map(source.declarations.map(item => [item.id, item]))
     const facts = source.dataFlowFacts ?? []
@@ -181,7 +183,7 @@ export function extractJavaFieldAccessFacts(
           let inheritedField: (typeof allDeclarations)[number] | undefined
           let ambiguous = false
           while (currentType.superClass) {
-            const parent = resolveType(currentType.superClass, source)
+            const parent = resolveType(currentType.superClass, sourceByTypeId.get(currentType.id) ?? source)
             if (!parent || visited.has(parent.id)) break
             visited.add(parent.id)
             const parentFields = allDeclarations.filter(item =>
@@ -234,7 +236,7 @@ export function extractJavaFieldAccessFacts(
             item.kind === 'fieldDeclaration' && item.ownerId === parent!.id && item.name === fieldName)
           if (fields.length > 1) { ambiguousSuperField = true; break }
           if (fields.length === 1) { resolvedSuperField = fields[0]; break }
-          parent = parent.superClass ? resolveType(parent.superClass, source) : undefined
+          parent = parent.superClass ? resolveType(parent.superClass, sourceByTypeId.get(parent.id) ?? source) : undefined
         }
         if (ambiguousSuperField || !resolvedSuperField) continue
         const declaringType = allDeclarations.find(item => item.id === resolvedSuperField!.ownerId)
