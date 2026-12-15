@@ -5,7 +5,7 @@ export type JavaSyntaxKind =
   | 'classDeclaration' | 'interfaceDeclaration' | 'enumDeclaration'
   | 'recordDeclaration' | 'annotationDeclaration' | 'methodDeclaration'
   | 'constructorDeclaration' | 'fieldDeclaration' | 'methodInvocation'
-  | 'objectCreationExpression' | 'annotation' | 'other';
+  | 'objectCreationExpression' | 'methodReference' | 'annotation' | 'other';
 
 export interface JavaSourceRange {
   /** UTF-16 offsets, matching JavaScript string indexing. */
@@ -38,7 +38,9 @@ export interface JavaSyntaxNode {
   interfaces?: string[];
   /** Backward-compatible flattened superclass/interface names. */
   superTypes?: string[];
-  /** Receiver expression text for method calls, when present. */
+  /** Method-reference target category; constructor references use the reserved name `new`. */
+  referenceKind?: 'method' | 'constructor';
+  /** Receiver expression text for method calls or method references, when present. */
   receiver?: string | null;
   /** Number of arguments, when the backend can determine it. */
   argumentCount?: number;
@@ -124,6 +126,15 @@ export interface JavaCallSite {
   range: JavaSourceRange;
 }
 
+export interface JavaMethodReference {
+  id: string;
+  kind: 'method' | 'constructor';
+  callerDeclarationId: string | null;
+  receiver: string;
+  name: string;
+  range: JavaSourceRange;
+}
+
 export interface JavaDataFlowFact {
   id: string;
   declarationId: string | null;
@@ -141,6 +152,7 @@ export interface JavaParsedSource {
   imports: JavaImport[];
   declarations: JavaDeclaration[];
   callSites: JavaCallSite[];
+  methodReferences: JavaMethodReference[];
   dataFlowFacts?: JavaDataFlowFact[];
   diagnostics: JavaParseDiagnostic[];
 }
@@ -195,7 +207,7 @@ export function parseJavaSource(
 
   const result: JavaParsedSource = {
     path: source.path, parser: { id: backend.id, grammarVersion: backend.grammarVersion },
-    packageName: null, imports: [], declarations: [], callSites: [], dataFlowFacts: [], diagnostics: [],
+    packageName: null, imports: [], declarations: [], callSites: [], methodReferences: [], dataFlowFacts: [], diagnostics: [],
   };
   let root: JavaSyntaxNode;
   try {
@@ -246,7 +258,7 @@ export function parseJavaSource(
       || (parentRange !== null && (node.range.startOffset < parentRange.startOffset || node.range.endOffset > parentRange.endOffset))
       || !['compilationUnit', 'packageDeclaration', 'importDeclaration', 'classDeclaration', 'interfaceDeclaration',
         'enumDeclaration', 'recordDeclaration', 'annotationDeclaration', 'methodDeclaration', 'constructorDeclaration',
-        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'annotation', 'other'].includes(node.kind)
+        'fieldDeclaration', 'methodInvocation', 'objectCreationExpression', 'methodReference', 'annotation', 'other'].includes(node.kind)
       || !validOptionalString(node.name)
       || !validOptionalString(node.type)
       || !validOptionalString(node.receiver)
@@ -334,6 +346,21 @@ export function parseJavaSource(
       });
     }
 
+    if (node.kind === 'methodReference') {
+      if (!node.name || !node.receiver || (node.referenceKind !== 'method' && node.referenceKind !== 'constructor')) {
+        result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: 'Method-reference node must include a receiver, target name, and reference kind', range: node.range });
+        stopped = true;
+        return;
+      }
+      result.methodReferences.push({
+        id: `${source.path}#methodReference:${node.name}:${node.range.startOffset}`,
+        kind: node.referenceKind,
+        callerDeclarationId: callerId,
+        receiver: node.receiver,
+        name: node.name,
+        range: node.range,
+      });
+    }
     if (isCallSiteKind(node.kind)) {
       if (!node.name) {
         result.diagnostics.push({ code: 'INVALID_SYNTAX_TREE', path: source.path, message: `Call-site node ${node.kind} has no name`, range: node.range });
