@@ -53,10 +53,29 @@ describe('traceJavaEndpointCallChains', () => {
     expect(trace?.unresolvedEdges.map(item => item.id)).toEqual(['unresolved', 'ambiguous'])
   })
 
+  it('reports unresolved calls and partial runtime dispatch without claiming complete coverage', () => {
+    const value = graph()
+    value.edges = [
+      { id: 'partial-dispatch', sourceId: 'controller-get', callSiteId: 'c1',
+        targetId: 'order-service', resolution: 'resolved', reason: 'cross-file-type-match',
+        dispatchScope: 'selected-sources', dispatchComplete: false,
+        dispatchTargetIds: ['order-service', 'order-service-impl'] },
+      { id: 'unknown', sourceId: 'order-service', callSiteId: 'c2',
+        targetId: null, resolution: 'unresolved', reason: 'external-or-dynamic-receiver' },
+    ]
+    const [trace] = traceJavaEndpointCallChains([endpoint], value)
+    expect(trace).toMatchObject({
+      hasUnresolvedCalls: true,
+      hasPartialDispatch: true,
+      sourceScope: 'selected-sources',
+    })
+  })
+
   it('returns an empty trace when the endpoint declaration is absent from the graph', () => {
     const [trace] = traceJavaEndpointCallChains([{ ...endpoint, declarationId: 'missing' }], graph())
     expect(trace).toEqual({
       endpointId: endpoint.id, root: null, nodes: [], edges: [], unresolvedEdges: [],
+      hasUnresolvedCalls: false, hasPartialDispatch: false, sourceScope: 'selected-sources',
     })
   })
 })
