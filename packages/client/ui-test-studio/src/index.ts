@@ -32,7 +32,7 @@ import { resolveApiWorkflowAssetRevision, resolveNextApiWorkflowRevision } from 
 import { resolveApiExecutionHistorySnapshots, sanitizeApiExecutionHistorySnapshot } from './api-execution-history-snapshots.js'
 import { paginateApiExecutionHistory, selectApiExecutionHistoryPruneCandidates } from './api-execution-history-retention.js'
 import { createApiExecutionRecoveryOnce, createInterruptedApiExecutionEvents, persistAbandonedApiExecutionRecovery, shouldMarkApiExecutionInterrupted } from './api-execution-recovery.js'
-import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation } from './api-asset-revision-persistence.js'
+import { persistApiAssetRevisionBatch, persistApiAssetRevisionOperations, type ApiAssetRevisionOperation, type ApiAssetRepairSnapshot } from './api-asset-revision-persistence.js'
 import { handleJavaCoverageRequest } from './java-coverage-host.js'
 import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.js'
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
@@ -226,6 +226,29 @@ export async function apply(ctx: Context): Promise<void> {
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   const api_test_findings = domain.table('api_test_findings')
+  const recordApiAssetRepairJournal = async (projectId: string, snapshots: ApiAssetRepairSnapshot[], error: unknown) => {
+    const journalId = `api-repair-${randomUUID()}`
+    const now = new Date().toISOString()
+    const journal = {
+      id: journalId, projectId, status: 'needs_repair' as const,
+      operations: snapshots as never, createdAt: now, updatedAt: now,
+      lastError: error instanceof Error ? error.message.slice(0, 2000) : 'Unknown rollback failure',
+    }
+    try {
+      await api_asset_repair_journal.put(journalId, journal)
+    } catch (firstJournalError) {
+      try {
+        await api_asset_repair_journal.put(journalId, journal)
+      } catch (secondJournalError) {
+        apiAssetRepairJournalUnavailableProjects.add(projectId)
+        throw new AggregateError(
+          [error, firstJournalError, secondJournalError],
+          'API rollback was incomplete and its repair journal could not be persisted after retry; project mutations are blocked for this Host process.',
+        )
+      }
+    }
+    apiAssetRepairJournalUnavailableProjects.add(projectId)
+  }
   // Complete one shared recovery pass before registering routes. Re-running
   // this scan for another plugin instance in the same Host would incorrectly
   // mark executions started by the first instance as abandoned.
@@ -249,7 +272,9 @@ export async function apply(ctx: Context): Promise<void> {
   for (const [journalId, entry] of api_asset_repair_journal.entries()) {
     if (entry.status !== 'needs_repair') continue
     for (const operation of [...entry.operations].reverse()) {
-      const table = operation.table === 'assets' ? api_request_assets : api_request_asset_history
+      const table = operation.table === 'assets' ? api_request_assets
+        : operation.table === 'history' ? api_request_asset_history
+          : operation.table === 'workflow_assets' ? api_workflow_assets : api_workflow_asset_history
       if (operation.existed) await table.put(operation.id, operation.previous as never)
       else await table.delete(operation.id)
     }
@@ -585,35 +610,7 @@ export async function apply(ctx: Context): Promise<void> {
         revisionWrites,
         api_request_assets,
         api_request_asset_history,
-        async (snapshots, error) => {
-          const journalId = `api-repair-${randomUUID()}`
-          const now = new Date().toISOString()
-          const journal = {
-            id: journalId,
-            projectId: value.projectId as string,
-            status: 'needs_repair' as const,
-            operations: snapshots as never,
-            createdAt: now,
-            updatedAt: now,
-            lastError: error instanceof Error ? error.message.slice(0, 2000) : 'Unknown rollback failure',
-          }
-          try {
-            // A transient journal write failure must not silently discard the
-            // only durable recovery instructions; retry once before failing closed.
-            await api_asset_repair_journal.put(journalId, journal)
-            apiAssetRepairJournalUnavailableProjects.add(value.projectId as string)
-          } catch (firstJournalError) {
-            try {
-              await api_asset_repair_journal.put(journalId, journal)
-            } catch (secondJournalError) {
-              apiAssetRepairJournalUnavailableProjects.add(value.projectId as string)
-              throw new AggregateError(
-                [error, firstJournalError, secondJournalError],
-                'API batch rollback was incomplete and its repair journal could not be persisted after retry; project mutations are blocked for this Host process.',
-              )
-            }
-          }
-        },
+        (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error),
       )
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
       })
@@ -653,13 +650,14 @@ export async function apply(ctx: Context): Promise<void> {
         await persistApiAssetRevisionOperations([
           {
             table: api_request_asset_history,
+            repairTable: 'history',
             id: historyId,
             value: {
               id: historyId, projectId: parsed.data.projectId, assetId: id,
               version: 1, changedAt: now, snapshot: parsed.data,
             },
           },
-          { table: api_request_assets, id, value: parsed.data },
+          { table: api_request_assets, repairTable: 'assets', id, value: parsed.data },
         ])
         return Response.json({ asset: parsed.data, restoredFrom: { assetId: source.id, version: source.version } }, { status: 201, headers: { 'cache-control': 'no-store' } })
       })
@@ -868,12 +866,12 @@ export async function apply(ctx: Context): Promise<void> {
             version: 1, changedAt: now, snapshot: parsedWorkflow.data,
           },
         },
-        { table: api_workflow_assets, id: workflowId, value: parsedWorkflow.data },
+        { table: api_workflow_assets, repairTable: 'workflow_assets', id: workflowId, value: parsedWorkflow.data },
       )
       const restoreResult = await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => {
         const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
         if (repairBlock) return Promise.resolve(repairBlock)
-        return persistApiAssetRevisionOperations(restoreOperations)
+        return persistApiAssetRevisionOperations(restoreOperations, (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
       }))
       if (restoreResult instanceof Response) return restoreResult
       return Response.json({
@@ -971,9 +969,9 @@ export async function apply(ctx: Context): Promise<void> {
         version: parsed.data.version, changedAt: parsed.data.updatedAt, snapshot: parsed.data,
       }
       await persistApiAssetRevisionOperations([
-        { table: api_workflow_asset_history, id: historyId, value: historyRecord },
-        { table: api_workflow_assets, id, value: parsed.data },
-      ])
+        { table: api_workflow_asset_history, repairTable: 'workflow_history', id: historyId, value: historyRecord },
+        { table: api_workflow_assets, repairTable: 'workflow_assets', id, value: parsed.data },
+      ], (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
       return Response.json({ workflow: parsed.data }, { headers: { 'cache-control': 'no-store' } })
       }))
     } catch (error) { return jsonError(error instanceof Error ? error.message : 'Unable to manage API workflows.') }
