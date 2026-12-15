@@ -2695,12 +2695,12 @@ function JavaAnalysisWorkspace(): ReactNode {
       if (!Array.isArray(generated.drafts) || generated.drafts.length === 0) throw new Error('没有生成可导出的 JUnit 草稿')
       const exportResponse = await fetch('/api/test-studio/java/test-drafts/export', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId: selectedProject.id, drafts: generated.drafts.map((draft: { fileName: string; source: string }) => ({ fileName: draft.fileName, source: draft.source })) }),
+        body: JSON.stringify({ projectId: selectedProject.id, drafts: generated.drafts.map(draft => ({ fileName: draft.fileName, source: draft.source })) }),
       })
       const exported = await exportResponse.json()
       if (!exportResponse.ok) throw new Error(exported.error ?? 'JUnit 草稿导出失败')
-      const files = (exported.files ?? []).map((file: { path: string }) => file.path).join('；')
-      const warnings = generated.drafts.flatMap((draft: { warnings?: string[] }) => draft.warnings ?? [])
+      const files = (exported.files ?? []).map(file => file.path).join('；')
+      const warnings = generated.drafts.flatMap(draft => draft.warnings ?? [])
       setDraftExportStatus(`已导出 ${exported.files?.length ?? 0} 个待审核 JUnit 草稿：${files}${warnings.length ? '。注意：' + [...new Set(warnings)].join('；') : ''}`)
     } catch (error) {
       setDraftExportStatus(`生成 / 导出失败：${error instanceof Error ? error.message : String(error)}`)
