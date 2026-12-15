@@ -42,7 +42,6 @@ export function traceJavaFieldReferenceReads(
 
   for (const read of accesses) {
     if (read.access !== 'read' || !read.ownerQualifiedName || !supportedReceiver(read.receiverExpression)) continue
-    const owner = declarations.find(item => item.kind === 'classDeclaration' || item.kind === 'recordDeclaration' || item.kind === 'enumDeclaration' || item.kind === 'interfaceDeclaration')
     const fieldDeclarations = declarations.filter(item =>
       item.kind === 'fieldDeclaration'
       && item.name === read.fieldName
