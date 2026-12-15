@@ -364,7 +364,7 @@ function ReportsWorkspace(): ReactNode {
         {detail?.category === 'ui' && detailRun.assetSnapshot && typeof detailRun.assetSnapshot === 'object' && <p className={css.apiStatus}>执行资产：{String((detailRun.assetSnapshot as Record<string, unknown>).name ?? 'UI 自动化')} · 版本 v{String((detailRun.assetSnapshot as Record<string, unknown>).version ?? detailRun.assetVersion ?? '?')} · {Array.isArray((detailRun.assetSnapshot as Record<string, unknown>).steps) ? ((detailRun.assetSnapshot as { steps: unknown[] }).steps.length) : 0} 个步骤</p>}
         {detail?.category === 'api' && <p className={css.apiStatus}>API 执行摘要：{String(detailRun.message ?? '无摘要')} · {String(detailRun.passed ?? 0)} 通过 / {String(detailRun.failed ?? 0)} 失败 / {String(detailRun.total ?? 0)} 总计</p>}
         {detail?.category === 'performance' && <p className={css.apiStatus}>压测引擎：{String(detailRoot.engine ?? '未知')} · 场景：{String(detailRoot.scenarioName ?? '未命名')} · 门禁：{String((detailRoot.qualityGate as Record<string, unknown> | undefined)?.status ?? '未评估')}</p>}
-        {performanceMetrics.length > 0 && <div className={css.reportMetricGrid}>{performanceMetrics.map(([key, value]) => <article key={key}><small>{key}</small><strong>{key.toLowerCase().includes('rate') ? `${(value * 100).toFixed(2)}%` : value.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></article>)}</div>}
+        {performanceMetrics.length > 0 && <div className={css.reportMetricGrid}>{performanceMetrics.map(([key, value]) => <article key={key}><small>{performanceMetricLabels[key as keyof PerformanceMetricsView] ?? key}</small><strong>{formatPerformanceMetric(key, value)}</strong></article>)}</div>}
         {qualityGateChecks.length > 0 && <div className={css.reportEvidenceGroup}><h4>性能质量门禁检查</h4>{qualityGateChecks.map((check: unknown, index: number) => {
           const item = check && typeof check === 'object' ? check as Record<string, unknown> : {}
           return <div className={css.reportEvidenceRow} key={`gate-${index}`}><span>{item.passed === true ? '通过' : item.passed === false ? '未通过' : '未评估'}</span><strong>{String(item.metric ?? `检查 ${index + 1}`)}</strong><small>{String(item.actual ?? '—')} / {String(item.operator ?? '')} / {String(item.expected ?? '—')}</small></div>
@@ -2210,6 +2210,32 @@ function PlanningWorkspace({ mode }: { mode: PlanningMode }): ReactNode {
 type PerformanceRuntimeOption = { engine: 'k6' | 'jmeter'; available: boolean; executablePath?: string; version?: string; verification: string; message: string }
 type PerformanceRunResult = { id: string; status: string; durationMs: number; exitCode: number | null; stdout: string; stderr: string; message: string; artifacts: Record<string, string> }
 type PerformanceMetricsView = { sampleCount: number; successfulRequests: number; failedRequests: number; errorRate: number; avgResponseTimeMs: number; minResponseTimeMs: number; maxResponseTimeMs: number; p50ResponseTimeMs: number; p90ResponseTimeMs: number; p95ResponseTimeMs: number; p99ResponseTimeMs: number; throughputPerSecond: number; receivedBytes: number; sentBytes: number }
+
+const performanceMetricLabels: Record<keyof PerformanceMetricsView, string> = {
+  sampleCount: '请求样本数',
+  successfulRequests: '成功请求数',
+  failedRequests: '失败请求数',
+  errorRate: '错误率',
+  avgResponseTimeMs: '平均响应时间',
+  minResponseTimeMs: '最小响应时间',
+  maxResponseTimeMs: '最大响应时间',
+  p50ResponseTimeMs: 'P50 响应时间',
+  p90ResponseTimeMs: 'P90 响应时间',
+  p95ResponseTimeMs: 'P95 响应时间',
+  p99ResponseTimeMs: 'P99 响应时间',
+  throughputPerSecond: '吞吐量',
+  receivedBytes: '接收数据量',
+  sentBytes: '发送数据量',
+}
+
+function formatPerformanceMetric(key: string, value: number): string {
+  const formatted = value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+  if (key === 'errorRate') return `${(value * 100).toFixed(2)}%`
+  if (key.endsWith('ResponseTimeMs')) return `${formatted} ms`
+  if (key === 'throughputPerSecond') return `${formatted} req/s`
+  if (key === 'receivedBytes' || key === 'sentBytes') return `${formatted} B`
+  return formatted
+}
 type PerformanceLogEvent = { id: number; stream: 'stdout' | 'stderr' | 'system'; text: string; at: string }
 type PerformanceQualityGateView = { status: 'passed' | 'failed' | 'not_evaluated'; evaluatedAt: string; checks: Array<{ metric: string; operator: 'less_than_or_equal' | 'greater_than_or_equal'; expected: number; actual: number; passed: boolean }>; failures: string[] }
 type PerformanceReportView = { schemaVersion: number; projectId: string; projectName: string; scenarioId: string; scenarioName: string; engine: 'k6' | 'jmeter'; run: { id: string; status: string; startedAt: string; finishedAt: string; durationMs: number; message: string }; metrics: PerformanceMetricsView | null; qualityGate?: PerformanceQualityGateView; outcome?: string; warnings: string[]; savedAt: string }
