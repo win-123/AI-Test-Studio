@@ -55,6 +55,18 @@ describe('analyzeJavaFieldAccessVisibilityDiagnostics', () => {
       .toMatchObject([{ reason: 'unresolved-protected-receiver', confidence: 'unresolved' }])
   })
 
+
+  it('applies the protected receiver constraint using the compile-time receiver type', () => {
+    const parent = makeSource('Parent.java', 'one', 'parent', 'Parent', undefined, ['protected'])
+    const child = makeSource('Child.java', 'two', 'child', 'Child', 'one.Parent')
+    const baseTypedReceiver = access(child.path, 'method-child', 'parentRef', 'one.Parent')
+    expect(analyzeJavaFieldAccessVisibilityDiagnostics([parent, child], [baseTypedReceiver]))
+      .toMatchObject([{ reason: 'inaccessible-field', confidence: 'candidate' }])
+
+    const childTypedReceiver = access(child.path, 'method-child', 'childRef', 'two.Child')
+    expect(analyzeJavaFieldAccessVisibilityDiagnostics([parent, child], [childTypedReceiver])).toEqual([])
+  })
+
   it('resolves inherited protected fields through wildcard imports', () => {
     const parent = makeSource('Parent.java', 'one', 'parent', 'Parent', undefined, ['protected'])
     const child = {
