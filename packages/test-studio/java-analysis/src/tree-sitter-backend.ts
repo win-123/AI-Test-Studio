@@ -330,6 +330,28 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
     }] : [{ ...base, kind: 'other', syntaxType: 'method_reference', syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
   }
 
+  if (node.type === 'explicit_constructor_invocation') {
+    const constructor = textOf(field(node, 'constructor'));
+    const args = field(node, 'arguments');
+    const receiver = textOf(field(node, 'object')) ?? null;
+    // Only accept grammar-labelled this/super targets; never infer from arbitrary text.
+    if ((constructor === 'this' || constructor === 'super') && args) {
+      const expressions = argumentExpressionsOf(node)?.map(item => item.text.trim());
+      const hints = argumentTypes(node);
+      const count = argumentCount(node);
+      return [{
+        ...base,
+        kind: 'explicitConstructorInvocation',
+        name: constructor,
+        receiver,
+        ...(count === undefined ? {} : { argumentCount: count }),
+        ...(hints === undefined ? {} : { argumentTypes: hints }),
+        ...(expressions === undefined ? {} : { argumentExpressions: expressions }),
+      }];
+    }
+    return [{ ...base, kind: 'other', syntaxType: node.type, syntaxText: node.text, children: mapChildren(node, utf8Offsets) }];
+  }
+
   if (node.type === 'method_invocation') {
     const nameNode = field(node, 'name');
     const name = textOf(nameNode);
