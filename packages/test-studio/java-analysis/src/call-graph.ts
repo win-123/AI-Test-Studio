@@ -22,6 +22,10 @@ export interface JavaCallGraphEdge {
   candidateTargetId?: string | null;
   /** Selected-source runtime override candidates; not a claim that every candidate executes. */
   dispatchTargetIds?: string[];
+  /** Runtime dispatch was inspected only within the selected source snapshot. */
+  dispatchScope?: 'selected-sources';
+  /** False unless the complete runtime type universe is known (not true for source selections). */
+  dispatchComplete?: boolean;
   resolution: JavaCallResolution;
   /** Preserves the semantic direction of explicit Java constructor chaining. */
   constructorInvocationKind?: 'this-delegation' | 'super-initialization' | 'qualified-super-initialization';
@@ -538,16 +542,26 @@ function inheritedMethodCandidates(
 
 function runtimeDispatchTargets(
   target: JavaDeclaration,
+  source: JavaParsedSource,
   sources: readonly JavaParsedSource[],
   byId: Map<string, JavaDeclaration>,
 ): string[] {
-  if (target.kind !== 'methodDeclaration' || target.isStatic
+  if (target.kind !== 'methodDeclaration' || target.isStatic || target.isAbstract
     || target.modifiers.includes('private') || target.modifiers.includes('final')) return [];
   const baseOwner = target.ownerId ? byId.get(target.ownerId) : undefined;
   if (!baseOwner) return [];
   const baseParameters = signatureParameterTypes(target.signature);
   if (!baseParameters) return [];
   const baseKey = erasedParameterKey(baseParameters);
+  const sourceByTypeId = new Map(sources.flatMap(item =>
+    item.declarations.filter(declaration => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(declaration.kind))
+      .map(declaration => [declaration.id, item] as const)));
+  const parentTypes = (type: JavaDeclaration): JavaDeclaration[] => {
+    const ownerSource = sourceByTypeId.get(type.id) ?? source;
+    return [...(type.superClass ? [type.superClass] : []), ...(type.interfaces ?? [])]
+      .map(name => resolveReferenceTypeName(ownerSource, name, sources))
+      .filter((parent): parent is JavaDeclaration => parent !== null);
+  };
   const isSubtypeOfBase = (candidate: JavaDeclaration): boolean => {
     const queue = [candidate];
     const visited = new Set<string>();
@@ -555,38 +569,63 @@ function runtimeDispatchTargets(
       const current = queue.shift()!;
       if (visited.has(current.id)) continue;
       visited.add(current.id);
-      for (const parentName of [...(current.superClass ? [current.superClass] : []), ...(current.interfaces ?? [])]) {
-        const parent = sources.flatMap(item => item.declarations).find(declaration =>
-          ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(declaration.kind)
-          && (declaration.qualifiedName === parentName || declaration.name === parentName));
-        if (parent?.id === baseOwner.id) return true;
-        if (parent) queue.push(parent);
+      for (const parent of parentTypes(current)) {
+        if (parent.id === baseOwner.id) return true;
+        queue.push(parent);
       }
     }
     return false;
   };
-  const result = new Set<string>([target.id]);
+  const matchesOverride = (method: JavaDeclaration, candidateSource: JavaParsedSource): boolean => {
+    if (method.kind !== 'methodDeclaration' || method.name !== target.name || method.isStatic
+      || method.modifiers.includes('private')) return false;
+    const basePackage = sourceByTypeId.get(baseOwner.id)?.packageName ?? '';
+    const baseIsPackagePrivate = !target.modifiers.some(modifier =>
+      modifier === 'public' || modifier === 'protected' || modifier === 'private');
+    if (baseIsPackagePrivate && basePackage !== (candidateSource.packageName ?? '')) return false;
+    const parameters = signatureParameterTypes(method.signature);
+    if (!parameters || erasedParameterKey(parameters) !== baseKey) return false;
+    if (target.type && method.type) {
+      if (normalizeTypeName(target.type) !== normalizeTypeName(method.type)
+        && referenceDistance(candidateSource, method.type, target.type, sources) === null) return false;
+    } else if (target.type !== method.type) return false;
+    return true;
+  };
+  const result = new Set<string>();
   for (const candidateSource of sources) {
-    for (const type of candidateSource.declarations) {
-      if (!['classDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(type.kind)
-        || type.id === baseOwner.id || !isSubtypeOfBase(type)) continue;
-      for (const method of candidateSource.declarations) {
-        if (method.kind !== 'methodDeclaration' || method.ownerId !== type.id
-          || method.name !== target.name || method.isStatic || method.modifiers.includes('private')) continue;
-        // Package-private methods are not overridden across package boundaries.
-        const basePackage = sources.find(item => item.declarations.some(declaration => declaration.id === baseOwner.id))?.packageName ?? '';
-        const candidatePackage = candidateSource.packageName ?? '';
-        const baseIsPackagePrivate = !target.modifiers.some(modifier =>
-          modifier === 'public' || modifier === 'protected' || modifier === 'private');
-        if (baseIsPackagePrivate && basePackage !== candidatePackage) continue;
-        const parameters = signatureParameterTypes(method.signature);
-        if (!parameters || erasedParameterKey(parameters) !== baseKey) continue;
-        // A selected override must have the same return type or a provable covariant return.
-        if (target.type && method.type && normalizeTypeName(target.type) !== normalizeTypeName(method.type)
-          && referenceDistance(source, method.type, target.type, sources) === null) continue;
-        if ((target.type && !method.type) || (!target.type && method.type)) continue;
-        result.add(method.id);
+    for (const runtimeType of candidateSource.declarations) {
+      if (!['classDeclaration', 'enumDeclaration', 'recordDeclaration'].includes(runtimeType.kind)
+        || runtimeType.isAbstract || runtimeType.id === baseOwner.id || !isSubtypeOfBase(runtimeType)) continue;
+      // Walk the concrete class chain from most-derived to base. Only the nearest
+      // declaration determines the implementation for this runtime class.
+      const queue: JavaDeclaration[] = [runtimeType];
+      const visited = new Set<string>();
+      let nearest: JavaDeclaration | undefined;
+      while (queue.length && !nearest) {
+        const level = queue.splice(0);
+        const next: JavaDeclaration[] = [];
+        for (const owner of level) {
+          if (visited.has(owner.id)) continue;
+          visited.add(owner.id);
+          const ownerSource = sourceByTypeId.get(owner.id) ?? candidateSource;
+          const methods = ownerSource.declarations.filter(method => method.ownerId === owner.id && matchesOverride(method, ownerSource));
+          if (methods.length) {
+            // Duplicate declarations with the same erased signature are invalid Java;
+            // retain no guessed winner if the source snapshot is inconsistent.
+            if (methods.length === 1) nearest = methods[0];
+            else nearest = undefined;
+            if (methods.length > 1) next.length = 0;
+            break;
+          }
+          if (owner.superClass) {
+            const parent = resolveReferenceTypeName(ownerSource, owner.superClass, sources);
+            if (parent) next.push(parent);
+          }
+        }
+        if (!nearest) queue.push(...next);
+        if (visited.size > sources.reduce((count, item) => count + item.declarations.length, 0)) break;
       }
+      if (nearest && !nearest.isAbstract && nearest.id !== target.id) result.add(nearest.id);
     }
   }
   return [...result];
@@ -787,11 +826,15 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       const receiverIsType = !!receiverTypeName && resolveReceiverType(source, receiverTypeName, sources).type !== null;
       const dispatchTargets = target && call.kind === 'methodInvocation'
         && call.receiver !== 'super' && !receiverIsType
-        ? runtimeDispatchTargets(target, sources, byId) : [];
+        ? runtimeDispatchTargets(target, source, sources, byId) : [];
       edges.push({
         id: call.id, sourceId: caller.id, callSiteId: call.id,
         targetId: target?.id ?? null,
-        ...(dispatchTargets.length > 1 ? { dispatchTargetIds: dispatchTargets } : {}),
+        ...(target && call.kind === 'methodInvocation' && call.receiver !== 'super' && !receiverIsType
+          && target.kind === 'methodDeclaration' && !target.isStatic && !target.isAbstract
+          && !target.modifiers.includes('private') && !target.modifiers.includes('final')
+          ? { dispatchScope: 'selected-sources' as const, dispatchComplete: false } : {}),
+        ...(dispatchTargets.length > 0 ? { dispatchTargetIds: [...new Set([target!.id, ...dispatchTargets])] } : {}),
         ...(resolution === 'unresolved' && reason === 'insufficient-argument-type-information' && candidates.length === 1
           ? { candidateTargetId: candidates[0]?.id ?? null } : {}),
         resolution, reason,
