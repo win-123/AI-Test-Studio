@@ -126,7 +126,7 @@ function internalTypeName(declaration: JavaDeclarationInput, files: JavaAnalysis
     && item.range.endLine >= declaration.range.endLine)
   if (enclosingExecutable) return null
   const ownerInternalName = internalTypeName(owner, files)
-  return ownerInternalName ? ownerInternalName + '
+  return ownerInternalName ? ownerInternalName + String.fromCharCode(36) + declaration.name : null
 }
 
 function resolveKnownTypeInternalName(sourceName: string, files: JavaAnalysisFileInput[]): string | null {
