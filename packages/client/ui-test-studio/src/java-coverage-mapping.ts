@@ -21,6 +21,8 @@ export interface JavaDeclarationInput {
   ownerId: string | null
   qualifiedName: string
   signature: string | null
+  parameterTypes?: string[]
+  parameterTypesComplete?: boolean
   range: { startLine: number; endLine: number }
 }
 export interface JavaAnalysisFileInput {
@@ -117,12 +119,11 @@ function javaTypeDescriptor(type: string): string | null {
   return '['.repeat(dimensions) + base
 }
 
-function declarationParameters(signature: string | null): string[] | null {
-  if (!signature) return null
-  const open = signature.indexOf('(')
-  const close = signature.lastIndexOf(')')
-  if (open < 0 || close < open) return null
-  return splitParameters(signature.slice(open + 1, close))
+function declarationParameters(declaration: JavaDeclarationInput & { parameterTypes?: string[]; parameterTypesComplete?: boolean }): string[] | null {
+  // Use parser-owned parameter nodes, not a reconstructed display signature.
+  // An empty list is meaningful only when the backend explicitly marked it complete.
+  if (declaration.parameterTypesComplete !== true || !Array.isArray(declaration.parameterTypes)) return null
+  return declaration.parameterTypes.map(value => value.trim())
 }
 
 function methodCounter(method: CoverageMethodInput) {
@@ -171,7 +172,7 @@ export function mapJavaCoverageToDeclarations(
             : declaration.kind === 'methodDeclaration' && declaration.name === method.name)))
         const jacocoParameters = descriptorParameters(method.descriptor)
         const compatible = jacocoParameters === null ? [] : sameName.filter(declaration => {
-          const sourceParameters = declarationParameters(declaration.signature)
+          const sourceParameters = declarationParameters(declaration)
           if (!sourceParameters || sourceParameters.length !== jacocoParameters.length) return false
           const sourceDescriptors = sourceParameters.map(javaTypeDescriptor)
           return sourceDescriptors.every((value, index) => value !== null && value === jacocoParameters[index])
@@ -197,7 +198,10 @@ export function mapJavaCoverageToDeclarations(
         } else if (sameName.length === 1 && jacocoParameters === null) {
           reason = 'The JaCoCo JVM descriptor is malformed or unsupported.'
         } else if (sameName.length === 1) {
-          reason = 'The source parameter types cannot be proven equal to the JaCoCo JVM descriptor.'
+          const sourceParameters = declarationParameters(sameName[0]!)
+          reason = sourceParameters === null
+            ? 'The Java parser did not provide a complete parameter-type list for this declaration.'
+            : 'The source parameter types cannot be proven equal to the JaCoCo JVM descriptor.'
         } else {
           reason = 'No method or constructor declaration with this name exists in the matched class.'
         }
