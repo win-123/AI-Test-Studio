@@ -42,30 +42,6 @@ export function analyzeJavaFieldAccessResolutionDiagnostics(
   const types = declarations.filter(item => typeKinds.includes(item.kind))
   const sourceByTypeId = new Map(sources.flatMap(source =>
     source.declarations.filter(item => typeKinds.includes(item.kind)).map(item => [item.id, source] as const)))
-  const resolveType = (name: string, source: JavaParsedSource) => {
-    const normalized = name.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
-    const simple = normalized.split('.').pop()!
-    if (normalized.includes('.')) {
-      const exact = types.filter(item => item.qualifiedName === normalized)
-      return exact.length === 1 ? exact[0] : undefined
-    }
-    const explicit = source.imports.filter(item => !item.isStatic && !item.isWildcard
-      && item.name.split('.').pop() === simple)
-    if (explicit.length) {
-      const imported = new Set(explicit.map(item => item.name))
-      const matches = types.filter(item => imported.has(item.qualifiedName))
-      return imported.size === 1 && matches.length === 1 ? matches[0] : undefined
-    }
-    const samePackage = types.filter(item =>
-      item.qualifiedName === (source.packageName ? source.packageName + '.' : '') + simple)
-    if (samePackage.length) return samePackage.length === 1 ? samePackage[0] : undefined
-    const wildcard = source.imports.filter(item => !item.isStatic && item.isWildcard)
-      .map(item => item.name.replace(/\\.\\*$/, ''))
-    const onDemand = types.filter(item => wildcard.some(pkg => item.qualifiedName === pkg + '.' + simple))
-    if (onDemand.length) return onDemand.length === 1 ? onDemand[0] : undefined
-    const globallyUnique = types.filter(item => item.name === simple)
-    return globallyUnique.length === 1 ? globallyUnique[0] : undefined
-  }
   const output: JavaFieldAccessResolutionDiagnostic[] = []
   for (const source of sources) {
     for (const type of source.declarations.filter(item => typeKinds.includes(item.kind))) {
