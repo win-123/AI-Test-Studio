@@ -13,6 +13,10 @@ export interface JavaFieldNameDiagnostic {
   id: string
   sourcePath: string
   declarationId: string
+  /** Exact parser fact that produced this diagnostic, when available. */
+  accessId?: string
+  startOffset?: number
+  endOffset?: number
   fieldName: string
   receiverExpression: string
   reason: JavaFieldNameDiagnosticReason
@@ -61,10 +65,13 @@ export function analyzeJavaFieldNameDiagnostics(
 
   const diagnostics: JavaFieldNameDiagnostic[] = []
   const emit = (source: JavaParsedSource, declarationId: string, name: string, receiver: string,
-    reason: JavaFieldNameDiagnosticReason, candidates: string[] = [], confidence: 'candidate' | 'unresolved' = 'candidate') => {
+    reason: JavaFieldNameDiagnosticReason, candidates: string[] = [], confidence: 'candidate' | 'unresolved' = 'candidate',
+    access?: { id: string; startOffset: number; endOffset: number }) => {
     diagnostics.push({
-      id: declarationId + ':' + receiver + ':' + name + ':' + reason,
-      sourcePath: source.path, declarationId, fieldName: name,
+      id: declarationId + ':' + receiver + ':' + name + ':' + reason + ':' + (access?.id ?? 'unknown'),
+      sourcePath: source.path, declarationId,
+      ...(access ? { accessId: access.id, startOffset: access.startOffset, endOffset: access.endOffset } : {}),
+      fieldName: name,
       receiverExpression: receiver, reason, confidence,
       candidateFieldDeclarationIds: candidates.sort(),
     })
@@ -79,7 +86,7 @@ export function analyzeJavaFieldNameDiagnostics(
       if (!owner) {
         emit(source, fact.declarationId, fact.expression.split('.').pop() ?? fact.expression,
           fact.expression.includes('.') ? fact.expression.slice(0, fact.expression.lastIndexOf('.')) : 'this',
-          'unresolved-owner', [], 'unresolved')
+          'unresolved-owner', [], 'unresolved', fact)
         continue
       }
       const expression = fact.expression.trim()
@@ -92,13 +99,13 @@ export function analyzeJavaFieldNameDiagnostics(
       let current = owner
       if (receiver === 'super') {
         if (!owner.superClass) {
-          emit(source, fact.declarationId, fieldName, receiver, 'missing-field')
+          emit(source, fact.declarationId, fieldName, receiver, 'missing-field', [], 'candidate', fact)
           continue
         }
         const parentSource = sourceByTypeId.get(owner.id) ?? source
         const parent = resolveType(owner.superClass, parentSource)
         if (!parent) {
-          emit(source, fact.declarationId, fieldName, receiver, 'unresolved-inheritance', [], 'unresolved')
+          emit(source, fact.declarationId, fieldName, receiver, 'unresolved-inheritance', [], 'unresolved', fact)
           continue
         }
         current = parent
@@ -111,7 +118,7 @@ export function analyzeJavaFieldNameDiagnostics(
         const fields = declarations.filter(item =>
           item.kind === 'fieldDeclaration' && item.ownerId === current.id && item.name === fieldName)
         if (fields.length > 1) {
-          emit(source, fact.declarationId, fieldName, receiver, 'ambiguous-field', fields.map(item => item.id))
+          emit(source, fact.declarationId, fieldName, receiver, 'ambiguous-field', fields.map(item => item.id), 'candidate', fact)
           found = true
           break
         }
@@ -129,7 +136,7 @@ export function analyzeJavaFieldNameDiagnostics(
         }
         current = parent
       }
-      if (!found) emit(source, fact.declarationId, fieldName, receiver, 'missing-field')
+      if (!found) emit(source, fact.declarationId, fieldName, receiver, 'missing-field', [], 'candidate', fact)
     }
   }
 
@@ -141,8 +148,10 @@ export function analyzeJavaFieldNameDiagnostics(
     const access = accesses.find(candidate => candidate.fieldDeclarationId === item.fieldDeclarationId
       && candidate.sourcePath === item.sourcePath && candidate.fieldName === item.fieldName)
     if (!access) continue
-    emit(sources.find(source => source.path === item.sourcePath)!, access.declarationId,
-      item.fieldName, access.receiverExpression, 'inaccessible-field', [item.fieldDeclarationId])
+    const parsedSource = sources.find(source => source.path === item.sourcePath)!
+    const fact = (parsedSource.dataFlowFacts ?? []).find(candidate => candidate.id === access.id)
+    emit(parsedSource, access.declarationId, item.fieldName, access.receiverExpression,
+      'inaccessible-field', [item.fieldDeclarationId], 'candidate', fact)
   }
   return diagnostics
 }
