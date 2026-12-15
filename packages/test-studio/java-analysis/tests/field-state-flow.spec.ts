@@ -39,6 +39,7 @@ describe('traceJavaFieldStateFlows', () => {
       readerLine: 22,
       relation: 'write-to-read-candidate',
       confidence: 'candidate',
+      ordering: 'not-proven',
       evidence: 'same-owner-and-field-name',
       limitation: 'instance-identity-and-control-flow-unresolved',
     }])
@@ -100,6 +101,20 @@ describe('traceJavaFieldStateFlows', () => {
       objectInstanceId: 'new-service',
       evidence: 'same-local-allocation-site-and-field',
       limitation: 'aliasing-and-control-flow-unresolved',
+    })
+  })
+
+  it('does not imply write-before-read ordering from source position', () => {
+    const links = traceJavaFieldStateFlows([
+      access({ id: 'early-read', declarationId: 'reader', methodQualifiedName: 'OrderService.read', access: 'read', startLine: 4 }),
+      access({ id: 'later-write', declarationId: 'writer', methodQualifiedName: 'OrderService.write', access: 'write', startLine: 40 }),
+    ])
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({
+      id: 'later-write->early-read',
+      confidence: 'candidate',
+      ordering: 'not-proven',
+      limitation: 'instance-identity-and-control-flow-unresolved',
     })
   })
 
