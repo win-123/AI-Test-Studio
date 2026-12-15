@@ -286,7 +286,8 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
-  * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.\n * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
+  * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.
+ * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
  * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
  * Version 10 adds versioned, project-scoped API request assets.
@@ -315,7 +316,8 @@ export const apiTestStudioDomain = defineDomain({
     executions: domainTable<string, StoredRun>(executionRecordSchema),
     java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
-    api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),\n    api_asset_repair_journal: domainTable<string, StoredApiAssetRepairJournal>(apiAssetRepairJournalRecordSchema),
+    api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
+    api_asset_repair_journal: domainTable<string, StoredApiAssetRepairJournal>(apiAssetRepairJournalRecordSchema),
     api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
     api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
     api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
