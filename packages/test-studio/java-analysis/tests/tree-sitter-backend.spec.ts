@@ -822,7 +822,7 @@ describe('Explicit constructor invocation placement', () => {
     })])
   })
 
-  it('diagnoses delegation after an earlier constructor-body statement', () => {
+  it('preserves non-leading placement without assuming a Java source level', () => {
     const sourceText = 'class C extends B { C() { work(); super(); } }'
     const statementAt = sourceText.indexOf('work();')
     const statement = node('expression_statement', 'work();', statementAt, statementAt + 7)
@@ -833,12 +833,10 @@ describe('Explicit constructor invocation placement', () => {
     const invocation = node('explicit_constructor_invocation', 'super()', invocationAt, argsAt + 2,
       [target, args], { constructor: target, arguments: args })
     const parsed = parseConstructor(sourceText, [statement, invocation])
-    expect(parsed.diagnostics).toEqual([expect.objectContaining({
-      code: 'INVALID_CONSTRUCTOR_INVOCATION_POSITION',
-      range: expect.objectContaining({ startOffset: invocationAt }),
-    })])
+    expect(parsed.diagnostics).toEqual([])
     expect(parsed.callSites).toEqual([expect.objectContaining({
       kind: 'explicitConstructorInvocation', name: 'super',
+      constructorInvocationPosition: 'not-first',
     })])
   })
 })
