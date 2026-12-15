@@ -15,6 +15,7 @@ export interface JavaFieldStateFlow {
   readerLine: number
   relation: 'write-to-read-candidate'
   confidence: 'candidate'
+  ordering: 'not-proven'
   evidence: 'same-owner-and-field-name' | 'same-local-allocation-site-and-field'
   limitation: 'instance-identity-and-control-flow-unresolved' | 'aliasing-and-control-flow-unresolved'
 }
@@ -23,6 +24,8 @@ export interface JavaFieldStateFlow {
  * Correlate field reads/writes by owner+field. When a receiver was resolved to
  * one local allocation site, include that allocation-site ID in the grouping
  * key so separate local instances of the same class are not cross-linked.
+ * Relations deliberately carry no write-before-read guarantee: source offsets
+ * alone cannot establish runtime order across branches, loops, or threads.
  */
 export function traceJavaFieldStateFlows(
   accesses: readonly JavaFieldAccessFact[],
@@ -65,6 +68,7 @@ export function traceJavaFieldStateFlows(
           readerLine: reader.startLine,
           relation: 'write-to-read-candidate',
           confidence: 'candidate',
+          ordering: 'not-proven',
           evidence: instanceScoped ? 'same-local-allocation-site-and-field' : 'same-owner-and-field-name',
           limitation: instanceScoped ? 'aliasing-and-control-flow-unresolved' : 'instance-identity-and-control-flow-unresolved',
         })
