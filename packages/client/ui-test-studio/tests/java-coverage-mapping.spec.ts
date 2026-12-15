@@ -238,4 +238,61 @@ describe('JaCoCo source declaration mapping', () => {
     expect(result).toMatchObject({ status: 'matched', declaration: { id: 'refund-zero' } })
   })
 
+
+  it('resolves explicitly imported custom parameter types', () => {
+    const imported = {
+      ...file,
+      imports: [{ name: 'com.domain.Customer', isStatic: false, isWildcard: false }],
+      declarations: [owner, method('save-customer', 'save', 'save(Customer)', 70)],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/domain/Customer;)V'), [imported])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'save-customer' } })
+  })
+
+  it('resolves same-package types only when the type declaration is known', () => {
+    const customer = { id: 'customer-type', kind: 'classDeclaration', name: 'Customer',
+      ownerId: null, qualifiedName: 'com.example.Customer', signature: null,
+      range: { startLine: 1, endLine: 20 } }
+    const samePackage = { ...file, declarations: [owner, customer, method('save-customer', 'save', 'save(Customer)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/example/Customer;)V'), [samePackage])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'save-customer' } })
+  })
+
+  it('resolves a wildcard import only when analyzed types make it unique', () => {
+    const customer = { id: 'customer-type', kind: 'classDeclaration', name: 'Customer',
+      ownerId: null, qualifiedName: 'com.domain.Customer', signature: null,
+      range: { startLine: 1, endLine: 20 } }
+    const imported = { ...file, imports: [{ name: 'com.domain', isStatic: false, isWildcard: true }],
+      declarations: [owner, customer, method('save-customer', 'save', 'save(Customer)', 70)] }
+    const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/domain/Customer;)V'), [imported])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'save-customer' } })
+  })
+
+  it('does not guess between same simple names from multiple wildcard imports', () => {
+    const one = { id: 'customer-one', kind: 'classDeclaration', name: 'Customer',
+      ownerId: null, qualifiedName: 'com.one.Customer', signature: null, range: { startLine: 1, endLine: 20 } }
+    const two = { id: 'customer-two', kind: 'classDeclaration', name: 'Customer',
+      ownerId: null, qualifiedName: 'com.two.Customer', signature: null, range: { startLine: 1, endLine: 20 } }
+    const ambiguous = { ...file,
+      imports: [
+        { name: 'com.one', isStatic: false, isWildcard: true },
+        { name: 'com.two', isStatic: false, isWildcard: true },
+      ],
+      declarations: [owner, one, two, method('save-customer', 'save', 'save(Customer)', 70)],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('save', '(Lcom/one/Customer;)V'), [ambiguous])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+  })
+
+  it('erases nested generic arguments and preserves array dimensions in descriptors', () => {
+    const generic = { ...file, declarations: [owner,
+      method('save-list', 'save', 'save(java.util.List<Customer>[])', 70)] }
+    const imported = { ...generic,
+      imports: [{ name: 'java.util.List', isStatic: false, isWildcard: false },
+        { name: 'com.domain.Customer', isStatic: false, isWildcard: false }] }
+    const [result] = mapJavaCoverageToDeclarations(
+      coverage('save', '([Ljava/util/List;)V'), [imported])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'save-list' } })
+  })
+
 })
