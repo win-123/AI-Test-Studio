@@ -40,7 +40,7 @@ export function analyzeJavaFieldNameDiagnostics(
   const sourceByTypeId = new Map(sources.flatMap(source =>
     source.declarations.filter(item => typeKinds.includes(item.kind)).map(item => [item.id, source] as const)))
   const resolveType = (name: string, source: JavaParsedSource) => {
-    const normalized = name.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+    const normalized = name.trim().replace(/<.*$/, '').replace(/\[\]$/, '')
     const simple = normalized.split('.').pop()!
     if (normalized.includes('.')) {
       const matches = types.filter(item => item.qualifiedName === normalized)
@@ -57,7 +57,7 @@ export function analyzeJavaFieldNameDiagnostics(
       item.qualifiedName === (source.packageName ? source.packageName + '.' : '') + simple)
     if (samePackage.length) return samePackage.length === 1 ? samePackage[0] : undefined
     const wildcard = source.imports.filter(item => !item.isStatic && item.isWildcard)
-      .map(item => item.name.replace(/\\.\\*$/, ''))
+      .map(item => item.name.replace(/\.\*$/, ''))
     const imported = types.filter(item => wildcard.some(pkg => item.qualifiedName === pkg + '.' + simple))
     if (imported.length) return imported.length === 1 ? imported[0] : undefined
     const global = types.filter(item => item.name === simple)
@@ -95,7 +95,7 @@ export function analyzeJavaFieldNameDiagnostics(
       if (split <= 0) continue
       const receiver = expression.slice(0, split).trim()
       const fieldName = expression.slice(split + 1).trim()
-      if (!/^[A-Za-z_$][\\w$]*$/.test(fieldName) || !['this', 'super'].includes(receiver)) continue
+      if (!/^[A-Za-z_$][\w$]*$/.test(fieldName) || !['this', 'super'].includes(receiver)) continue
 
       let current = owner
       if (receiver === 'super') {
