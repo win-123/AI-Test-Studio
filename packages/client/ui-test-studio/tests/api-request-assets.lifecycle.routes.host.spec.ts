@@ -583,6 +583,13 @@ describe('API request asset lifecycle HTTP routes', () => {
     // The project itself survives; neither half of the failed import does.
     expect(afterRestart.status).toBe(200)
     expect((await afterRestart.json() as { assets: unknown[] }).assets).toEqual([])
+    for (const id of [assetId, 'api-history-request-second']) {
+      const historyAfterRestart = await reopened.call(
+        `/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${id}`, undefined, 'GET',
+      )
+      expect(historyAfterRestart.status).toBe(200)
+      expect((await historyAfterRestart.json() as { revisions: unknown[] }).revisions).toEqual([])
+    }
   })
 
 
