@@ -354,7 +354,7 @@ export function parseJavaSource(
         stopped = true;
         return;
       }
-      result.methodReferences.push({
+      result.methodReferences?.push({
         id: `${source.path}#methodReference:${node.name}:${node.range.startOffset}`,
         kind: node.referenceKind,
         callerDeclarationId: callerId,
