@@ -175,7 +175,7 @@ export function analyzeJavaFieldReferenceReads(
       sourceAllocationSiteId: write.sourceAllocationSiteId,
       objectIdentity: 'allocation-site-only',
       confidence: 'candidate',
-      evidence: 'unique-same-class-this-field-write-and-read',
+      evidence: 'unique-instance-field-declaration-write-and-read',
       limitations: [
         'enclosing-this-instance-identity-unresolved',
         'field-write-read-order-and-control-flow-unresolved',
