@@ -87,6 +87,13 @@ let recoverApiExecutionsOnce: (() => Promise<void>) | undefined
 type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord { return !!value && typeof value === 'object' && !Array.isArray(value) }
+type StoredJsonValue = NonNullable<StoredRun['apiWorkflowRequestSnapshots']>[number]['snapshot']
+function isStoredJsonValue(value: unknown): value is StoredJsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (Array.isArray(value)) return value.every(isStoredJsonValue)
+  return isRecord(value) && Object.values(value).every(isStoredJsonValue)
+}
 function redactText(body: string, knownSecrets: Iterable<string> = []): string {
   try {
     const parsed: unknown = JSON.parse(body)
@@ -954,7 +961,7 @@ export async function apply(ctx: Context): Promise<void> {
         },
         { table: api_workflow_assets, repairTable: 'workflow_assets', id: workflowId, value: parsedWorkflow.data },
       )
-      const restoreResult = await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => {
+      const restoreResult = await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
         const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
         if (repairBlock) return Promise.resolve(repairBlock)
         await persistApiAssetRevisionOperations(restoreOperations, (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
@@ -2198,7 +2205,7 @@ export async function apply(ctx: Context): Promise<void> {
       const selectedApiWorkflow = selectedApiWorkflowRevision?.status === 'available'
         ? selectedApiWorkflowRevision.snapshot as unknown as StoredApiWorkflowAsset
         : undefined
-      let selectedWorkflowRequestSnapshots: Array<{ id: string; version: number; snapshot: unknown }> = []
+      let selectedWorkflowRequestSnapshots: NonNullable<StoredRun['apiWorkflowRequestSnapshots']> = []
       if (selectedApiWorkflow) {
         if (JSON.stringify(value.steps) !== JSON.stringify(selectedApiWorkflow.steps)) return jsonError('Executed steps do not match the saved API workflow revision.', 409)
         const referenceSet = resolveApiWorkflowRequestReferencesForSteps(selectedApiWorkflow.requestAssetRefs, value.steps as ApiReplayStep[])
@@ -2209,7 +2216,7 @@ export async function apply(ctx: Context): Promise<void> {
             selectedApiWorkflow.projectId, ref.id, ref.version,
           )
           if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
-          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: sanitizeApiExecutionHistorySnapshot(revision.snapshot, knownSecrets) ?? (() => { throw new Error('A request snapshot contains unsupported or oversized data.') })() })
+          const safeSnapshot: unknown = sanitizeApiExecutionHistorySnapshot(revision.snapshot, knownSecrets)\n          if (!isStoredJsonValue(safeSnapshot)) throw new Error('A request snapshot contains unsupported or oversized data.')\n          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: safeSnapshot })
           const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
           if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
             return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
