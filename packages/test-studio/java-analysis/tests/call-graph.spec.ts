@@ -564,6 +564,52 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('selects the most-specific reference constructor for a null literal when hierarchy is known', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const objectType = { ...owner, id: 'Object#type', name: 'Object', qualifiedName: 'java.lang.Object', superClass: undefined };
+    const stringType = { ...owner, id: 'String#type', name: 'String', qualifiedName: 'java.lang.String', superClass: 'Object' };
+    const stringCtor = { ...caller, id: 'A#constructor:string', signature: 'A(String)', modifiers: ['public'] };
+    const objectCtor = { ...caller, id: 'A#constructor:object', signature: 'A(Object)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, stringCtor, objectCtor];
+    const library = { ...source(), path: 'src/Types.java', packageName: 'java.lang', declarations: [objectType, stringType], callSites: [] };
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-null', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['null'] }];
+    expect(buildJavaCallGraph([parsed, library]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: stringCtor.id, reason: 'this-constructor-delegation-match' });
+  });
+
+  it('keeps unrelated reference overloads ambiguous for a null literal', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const stringCtor = { ...caller, id: 'A#constructor:string', signature: 'A(String)', modifiers: ['public'] };
+    const integerCtor = { ...caller, id: 'A#constructor:integer', signature: 'A(Integer)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, stringCtor, integerCtor];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-null-ambiguous', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['null'] }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads' });
+  });
+
+  it('prefers fixed-arity constructors over variable-arity applicability', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const fixed = { ...caller, id: 'A#constructor:fixed', signature: 'A(String,String)', modifiers: ['public'] };
+    const variable = { ...caller, id: 'A#constructor:varargs', signature: 'A(String...)', parameterTypes: ['String...'], isVarargs: true, modifiers: ['public'] };
+    parsed.declarations = [owner, caller, fixed, variable];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-varargs-fixed', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 2, argumentTypes: ['java.lang.String', 'java.lang.String'] }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: fixed.id, reason: 'this-constructor-delegation-match' });
+  });
+
+  it('resolves expanded variable-arity constructor arguments', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const variable = { ...caller, id: 'A#constructor:varargs', signature: 'A(String...)', parameterTypes: ['String...'], isVarargs: true, modifiers: ['public'] };
+    parsed.declarations = [owner, caller, variable];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-varargs-expanded', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 2, argumentTypes: ['java.lang.String', 'java.lang.String'] }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: variable.id, reason: 'this-constructor-delegation-match' });
+  });
+
   it('rejects a private superclass constructor from a subclass', () => {
     const child = source();
     const childType = child.declarations[0]!;
