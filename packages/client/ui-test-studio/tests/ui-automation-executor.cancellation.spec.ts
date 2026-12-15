@@ -67,8 +67,8 @@ describe('Playwright cancellation evidence', () => {
     expect(result.passed).toBe(0)
     expect(result.failed).toBe(0)
     expect(result.events).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'step_cancelled', stepId: 'wait-for-page', index: 0 }),
-      expect.objectContaining({ type: 'run_finished', status: 'cancelled', total: 1, passed: 0, failed: 0 }),
+      expect.objectContaining({ type: 'step_cancelled', stepId: 'wait-for-page', index: 0, startedAt: expect.any(String), completedAt: expect.any(String), durationMs: expect.any(Number) }),
+      expect.objectContaining({ type: 'run_finished', status: 'cancelled', total: 1, passed: 0, failed: 0, cancelled: true, evidenceCount: 0 }),
     ]))
     expect(result.events.some(event => event.type === 'step_failed')).toBe(false)
     await rm(workspaceRoot, { recursive: true, force: true })
