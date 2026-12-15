@@ -889,21 +889,25 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => register('/api/test-studio/api-workflows', ['GET', 'POST', 'DELETE'], async request => {
     try {
       if (request.method === 'GET') {
-        const params = new URL(request.url).searchParams
-        const projectId = params.get('projectId')
-        const assetId = params.get('assetId')
-        if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
-        if (assetId) {
-          const asset = api_workflow_assets.get(assetId)
-          if (asset && asset.projectId !== projectId) return jsonError('API workflow was not found.', 404)
-          const revisions = [...api_workflow_asset_history.entries()].map(([, item]) => item)
-            .filter(item => item.projectId === projectId && item.assetId === assetId).sort((a, b) => b.version - a.version)
-          if (!asset && revisions.length === 0) return jsonError('API workflow history was not found.', 404)
-          return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
-        }
-        const workflows = [...api_workflow_assets.entries()].map(([, item]) => item)
-          .filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name))
-        return Response.json({ workflows }, { headers: { 'cache-control': 'no-store' } })
+        // Workflow reads share the same lock order as writes and also acquire
+        // the request-asset lock because workflow snapshots pin request revisions.
+        return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
+          const params = new URL(request.url).searchParams
+          const projectId = params.get('projectId')
+          const assetId = params.get('assetId')
+          if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
+          if (assetId) {
+            const asset = api_workflow_assets.get(assetId)
+            if (asset && asset.projectId !== projectId) return jsonError('API workflow was not found.', 404)
+            const revisions = [...api_workflow_asset_history.entries()].map(([, item]) => item)
+              .filter(item => item.projectId === projectId && item.assetId === assetId).sort((a, b) => b.version - a.version)
+            if (!asset && revisions.length === 0) return jsonError('API workflow history was not found.', 404)
+            return Response.json({ revisions }, { headers: { 'cache-control': 'no-store' } })
+          }
+          const workflows = [...api_workflow_assets.entries()].map(([, item]) => item)
+            .filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name))
+          return Response.json({ workflows }, { headers: { 'cache-control': 'no-store' } })
+        }))
       }
       const value = await readJson(request)
       if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
