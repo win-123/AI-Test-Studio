@@ -192,6 +192,9 @@ function matchesApiRequestAssetStep(step: ApiReplayStep, asset: { request: unkno
 }
 
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
+function apiAssetRepairBlockResponse(projectId: string): Response | null {
+  return apiAssetRepairJournalUnavailableProjects.has(projectId) ? jsonError("API request asset mutations are blocked because an incomplete rollback could not be durably recorded. Keep this Host process running and manually reconcile this project's current assets and revision history before retrying; restarting would discard the in-memory safety block.", 503) : null
+}
 
 function uiAssetIdentity(asset: { assetId?: string | undefined; id: string }): string { return asset.assetId ?? asset.id }
 
@@ -447,6 +450,8 @@ export async function apply(ctx: Context): Promise<void> {
         return jsonError('API request asset mutations are blocked because an incomplete rollback could not be durably recorded. Keep this Host process running and manually reconcile this project's current assets and revision history before retrying; restarting would discard the in-memory safety block.', 503)
       }
       return await withApiRequestAssetMutationLock(async () => {
+      const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
+      if (repairBlock) return repairBlock
       if (request.method === 'DELETE') {
         if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
         if (!Number.isInteger(value.expectedVersion) || Number(value.expectedVersion) < 1) {
@@ -626,6 +631,8 @@ export async function apply(ctx: Context): Promise<void> {
       // Resolve the immutable source and publish its independent draft under the
       // same queue used by request-asset reads, imports, deletes and history writes.
       return await withApiRequestAssetMutationLock(async () => {
+        const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
+        if (repairBlock) return repairBlock
         const sourceResolution = resolveApiRequestAssetRevision(
           [...api_request_asset_history.entries()].map(([, item]) => item),
           value.projectId, value.assetId, Number(value.version),
@@ -863,7 +870,12 @@ export async function apply(ctx: Context): Promise<void> {
         },
         { table: api_workflow_assets, id: workflowId, value: parsedWorkflow.data },
       )
-      await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => persistApiAssetRevisionOperations(restoreOperations)))
+      const restoreResult = await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => {
+        const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
+        if (repairBlock) return Promise.resolve(repairBlock)
+        return persistApiAssetRevisionOperations(restoreOperations)
+      }))
+      if (restoreResult instanceof Response) return restoreResult
       return Response.json({
         workflow: parsedWorkflow.data,
         restoredFrom: { assetId: value.assetId, version: value.version },
@@ -897,10 +909,16 @@ export async function apply(ctx: Context): Promise<void> {
         if (typeof value.id !== 'string') return jsonError('API workflow asset id is required.')
         const current = api_workflow_assets.get(value.id)
         if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
-        await withApiWorkflowRestoreMutationLock(() => api_workflow_assets.delete(current.id))
-        return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+        return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
+          const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
+          if (repairBlock) return repairBlock
+          await api_workflow_assets.delete(current.id)
+          return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
+        }))
       }
       return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
+      const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
+      if (repairBlock) return repairBlock
       if (!Number.isInteger(value.expectedVersion) || Number(value.expectedVersion) < 0) {
         return jsonError('A non-negative expectedVersion is required to save an API workflow.')
       }
