@@ -597,6 +597,60 @@ describe('extractJavaFieldAccessFacts', () => {
     }])
   })
 
+
+  it('resolves a hidden field against the receiver compile-time type, not allocation type', () => {
+    const base: JavaParsedSource = {
+      path: 'src/BaseService.java', parser: source.parser, packageName: 'com.acme', imports: [],
+      declarations: [
+        { id: 'base-service', kind: 'classDeclaration', name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'base-status', kind: 'fieldDeclaration', name: 'status', ownerId: 'base-service',
+          qualifiedName: 'com.acme.BaseService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
+      ],
+      callSites: [], diagnostics: [],
+    }
+    const child: JavaParsedSource = {
+      ...source,
+      dataFlowFacts: [{
+        id: 'base-typed-status', declarationId: 'method-update', kind: 'field-access',
+        syntaxType: 'field_access', expression: 'service.status',
+        range: { startOffset: 90, endOffset: 104, startLine: 8, endLine: 8 },
+      }],
+      declarations: [...source.declarations,
+        { id: 'child-service', kind: 'classDeclaration', name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          superClass: 'BaseService',
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 } },
+        { id: 'child-status', kind: 'fieldDeclaration', name: 'status', ownerId: 'child-service',
+          qualifiedName: 'com.acme.ChildService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 220, endOffset: 230, startLine: 15, endLine: 15 } },
+      ],
+    }
+    const instances = [{
+      id: 'base-typed-child-instance', variableName: 'service', declaredType: 'BaseService',
+      allocatedType: 'ChildService', creationCallSiteId: 'new-child',
+      declarationId: 'method-update', methodName: 'update', sourcePath: source.path,
+      startOffset: 30, endOffset: 200, startLine: 4, endLine: 4,
+      bindingKind: 'allocation' as const,
+      confidence: 'resolved-local-constructor-binding' as const,
+      evidence: 'typed-variable-declarator-contains-object-creation' as const,
+    }]
+    expect(extractJavaFieldAccessFacts([child, base], instances)).toMatchObject([{
+      id: 'base-typed-status',
+      receiverType: 'com.acme.BaseService',
+      ownerQualifiedName: 'com.acme.BaseService',
+      fieldDeclarationId: 'base-status',
+      objectInstanceId: 'new-child',
+      confidence: 'resolved-local-allocation-site',
+    }])
+  })
+
   it('does not claim a receiver type for an arbitrary object expression', () => {
     const external = {
       ...source,
