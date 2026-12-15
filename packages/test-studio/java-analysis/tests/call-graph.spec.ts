@@ -544,7 +544,7 @@ describe('Java source-local call graph', () => {
     });
   });
 
-  it('keeps primitive overloads ambiguous when widening candidates have no unique best match', () => {
+  it('selects the nearest primitive widening conversion', () => {
     const parsed = source();
     const type = parsed.declarations[0]!;
     const caller = {
@@ -560,7 +560,7 @@ describe('Java source-local call graph', () => {
       constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['short'],
     }];
     expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({
-      resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads',
+      resolution: 'resolved', targetId: longCtor.id, reason: 'this-constructor-delegation-match',
     });
   });
 
