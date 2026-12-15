@@ -38,7 +38,7 @@ import { handleJavaTestDraftExportRequest } from './java-test-draft-export-host.
 import { handleJavaTestDraftGenerationRequest } from './java-test-draft-generation-host.js'
 import { createAsyncMutationLock, hasUnavailableSecretReference, redactKnownSecretValues } from './secret-protection.js'
 import { getEvidenceOpenFlags, readBoundedEvidence } from './evidence-file.js'
-import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, executionRecordSchema, containsSecretReference } from './domain-store.js'
+import { apiTestStudioDomain, apiRequestAssetRecordSchema, apiWorkflowAssetRecordSchema, apiTestFindingRecordSchema, apiImportBatchReceiptSchema, executionRecordSchema, containsSecretReference } from './domain-store.js'
 import { projectRecordSchema, requirementRecordSchema, scenarioRecordSchema } from './domain-store.js'
 import type { StoredApiRequestAsset, StoredApiWorkflowAsset, StoredEnvironment, StoredProject, StoredRun, StoredSecret, StoredScenario } from './domain-store.js'
 import { detectPerformanceRuntimes, generateJMeterPlan, generateK6Script, runPerformanceProcess } from '@ai-test-studio/performance-engine'
@@ -191,6 +191,16 @@ function matchesApiRequestAssetStep(step: ApiReplayStep, asset: { request: unkno
   return step.expectedStatus === expectedStatus
 }
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return '{' + Object.keys(record).sort().filter(key => record[key] !== undefined)
+      .map(key => JSON.stringify(key) + ':' + canonicalJson(record[key])).join(',') + '}'
+  }
+  return JSON.stringify(value)
+}
+
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
 function apiAssetRepairBlockResponse(projectId: string): Response | null {
   return apiAssetRepairJournalUnavailableProjects.has(projectId) ? jsonError("API request asset mutations are blocked because an incomplete rollback could not be durably recorded. Keep this Host process running and manually reconcile this project's current assets and revision history before retrying; restarting would discard the in-memory safety block.", 503) : null
@@ -223,6 +233,7 @@ export async function apply(ctx: Context): Promise<void> {
   const api_request_assets = domain.table('api_request_assets')
   const api_request_asset_history = domain.table('api_request_asset_history')
   const api_asset_repair_journal = domain.table('api_asset_repair_journal')
+  const api_import_batches = domain.table('api_import_batches')
   const api_workflow_assets = domain.table('api_workflow_assets')
   const api_workflow_asset_history = domain.table('api_workflow_asset_history')
   const api_test_findings = domain.table('api_test_findings')
@@ -274,7 +285,8 @@ export async function apply(ctx: Context): Promise<void> {
     for (const operation of [...entry.operations].reverse()) {
       const table = operation.table === 'assets' ? api_request_assets
         : operation.table === 'history' ? api_request_asset_history
-          : operation.table === 'workflow_assets' ? api_workflow_assets : api_workflow_asset_history
+          : operation.table === 'workflow_assets' ? api_workflow_assets
+            : operation.table === 'workflow_history' ? api_workflow_asset_history : api_import_batches
       if (operation.existed) await table.put(operation.id, operation.previous as never)
       else await table.delete(operation.id)
     }
@@ -477,6 +489,33 @@ export async function apply(ctx: Context): Promise<void> {
       return await withApiRequestAssetMutationLock(async () => {
       const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
       if (repairBlock) return repairBlock
+      let batchReceiptId: string | undefined
+      let batchDigest: string | undefined
+      if (request.method === 'POST' && value.batchId !== undefined) {
+        if (typeof value.batchId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(value.batchId)) {
+          return jsonError('batchId must be a 1–128 character idempotency key.')
+        }
+        const { batchId, ...payload } = value
+        batchDigest = createHash('sha256').update(canonicalJson(payload)).digest('hex')
+        batchReceiptId = 'api-import-' + createHash('sha256')
+          .update(String(value.projectId) + '\\0' + batchId).digest('hex')
+        const existingReceipt = api_import_batches.get(batchReceiptId)
+        if (existingReceipt) {
+          if (existingReceipt.projectId !== value.projectId || existingReceipt.batchId !== batchId
+            || existingReceipt.payloadDigest !== batchDigest) {
+            return jsonError('This batchId was already used with different import content.', 409)
+          }
+          const replayed = existingReceipt.results.map(result => {
+            const matches = [...api_request_asset_history.entries()].map(([, item]) => item)
+              .filter(item => item.projectId === value.projectId && item.assetId === result.assetId && item.version === result.version)
+            return matches.length === 1 ? matches[0].snapshot : undefined
+          })
+          if (replayed.some(item => item === undefined)) {
+            return jsonError('The committed import batch receipt exists but its immutable result snapshots are unavailable or ambiguous.', 409)
+          }
+          return Response.json({ assets: replayed }, { headers: { 'cache-control': 'no-store' } })
+        }
+      }
       if (request.method === 'DELETE') {
         if (typeof value.id !== 'string') return jsonError('API request asset id is required.')
         if (!Number.isInteger(value.expectedVersion) || Number(value.expectedVersion) < 1) {
@@ -630,11 +669,30 @@ export async function apply(ctx: Context): Promise<void> {
           },
         }
       })
+      const additionalOperations: ApiAssetRevisionOperation[] = []
+      if (batchReceiptId && batchDigest) {
+        const parsedReceipt = apiImportBatchReceiptSchema.safeParse({
+          id: batchReceiptId,
+          projectId: value.projectId,
+          batchId: value.batchId,
+          payloadDigest: batchDigest,
+          results: saved.map(item => ({ assetId: item.id, version: item.version })),
+          createdAt: now,
+        })
+        if (!parsedReceipt.success) return jsonError('The API import batch receipt failed durable validation.')
+        additionalOperations.push({
+          table: api_import_batches,
+          repairTable: 'import_batches',
+          id: batchReceiptId,
+          value: parsedReceipt.data,
+        })
+      }
       await persistApiAssetRevisionBatch(
         revisionWrites,
         api_request_assets,
         api_request_asset_history,
         (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error),
+        additionalOperations,
       )
       return Response.json({ assets: saved }, { headers: { 'cache-control': 'no-store' } })
       })
