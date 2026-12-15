@@ -126,7 +126,243 @@ function internalTypeName(declaration: JavaDeclarationInput, files: JavaAnalysis
     && item.range.endLine >= declaration.range.endLine)
   if (enclosingExecutable) return null
   const ownerInternalName = internalTypeName(owner, files)
-  return ownerInternalName ? `${ownerInternalName}${declaration.name}` : null
+  return ownerInternalName ? ownerInternalName + '
+}
+
+function resolveKnownTypeInternalName(sourceName: string, files: JavaAnalysisFileInput[]): string | null {
+  const candidates = files.flatMap(file => file.declarations.filter(declaration =>
+    ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(declaration.kind)
+    && declaration.qualifiedName === sourceName))
+  if (candidates.length !== 1) return null
+  return internalTypeName(candidates[0]!, files)
+}
+function javaTypeDescriptor(
+  type: string,
+  file: JavaAnalysisFileInput,
+  allFiles: JavaAnalysisFileInput[],
+): string | null {
+  let value = type.trim().replace(/\s+/g, '')
+  let dimensions = 0
+  if (value.endsWith('...')) { value = value.slice(0, -3); dimensions += 1 }
+  while (value.endsWith('[]')) { value = value.slice(0, -2); dimensions += 1 }
+  // Erase generic arguments while validating balanced delimiters.
+  let erased = ''
+  let depth = 0
+  for (const char of value) {
+    if (char === '<') { depth += 1; continue }
+    if (char === '>') { depth -= 1; if (depth < 0) return null; continue }
+    if (depth === 0) erased += char
+  }
+  if (depth !== 0 || !erased) return null
+  value = erased
+  let base = PRIMITIVES[value]
+  if (!base) {
+    if (!value.includes('.')) {
+      if (JAVA_LANG.has(value)) value = `java.lang.${value}`
+      else {
+        const explicit = (file.imports ?? [])
+          .filter(item => !item.isStatic && !item.isWildcard && item.name.split('.').at(-1) === value)
+          .map(item => item.name)
+        const knownTypes = allFiles.flatMap(candidate => candidate.declarations
+          .filter(item => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(item.kind))
+          .map(item => item.qualifiedName))
+        const samePackage = file.packageName ? `${file.packageName}.${value}` : value
+        const wildcard = (file.imports ?? [])
+          .filter(item => !item.isStatic && item.isWildcard)
+          .map(item => `${item.name}.${value}`)
+          .filter(candidate => knownTypes.includes(candidate))
+        const candidates = [...new Set([
+          ...explicit,
+          ...(knownTypes.includes(samePackage) ? [samePackage] : []),
+          ...wildcard,
+        ])]
+        if (candidates.length !== 1) return null
+        value = candidates[0]!
+      }
+    }
+    if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value)) return null
+    const knownInternalName = value.includes('.') ? resolveKnownTypeInternalName(value, allFiles) : null
+    base = `L${knownInternalName ?? value.replaceAll('.', '/')};`
+  }
+  return '['.repeat(dimensions) + base
+}
+
+function declarationParameters(declaration: JavaDeclarationInput & { parameterTypes?: string[]; parameterTypesComplete?: boolean }): string[] | null {
+  // Use parser-owned parameter nodes, not a reconstructed display signature.
+  // An empty list is meaningful only when the backend explicitly marked it complete.
+  if (declaration.parameterTypesComplete !== true || !Array.isArray(declaration.parameterTypes)) return null
+  return declaration.parameterTypes.map(value => value.trim())
+}
+
+function methodCounter(method: CoverageMethodInput) {
+  if (!Array.isArray(method.counters)) return null
+  const counters = method.counters.filter(counter => counter?.type === 'METHOD')
+  if (counters.length !== 1) return null
+  const counter = counters[0]!
+  return isValidJavaCoverageCounter(counter) ? counter : null
+}
+
+/**
+ * Correlate JaCoCo JVM method identities with parsed Java declarations.
+ * A method is matched only when owner, name, and every parameter descriptor
+ * can be proven equal. Unknown custom simple type names are never guessed.
+ */
+export function mapJavaCoverageToDeclarations(
+  report: CoverageReportInput,
+  files: JavaAnalysisFileInput[],
+): JavaCoverageMappingEntry[] {
+  const declarations = files.flatMap(file => file.declarations)
+  const output: JavaCoverageMappingEntry[] = []
+
+  for (const pkg of report.packages) {
+    for (const coverageClass of pkg.classes) {
+      const expectedClass = normalizeClassName(coverageClass.name)
+      // JaCoCo's SourceFile attribute is part of the class-to-source identity.
+      // Several types may legitimately share one source file, but a type parsed
+      // from a different file must never be selected solely by its FQCN.
+      const classCandidates = files
+        .filter(file => !coverageClass.sourceFile
+          || sourceBasename(file.path) === sourceBasename(coverageClass.sourceFile))
+        .flatMap(file => file.declarations.filter(declaration =>
+          ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(declaration.kind)
+          && normalizeClassName(declaration.qualifiedName) === expectedClass))
+      for (const method of coverageClass.methods) {
+        const methodName = method.name === '<init>'
+          ? classCandidates.length === 1 ? classCandidates[0]!.name : '<init>'
+          : method.name
+        const ownerCandidates = classCandidates.length === 1
+          ? [classCandidates[0]!]
+          : []
+        const sameName = ownerCandidates.flatMap(owner => declarations.filter(declaration =>
+          declaration.ownerId === owner.id
+          && (method.name === '<init>'
+            ? declaration.kind === 'constructorDeclaration' && declaration.name === owner.name
+            : declaration.kind === 'methodDeclaration' && declaration.name === method.name)))
+        const jacocoParameters = descriptorParameters(method.descriptor)
+        const compatible = jacocoParameters === null ? [] : sameName.filter(declaration => {
+          const sourceParameters = declarationParameters(declaration)
+          if (!sourceParameters || sourceParameters.length !== jacocoParameters.length) return false
+          const declarationFile = files.find(file => file.declarations.some(item => item.id === declaration.id))
+          if (!declarationFile) return false
+          const sourceDescriptors = sourceParameters.map(type => javaTypeDescriptor(type, declarationFile, files))
+          return sourceDescriptors.every((value, index) => value !== null && value === jacocoParameters[index])
+        })
+        let status: JavaCoverageMappingEntry['status'] = 'unmatched'
+        let reason = 'No exact class and method declaration match was found.'
+        let declaration: JavaDeclarationInput | null = null
+        if (classCandidates.length > 1) {
+          status = 'ambiguous'
+          reason = 'More than one source type has the same fully qualified name.'
+        } else if (classCandidates.length === 0) {
+          reason = 'The JaCoCo class has no matching parsed Java type declaration.'
+        } else if (compatible.length === 1) {
+          status = 'matched'
+          reason = 'Class, method name, and JVM parameter descriptor match uniquely.'
+          declaration = compatible[0]!
+        } else if (compatible.length > 1) {
+          status = 'ambiguous'
+          reason = 'Multiple source declarations match this JaCoCo method identity.'
+        } else if (sameName.length > 1) {
+          status = 'ambiguous'
+          reason = 'Overloaded source methods cannot be disambiguated by the available descriptor evidence.'
+        } else if (sameName.length === 1 && jacocoParameters === null) {
+          reason = 'The JaCoCo JVM descriptor is malformed or unsupported.'
+        } else if (sameName.length === 1) {
+          const sourceParameters = declarationParameters(sameName[0]!)
+          reason = sourceParameters === null
+            ? 'The Java parser did not provide a complete parameter-type list for this declaration.'
+            : 'The source parameter types cannot be proven equal to the JaCoCo JVM descriptor.'
+        } else {
+          reason = 'No method or constructor declaration with this name exists in the matched class.'
+        }
+        output.push({
+          id: `${coverageClass.name}#${method.name}${method.descriptor}#${method.firstLine ?? ''}`,
+          className: expectedClass,
+          classId: typeof coverageClass.classId === 'string' ? coverageClass.classId : null,
+          methodName,
+          descriptor: method.descriptor,
+          firstLine: method.firstLine,
+          status,
+          reason,
+          declaration,
+          candidates: status === 'ambiguous' ? sameName : [],
+          methodCounter: methodCounter(method),
+        })
+      }
+    }
+  }
+  return output
+}
+
+
+export interface UncoveredLineInput {
+  className: string | null
+  sourceFile: string
+  line: number
+}
+export interface UncoveredLineMapping {
+  id: string
+  sourcePath: string | null
+  sourceFile?: string
+  line: number
+  status: 'matched' | 'ambiguous' | 'unmatched'
+  declaration: JavaDeclarationInput | null
+  candidates: JavaDeclarationInput[]
+  reason: string
+}
+function sourceBasename(value: string): string {
+  return value.replaceAll('\\', '/').split('/').at(-1) ?? value
+}
+
+/** Resolve JaCoCo uncovered source lines to a single method declaration only when evidence is unique. */
+export function mapUncoveredJavaLinesToDeclarations(
+  lines: UncoveredLineInput[],
+  files: JavaAnalysisFileInput[],
+): UncoveredLineMapping[] {
+  const typeKinds = new Set(['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'])
+  const methodKinds = new Set(['methodDeclaration', 'constructorDeclaration'])
+  return lines.map((item, index) => {
+    const matchingFiles = files.filter(file => {
+      if (sourceBasename(file.path) !== sourceBasename(item.sourceFile)) return false
+      if (!item.className) return true
+      const expected = normalizeClassName(item.className)
+      return file.declarations.some(declaration => typeKinds.has(declaration.kind)
+        && normalizeClassName(declaration.qualifiedName) === expected)
+    })
+    const sourcePath = matchingFiles.length === 1 ? matchingFiles[0]!.path : null
+    const declarations = matchingFiles.flatMap(file => {
+      const matchedTypeIds = item.className
+        ? file.declarations.filter(declaration => typeKinds.has(declaration.kind)
+          && normalizeClassName(declaration.qualifiedName) === normalizeClassName(item.className!))
+          .map(declaration => declaration.id)
+        : null
+      return file.declarations.filter(declaration =>
+        methodKinds.has(declaration.kind)
+        && (matchedTypeIds === null || matchedTypeIds.includes(declaration.ownerId ?? ''))
+        && declaration.range.startLine <= item.line
+        && declaration.range.endLine >= item.line)
+    })
+    if (matchingFiles.length > 1) {
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath: null, line: item.line,
+        status: 'ambiguous', sourceFile: item.sourceFile, declaration: null, candidates: declarations,
+        reason: '多个已分析源码文件符合 JaCoCo 类名 / 源文件证据，无法唯一定位。' }
+    }
+    if (declarations.length === 1) {
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath: matchingFiles[0]!.path, line: item.line,
+        status: 'matched', declaration: declarations[0]!, candidates: [],
+        reason: '源码文件、类名和方法行范围唯一匹配。' }
+    }
+    if (declarations.length > 1) {
+      return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath, sourceFile: item.sourceFile, line: item.line,
+        status: 'ambiguous', declaration: null, candidates: declarations,
+        reason: '该源码行落入多个方法声明范围，未猜测归属。' }
+    }
+    return { id: `${item.className ?? item.sourceFile}:${item.line}:${index}`, sourcePath, line: item.line,
+      status: 'unmatched', declaration: null, candidates: [],
+      reason: matchingFiles.length === 0 ? '没有唯一匹配的已分析源码文件。' : '该行未落入已解析的方法或构造器范围。' }
+  })
+}
+ + declaration.name : null
 }
 
 function resolveKnownTypeInternalName(sourceName: string, files: JavaAnalysisFileInput[]): string | null {
