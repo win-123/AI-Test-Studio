@@ -61,16 +61,21 @@ export function traceJavaObjectInstanceFacts(
     const allocated = resolveType(allocatedName, source)
     const declared = resolveType(declaredName, source)
     if (!allocated || !declared) return false
+    const pending = [allocated]
     const visited = new Set<string>()
-    let current = allocated
-    while (!visited.has(current.id)) {
+    while (pending.length > 0) {
+      const current = pending.shift()!
       if (current.id === declared.id) return true
+      if (visited.has(current.id)) continue
       visited.add(current.id)
-      if (!current.superClass) return false
       const currentSource = sourceByTypeId.get(current.id) ?? source
-      const parent = resolveType(current.superClass, currentSource)
-      if (!parent) return false
-      current = parent
+      const relatedNames = [...(current.superClass ? [current.superClass] : []), ...(current.interfaces ?? [])]
+      for (const relatedName of relatedNames) {
+        const related = resolveType(relatedName, currentSource)
+        // An unresolved edge cannot prove assignability. Other independently
+        // resolved edges may still establish the requested target type.
+        if (related && !visited.has(related.id)) pending.push(related)
+      }
     }
     return false
   }
