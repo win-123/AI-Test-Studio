@@ -537,4 +537,38 @@ describe('traceJavaObjectInstanceFacts', () => {
     // local and a nested shadow. Neither allocation nor a later alias is proven.
     expect(traceJavaObjectInstanceFacts([shadowedLocal])).toEqual([])
   })
+  it('does not use runtime allocation type to prove an invalid narrowing alias', () => {
+    const narrowingAlias = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'base-service', kind: 'classDeclaration' as const, name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+        },
+        {
+          id: 'child-service', kind: 'classDeclaration' as const, name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          superClass: 'BaseService',
+          range: { startOffset: 310, endOffset: 400, startLine: 21, endLine: 27 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'ChildService' }],
+      dataFlowFacts: [
+        { ...source.dataFlowFacts![0]!, expression: 'service = new ChildService()', declaredType: 'BaseService' },
+        {
+          id: 'child-copy-declarator', declarationId: 'handle-method', kind: 'variable-declaration' as const,
+          syntaxType: 'variable_declarator', expression: 'copy = service', declaredType: 'ChildService',
+          range: { startOffset: 110, endOffset: 124, startLine: 7, endLine: 7 },
+        },
+      ],
+    }
+
+    expect(traceJavaObjectInstanceFacts([narrowingAlias])).toMatchObject([
+      { variableName: 'service', declaredType: 'BaseService', allocatedType: 'ChildService', bindingKind: 'allocation' },
+    ])
+    expect(traceJavaObjectInstanceFacts([narrowingAlias]).some(item => item.variableName === 'copy')).toBe(false)
+  })
 })
