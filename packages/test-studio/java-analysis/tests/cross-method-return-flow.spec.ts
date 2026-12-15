@@ -59,6 +59,19 @@ describe('traceJavaCrossMethodReturnFlows', () => {
     expect(traceJavaCrossMethodReturnFlows([], [call], relations)).toEqual([])
   })
 
+  it('does not associate a return with an assignment containing multiple same-name calls', () => {
+    const multipleCalls = {
+      ...relations[0]!,
+      expression: 'service.load(request.id()) + cache.load(request.id())',
+    }
+    expect(traceJavaCrossMethodReturnFlows([flow], [call], [multipleCalls, relations[1]!])).toEqual([])
+  })
+
+  it('does not match a method name that only appears as part of a longer identifier', () => {
+    const longerName = { ...relations[0]!, expression: 'service.preload(request.id())' }
+    expect(traceJavaCrossMethodReturnFlows([flow], [call], [longerName, relations[1]!])).toEqual([])
+  })
+
   it('preserves candidate confidence without upgrading it to resolved', () => {
     const candidate = { ...flow, confidence: 'candidate' as const }
     expect(traceJavaCrossMethodReturnFlows([candidate], [call], relations)[0]?.confidence).toBe('candidate')
