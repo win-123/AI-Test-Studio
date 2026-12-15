@@ -1125,7 +1125,7 @@ describe('Java source-local call graph', () => {
     expect(graph.edges[0]).toMatchObject({
       dispatchScope: 'selected-sources',
       dispatchComplete: false,
-      dispatchTargetIds: [leafMethod.id],
+      dispatchTargetIds: [parsed.declarations[2]!.id, leafMethod.id],
     });
     expect(graph.edges[0]?.dispatchTargetIds).not.toContain(abstractMiddleMethod.id);
   });
