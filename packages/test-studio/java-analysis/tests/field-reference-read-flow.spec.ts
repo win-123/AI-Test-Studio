@@ -362,6 +362,55 @@ describe('analyzeJavaFieldReferenceReads', () => {
     }])
   })
 
+
+  it('does not create a read link for a private inherited field accessed from a subclass', () => {
+    const parent: JavaParsedSource = {
+      ...source(['private']),
+      path: 'src/BaseService.java',
+      declarations: [
+        { id: 'base-class', kind: 'classDeclaration', name: 'BaseService', ownerId: null,
+          qualifiedName: 'com.acme.BaseService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'base-field', kind: 'fieldDeclaration', name: 'auditService', ownerId: 'base-class',
+          qualifiedName: 'com.acme.BaseService.auditService', signature: null, type: 'AuditService',
+          modifiers: ['private'], annotations: [], isStatic: false, isAbstract: false,
+          isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 30, startLine: 2, endLine: 2 } },
+      ],
+    }
+    const child: JavaParsedSource = {
+      ...source(),
+      declarations: [
+        { id: 'child-class', kind: 'classDeclaration', name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          superClass: 'BaseService',
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'child-read', kind: 'methodDeclaration', name: 'inspect', ownerId: 'child-class',
+          qualifiedName: 'com.acme.ChildService.inspect', signature: '()', type: 'void',
+          modifiers: [], annotations: [], isStatic: false, isAbstract: false, isDefault: false,
+          isVarargs: false,
+          range: { startOffset: 30, endOffset: 80, startLine: 3, endLine: 6 } },
+      ],
+    }
+    const result = analyzeJavaFieldReferenceReads([parent, child], [
+      write({ fieldDeclarationId: 'base-field', ownerQualifiedName: 'com.acme.BaseService' }),
+    ], [read({
+      id: 'private-inherited-read', sourcePath: child.path, declarationId: 'child-read',
+      ownerQualifiedName: 'com.acme.BaseService', fieldDeclarationId: 'base-field',
+      receiverExpression: 'this',
+    })])
+    expect(result.links).toEqual([])
+    expect(result.unresolved).toMatchObject([{
+      readId: 'private-inherited-read',
+      fieldDeclarationId: 'base-field',
+      reason: 'inaccessible-field',
+      confidence: 'unresolved',
+    }])
+  })
+
+
   it('reports static field reads as unsupported', () => {
     const result = analyzeJavaFieldReferenceReads([source(['static'])], [write()], [read()])
     expect(result.unresolved).toMatchObject([{
