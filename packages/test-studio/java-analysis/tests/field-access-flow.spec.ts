@@ -133,6 +133,91 @@ describe('extractJavaFieldAccessFacts', () => {
     }])
   })
 
+
+  it('resolves an implicit inherited field to its declaring superclass across source files', () => {
+    const base: JavaParsedSource = {
+      path: 'src/BaseOrderService.java', parser: source.parser, packageName: 'com.acme', imports: [],
+      declarations: [
+        { id: 'class-base', kind: 'classDeclaration', name: 'BaseOrderService', ownerId: null,
+          qualifiedName: 'com.acme.BaseOrderService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'field-base-status', kind: 'fieldDeclaration', name: 'status', ownerId: 'class-base',
+          qualifiedName: 'com.acme.BaseOrderService.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
+      ],
+      callSites: [], diagnostics: [],
+    }
+    const child: JavaParsedSource = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'class-order'
+        ? { ...item, superClass: 'BaseOrderService', superTypes: ['BaseOrderService'] } : item),
+      dataFlowFacts: [{
+        id: 'inherited-status-read', declarationId: 'method-update', kind: 'identifier-candidate',
+        syntaxType: 'identifier', expression: 'status',
+        range: { startOffset: 70, endOffset: 76, startLine: 7, endLine: 7 },
+      }],
+    }
+    expect(extractJavaFieldAccessFacts([base, child])).toMatchObject([{
+      id: 'inherited-status-read',
+      ownerQualifiedName: 'com.acme.BaseOrderService',
+      receiverExpression: 'this (implicit)',
+      fieldName: 'status',
+      access: 'read',
+      confidence: 'syntax-only',
+      evidence: 'tree-sitter-implicit-field-identifier',
+    }])
+  })
+
+  it('prefers a subclass field when it shadows a superclass field', () => {
+    const inherited = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'class-order'
+        ? { ...item, superClass: 'BaseOrderService' } : item),
+      dataFlowFacts: [{
+        id: 'shadowed-status-read', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+        syntaxType: 'identifier', expression: 'status',
+        range: { startOffset: 70, endOffset: 76, startLine: 7, endLine: 7 },
+      }],
+    }
+    expect(extractJavaFieldAccessFacts([inherited])).toMatchObject([{
+      id: 'shadowed-status-read',
+      ownerQualifiedName: 'com.acme.OrderService',
+      confidence: 'declared-on-current-class',
+    }])
+  })
+
+  it('does not guess an inherited field when the superclass cannot be resolved uniquely', () => {
+    const child = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'class-order'
+        ? { ...item, superClass: 'BaseOrderService' } : item),
+      dataFlowFacts: [{
+        id: 'ambiguous-inherited-read', declarationId: 'method-update', kind: 'identifier-candidate' as const,
+        syntaxType: 'identifier', expression: 'status',
+        range: { startOffset: 70, endOffset: 76, startLine: 7, endLine: 7 },
+      }],
+    }
+    const parent = (path: string, id: string): JavaParsedSource => ({
+      path, parser: source.parser, packageName: id === 'base-a' ? 'com.one' : 'com.two', imports: [],
+      declarations: [
+        { id, kind: 'classDeclaration', name: 'BaseOrderService', ownerId: null,
+          qualifiedName: (id === 'base-a' ? 'com.one.' : 'com.two.') + 'BaseOrderService',
+          signature: null, type: null, modifiers: [], annotations: [], isStatic: false,
+          isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: id + '-status', kind: 'fieldDeclaration', name: 'status', ownerId: id,
+          qualifiedName: (id === 'base-a' ? 'com.one.' : 'com.two.') + 'BaseOrderService.status',
+          signature: null, type: 'String', modifiers: [], annotations: [], isStatic: false,
+          isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
+      ],
+      callSites: [], diagnostics: [],
+    })
+    expect(extractJavaFieldAccessFacts([child, parent('a.java', 'base-a'), parent('b.java', 'base-b')])).toEqual([])
+  })
+
   it('does not mistake a method invocation name for an implicit field access', () => {
     const invokedName = {
       ...source,
