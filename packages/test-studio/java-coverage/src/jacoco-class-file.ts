@@ -214,7 +214,7 @@ export function inspectJavaClassFile(bytes: Uint8Array): JavaClassFileIdentity {
   const internalName = utf8(pool, thisClass.nameIndex)
   if (!internalName || internalName.startsWith('/') || internalName.endsWith('/')
     || internalName.includes('//') || internalName.includes('.') || internalName.includes(';')
-    || internalName.includes('[') || internalName.includes('\\u0000')) {
+    || internalName.includes('[') || internalName.includes(String.fromCharCode(0))) {
     throw new Error('Invalid JVM internal class name')
   }
   const interfaceCount = reader.readU2()
