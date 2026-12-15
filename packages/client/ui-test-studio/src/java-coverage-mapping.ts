@@ -116,6 +116,15 @@ function internalTypeName(declaration: JavaDeclarationInput, files: JavaAnalysis
     return `${file.packageName ? file.packageName.replaceAll('.', '/') + '/' : ''}${declaration.name}`
   }
   if (!typeKinds.has(owner.kind)) return null
+  // A local class is lexically inside a method body, not a member type.
+  // Its JVM name includes a compiler-assigned ordinal and cannot be inferred here.
+  const ownerFile = files.find(candidate => candidate.declarations.some(item => item.id === owner.id))
+  const enclosingExecutable = ownerFile?.declarations.some(item =>
+    (item.kind === 'methodDeclaration' || item.kind === 'constructorDeclaration')
+    && item.ownerId === owner.id
+    && item.range.startLine <= declaration.range.startLine
+    && item.range.endLine >= declaration.range.endLine)
+  if (enclosingExecutable) return null
   const ownerInternalName = internalTypeName(owner, files)
   return ownerInternalName ? `${ownerInternalName}${declaration.name}` : null
 }
