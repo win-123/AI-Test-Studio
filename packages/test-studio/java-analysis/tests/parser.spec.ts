@@ -96,6 +96,30 @@ describe('parseJavaSource parser-neutral adapter', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('preserves explicit constructor invocation semantics on normalized call sites', () => {
+    const tree: JavaSyntaxNode = {
+      kind: 'compilationUnit', range: range(0, source.content.length), children: [
+        { kind: 'classDeclaration', name: 'PaymentController', range: range(0, source.content.length), children: [
+          { kind: 'constructorDeclaration', name: 'PaymentController', parameterTypes: [],
+            range: range(20, 60), children: [
+              { kind: 'explicitConstructorInvocation', name: 'super', receiver: 'outer',
+                constructorInvocationKind: 'qualified-super-initialization',
+                argumentCount: 1, argumentTypes: ['java.lang.String'],
+                range: range(30, 45) },
+            ] },
+        ] },
+      ],
+    };
+    const result = parseJavaSource(source, backend(tree));
+    expect(result.callSites).toMatchObject([{
+      kind: 'explicitConstructorInvocation',
+      name: 'super',
+      receiver: 'outer',
+      constructorInvocationKind: 'qualified-super-initialization',
+    }]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('keeps stable IDs for identical parser output', () => {
     const tree: JavaSyntaxNode = { kind: 'compilationUnit', range: range(0, source.content.length),
       children: [{ kind: 'classDeclaration', name: 'PaymentController', range: range(0, 10) }] };
