@@ -301,7 +301,7 @@ function ReportsWorkspace(): ReactNode {
         if (!matching) throw new Error('性能报告详情不存在或已超出历史保留范围。')
         setDetail({ category: report.category, id: report.id, value: matching })
       } else {
-        setDetail({ category: report.category, id: report.id, value: payload.run ?? payload })
+        setDetail({ category: report.category, id: report.id, value: report.category === 'api' ? payload : (payload.run ?? payload) })
       }
     } catch (error) {
       if (requestId === detailRequest.current) setDetailError(error instanceof Error ? error.message : String(error))
@@ -309,6 +309,20 @@ function ReportsWorkspace(): ReactNode {
       if (requestId === detailRequest.current) setDetailLoading(false)
     }
   }
+  const detailRoot = detail?.value && typeof detail.value === 'object' ? detail.value as Record<string, unknown> : {}
+  const detailRun = detail?.category === 'api' && detailRoot.run && typeof detailRoot.run === 'object'
+    ? detailRoot.run as Record<string, unknown> : detailRoot
+  const detailEvents = Array.isArray(detailRoot.events) ? detailRoot.events
+    : Array.isArray(detailRun.events) ? detailRun.events : []
+  const detailEvidence = Array.isArray(detailRun.evidence) ? detailRun.evidence : []
+  const performanceMetrics = detail?.category === 'performance' && detailRoot.metrics && typeof detailRoot.metrics === 'object'
+    ? Object.entries(detailRoot.metrics as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])) : []
+  const detailAssertions = detailEvents.flatMap((event: unknown) => {
+    if (!event || typeof event !== 'object') return []
+    const data = (event as Record<string, unknown>).data
+    if (!data || typeof data !== 'object' || !Array.isArray((data as Record<string, unknown>).assertions)) return []
+    return (data as { assertions: unknown[] }).assertions.map((assertion, index) => ({ event, assertion, index }))
+  })
   const passed = reports.filter(report => report.status === 'passed' || report.status === 'success').length
   const failed = reports.filter(report => report.status === 'failed' || report.status === 'error').length
   const corruptTotal = corruptCounts.ui + corruptCounts.api + corruptCounts.performance
@@ -339,8 +353,30 @@ function ReportsWorkspace(): ReactNode {
       {detailError && <p className={css.apiStatus} role="alert">{detailError}</p>}
       {detail && <section className={css.reportDetail} aria-label="报告执行详情">
         <div className={css.panelTitle}><h3>{detail.category.toUpperCase()} 执行详情</h3><button type="button" className={css.secondaryButton} onClick={() => { detailRequest.current++; setDetail(null); setDetailError('') }}>关闭详情</button></div>
-        <p className={css.apiStatus}>执行 ID：{detail.id}。以下为该次执行保存的详情、版本快照和事件数据。</p>
-        <pre>{JSON.stringify(detail.value, null, 2)}</pre>
+        <p className={css.apiStatus}>执行 ID：{detail.id} · {String(detailRun.status ?? detailRoot.outcome ?? 'unknown')} · {typeof detailRun.durationMs === 'number' ? `${detailRun.durationMs} ms` : '耗时未知'}</p>
+        {detail?.category === 'ui' && detailRun.assetSnapshot && typeof detailRun.assetSnapshot === 'object' && <p className={css.apiStatus}>执行资产：{String((detailRun.assetSnapshot as Record<string, unknown>).name ?? 'UI 自动化')} · 版本 v{String((detailRun.assetSnapshot as Record<string, unknown>).version ?? detailRun.assetVersion ?? '?')} · {Array.isArray((detailRun.assetSnapshot as Record<string, unknown>).steps) ? ((detailRun.assetSnapshot as { steps: unknown[] }).steps.length) : 0} 个步骤</p>}
+        {detail?.category === 'api' && <p className={css.apiStatus}>API 执行摘要：{String(detailRun.message ?? '无摘要')} · {String(detailRun.passed ?? 0)} 通过 / {String(detailRun.failed ?? 0)} 失败 / {String(detailRun.total ?? 0)} 总计</p>}
+        {detail?.category === 'performance' && <p className={css.apiStatus}>压测引擎：{String(detailRoot.engine ?? '未知')} · 场景：{String(detailRoot.scenarioName ?? '未命名')} · 门禁：{String((detailRoot.qualityGate as Record<string, unknown> | undefined)?.status ?? '未评估')}</p>}
+        {performanceMetrics.length > 0 && <div className={css.reportMetricGrid}>{performanceMetrics.map(([key, value]) => <article key={key}><small>{key}</small><strong>{key.toLowerCase().includes('rate') ? `${(value * 100).toFixed(2)}%` : value.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></article>)}</div>}
+        {detailAssertions.length > 0 && <div className={css.reportEvidenceGroup}><h4>断言结果</h4>{detailAssertions.map(({ assertion, index }, itemIndex) => {
+          const item = assertion && typeof assertion === 'object' ? assertion as Record<string, unknown> : {}
+          return <div className={css.reportEvidenceRow} key={`assertion-${itemIndex}`}><span>{item.passed === true ? '通过' : '失败'}</span><strong>{String(item.operator ?? item.name ?? `断言 ${index + 1}`)}</strong><small>{String(item.message ?? item.expected ?? '')}</small></div>
+        })}</div>}
+        {detailEvents.length > 0 && <div className={css.reportEvidenceGroup}><h4>执行步骤与事件（{detailEvents.length}）</h4>{detailEvents.map((event: unknown, index: number) => {
+          const item = event && typeof event === 'object' ? event as Record<string, unknown> : {}
+          const data = item.data && typeof item.data === 'object' ? item.data as Record<string, unknown> : {}
+          const passed = item.type === 'step_passed' || data.passed === true || item.status === 'passed'
+          const failed = item.type === 'step_failed' || item.type === 'error' || data.passed === false || item.status === 'failed'
+          return <div className={css.reportEvidenceRow} key={`event-${index}`}><span>{passed ? '通过' : failed ? '失败' : String(item.type ?? '事件')}</span><strong>{String(item.title ?? item.message ?? data.stepId ?? data.requestId ?? `事件 ${index + 1}`)}</strong><small>{String(item.durationMs ?? data.durationMs ?? '')}{item.message && item.title ? ` · ${String(item.message)}` : ''}{data.actualStatus !== undefined ? ` · HTTP ${String(data.actualStatus)}` : ''}</small></div>
+        })}</div>}
+        {detailEvidence.length > 0 && <div className={css.reportEvidenceGroup}><h4>截图与执行证据</h4>{detailEvidence.map((evidence: unknown, index: number) => {
+          const item = evidence && typeof evidence === 'object' ? evidence as Record<string, unknown> : {}
+          const kind = String(item.kind ?? '')
+          const evidencePath = String(item.path ?? '')
+          const href = `/api/test-studio/ui-automation/evidence?runId=${encodeURIComponent(detail.id)}&path=${encodeURIComponent(evidencePath)}`
+          return <div className={css.reportEvidenceRow} key={`evidence-${index}`}><strong>{kind === 'screenshot' ? '执行截图' : kind === 'trace' ? 'Playwright Trace' : '日志证据'}</strong>{kind === 'screenshot' && <a href={href} target="_blank" rel="noreferrer">打开截图</a>}{kind === 'trace' && <a href={href} download>下载 Trace</a>}<small>{evidencePath}</small></div>
+        })}</div>}
+        <details className={css.reportRawDetails}><summary>查看完整原始数据</summary><pre>{JSON.stringify(detail.value, null, 2)}</pre></details>
       </section>}
       {corruptTotal > 0 && <p className={css.apiStatus}>已跳过 {corruptTotal} 条损坏记录（UI {corruptCounts.ui} · API {corruptCounts.api} · 性能 {corruptCounts.performance}），未将无效数据计入报告。</p>}
       {(omitted.length > 0 || note) && <p className={css.apiStatus}>{omitted.length > 0 ? `暂未纳入：${omitted.join('、')}。` : ''}{note}</p>}
