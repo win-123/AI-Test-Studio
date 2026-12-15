@@ -28,6 +28,7 @@ export interface JavaDeclarationInput {
 export interface JavaAnalysisFileInput {
   path: string
   packageName: string | null
+  imports?: Array<{ name: string; isStatic: boolean; isWildcard: boolean }>
   declarations: JavaDeclarationInput[]
 }
 export interface JavaCoverageMappingEntry {
@@ -101,19 +102,51 @@ function descriptorParameters(descriptor: string): string[] | null {
   return returnEnd === descriptor.length ? result : null
 }
 
-function javaTypeDescriptor(type: string): string | null {
-  let value = type.trim().replace(/\s+/g, '')
+function javaTypeDescriptor(
+  type: string,
+  file: JavaAnalysisFileInput,
+  allFiles: JavaAnalysisFileInput[],
+): string | null {
+  let value = type.trim().replace(/\\s+/g, '')
   let dimensions = 0
   if (value.endsWith('...')) { value = value.slice(0, -3); dimensions += 1 }
   while (value.endsWith('[]')) { value = value.slice(0, -2); dimensions += 1 }
-  value = value.replace(/<.*>/g, '')
+  // Erase generic arguments while validating balanced delimiters.
+  let erased = ''
+  let depth = 0
+  for (const char of value) {
+    if (char === '<') { depth += 1; continue }
+    if (char === '>') { depth -= 1; if (depth < 0) return null; continue }
+    if (depth === 0) erased += char
+  }
+  if (depth !== 0 || !erased) return null
+  value = erased
   let base = PRIMITIVES[value]
   if (!base) {
     if (!value.includes('.')) {
-      if (!JAVA_LANG.has(value)) return null
-      value = `java.lang.${value}`
+      if (JAVA_LANG.has(value)) value = `java.lang.${value}`
+      else {
+        const explicit = (file.imports ?? [])
+          .filter(item => !item.isStatic && !item.isWildcard && item.name.split('.').at(-1) === value)
+          .map(item => item.name)
+        const knownTypes = allFiles.flatMap(candidate => candidate.declarations
+          .filter(item => ['classDeclaration', 'interfaceDeclaration', 'enumDeclaration', 'recordDeclaration', 'annotationDeclaration'].includes(item.kind))
+          .map(item => item.qualifiedName))
+        const samePackage = file.packageName ? `${file.packageName}.${value}` : value
+        const wildcard = (file.imports ?? [])
+          .filter(item => !item.isStatic && item.isWildcard)
+          .map(item => `${item.name}.${value}`)
+          .filter(candidate => knownTypes.includes(candidate))
+        const candidates = [...new Set([
+          ...explicit,
+          ...(knownTypes.includes(samePackage) ? [samePackage] : []),
+          ...wildcard,
+        ])]
+        if (candidates.length !== 1) return null
+        value = candidates[0]!
+      }
     }
-    if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value)) return null
+    if (!/^[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*$/.test(value)) return null
     base = `L${value.replaceAll('.', '/')};`
   }
   return '['.repeat(dimensions) + base
@@ -174,7 +207,9 @@ export function mapJavaCoverageToDeclarations(
         const compatible = jacocoParameters === null ? [] : sameName.filter(declaration => {
           const sourceParameters = declarationParameters(declaration)
           if (!sourceParameters || sourceParameters.length !== jacocoParameters.length) return false
-          const sourceDescriptors = sourceParameters.map(javaTypeDescriptor)
+          const declarationFile = files.find(file => file.declarations.some(item => item.id === declaration.id))
+          if (!declarationFile) return false
+          const sourceDescriptors = sourceParameters.map(type => javaTypeDescriptor(type, declarationFile, files))
           return sourceDescriptors.every((value, index) => value !== null && value === jacocoParameters[index])
         })
         let status: JavaCoverageMappingEntry['status'] = 'unmatched'
