@@ -794,4 +794,73 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([staticWildcardImport])).toEqual([])
   })
 
+
+  it('enforces conservative visibility for imported nested Java types', () => {
+    const importingSource = {
+      ...source,
+      imports: [{
+        name: 'com.other.Outer.Inner', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 35, startLine: 1, endLine: 1 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Inner()', declaredType: 'Inner',
+      }],
+    }
+    const declaringSource = (modifiers: string[], packageName = 'com.other'): JavaParsedSource => ({
+      ...source,
+      path: 'src/com/other/Outer.java',
+      packageName,
+      imports: [],
+      declarations: [
+        {
+          id: 'other-outer', kind: 'classDeclaration', name: 'Outer', ownerId: null,
+          qualifiedName: 'com.other.Outer', signature: null, type: null, modifiers: ['public'],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 1, endOffset: 200, startLine: 1, endLine: 12 },
+        },
+        {
+          id: 'other-outer-inner', kind: 'classDeclaration', name: 'Inner', ownerId: 'other-outer',
+          qualifiedName: 'com.other.Outer.Inner', signature: null, type: null, modifiers,
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 40, endOffset: 120, startLine: 3, endLine: 9 },
+        },
+      ],
+      callSites: [],
+      dataFlowFacts: [],
+    })
+
+    expect(traceJavaObjectInstanceFacts([
+      importingSource, declaringSource(['public']),
+    ])).toMatchObject([{ variableName: 'service', allocatedType: 'Inner' }])
+
+    // Package-private and protected member types are not visible from another package.
+    expect(traceJavaObjectInstanceFacts([
+      importingSource, declaringSource([]),
+    ])).toEqual([])
+    expect(traceJavaObjectInstanceFacts([
+      importingSource, declaringSource(['protected']),
+    ])).toEqual([])
+
+    // Same-package access is supported for package-private member types.
+    const samePackageSource = {
+      ...source,
+      packageName: 'com.other',
+      imports: [],
+      callSites: [{ ...source.callSites[0]!, name: 'Outer.Inner' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new Outer.Inner()', declaredType: 'Outer.Inner',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([
+      samePackageSource, declaringSource([]),
+    ])).toMatchObject([{ variableName: 'service', allocatedType: 'Outer.Inner' }])
+
+    // Private member-type access needs enclosing/nest context; same-package
+    // membership alone is insufficient evidence.
+    expect(traceJavaObjectInstanceFacts([
+      samePackageSource, declaringSource(['private']),
+    ])).toEqual([])
+  })
+
 })
