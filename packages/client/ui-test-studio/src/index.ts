@@ -907,11 +907,11 @@ export async function apply(ctx: Context): Promise<void> {
       if (!isRecord(value) || typeof value.projectId !== 'string' || !projects.get(value.projectId)) return jsonError('A valid projectId is required.', 404)
       if (request.method === 'DELETE') {
         if (typeof value.id !== 'string') return jsonError('API workflow asset id is required.')
-        const current = api_workflow_assets.get(value.id)
-        if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
         return await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(async () => {
           const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
           if (repairBlock) return repairBlock
+          const current = api_workflow_assets.get(value.id as string)
+          if (!current || current.projectId !== value.projectId) return jsonError('API workflow asset was not found.', 404)
           await api_workflow_assets.delete(current.id)
           return Response.json({ deleted: true }, { headers: { 'cache-control': 'no-store' } })
         }))
