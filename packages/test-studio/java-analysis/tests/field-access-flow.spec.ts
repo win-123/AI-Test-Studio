@@ -74,6 +74,33 @@ describe('analyzeJavaFieldAccessResolutionDiagnostics', () => {
   })
 })
 
+describe('superclass diagnostic source context', () => {
+  it('uses each superclass declaration source imports while walking a multi-file chain', () => {
+    const type = (id: string, name: string, qualifiedName: string, superClass?: string) => ({
+      id, kind: 'classDeclaration' as const, name, ownerId: null, qualifiedName,
+      signature: null, type: null, modifiers: [], annotations: [], isStatic: false,
+      isAbstract: false, isDefault: false, isVarargs: false,
+      ...(superClass === undefined ? {} : { superClass }),
+      range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 },
+    })
+    const app: JavaParsedSource = {
+      ...source, path: 'app/App.java', packageName: 'com.app',
+      imports: [{ name: 'com.middle.Middle', isStatic: false, isWildcard: false, range: source.declarations[0]!.range }],
+      declarations: [type('app', 'App', 'com.app.App', 'Middle')],
+    }
+    const middle: JavaParsedSource = {
+      ...source, path: 'middle/Middle.java', packageName: 'com.middle',
+      imports: [{ name: 'com.base.Base', isStatic: false, isWildcard: false, range: source.declarations[0]!.range }],
+      declarations: [type('middle', 'Middle', 'com.middle.Middle', 'Base')],
+    }
+    const base: JavaParsedSource = {
+      ...source, path: 'base/Base.java', packageName: 'com.base',
+      declarations: [type('base', 'Base', 'com.base.Base')],
+    }
+    expect(analyzeJavaFieldAccessResolutionDiagnostics([app, middle, base])).toEqual([])
+  })
+})
+
 describe('extractJavaFieldAccessFacts', () => {
   it('distinguishes explicit field writes and reads and resolves this.field against the current class', () => {
     expect(extractJavaFieldAccessFacts([source])).toEqual([
