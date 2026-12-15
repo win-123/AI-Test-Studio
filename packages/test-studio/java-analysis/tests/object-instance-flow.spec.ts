@@ -970,4 +970,47 @@ describe('traceJavaObjectInstanceFacts', () => {
     }])
   })
 
+  it('rejects cross-package access to a package-private top-level Java type', () => {
+    const declarationSource: JavaParsedSource = {
+      ...source,
+      path: 'src/com/other/HiddenType.java',
+      packageName: 'com.other',
+      declarations: [{
+        id: 'hidden-top-level', kind: 'classDeclaration', name: 'HiddenType', ownerId: null,
+        qualifiedName: 'com.other.HiddenType', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        range: { startOffset: 1, endOffset: 80, startLine: 1, endLine: 5 },
+      }],
+      callSites: [],
+      dataFlowFacts: [],
+    }
+    const crossPackageImporter = {
+      ...source,
+      packageName: 'com.consumer',
+      imports: [{
+        name: 'com.other.HiddenType', isStatic: false, isWildcard: false,
+        range: { startOffset: 1, endOffset: 32, startLine: 1, endLine: 1 },
+      }],
+      callSites: [{ ...source.callSites[0]!, name: 'HiddenType' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
+        expression: 'service = new HiddenType()', declaredType: 'HiddenType',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([
+      crossPackageImporter, declarationSource,
+    ])).toEqual([])
+
+    const samePackageImporter = {
+      ...crossPackageImporter,
+      packageName: 'com.other',
+      imports: [],
+      callSites: [{ ...source.callSites[0]!, name: 'HiddenType' }],
+    }
+    expect(traceJavaObjectInstanceFacts([
+      samePackageImporter, declarationSource,
+    ])).toMatchObject([{
+      variableName: 'service', allocatedType: 'HiddenType', bindingKind: 'allocation',
+    }])
+  })
+
 })
