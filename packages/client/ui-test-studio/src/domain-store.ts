@@ -155,12 +155,25 @@ export const apiRequestAssetHistoryRecordSchema = z.object({
 export type StoredApiRequestAssetHistory = z.infer<typeof apiRequestAssetHistoryRecordSchema>
 
 
+export const apiImportBatchReceiptSchema = z.object({
+  id: z.string().regex(/^api-import-[a-f0-9]{64}$/),
+  projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  batchId: z.string().min(1).max(128),
+  payloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  results: z.array(z.object({
+    assetId: z.string().regex(/^[a-z0-9-]{1,100}$/),
+    version: z.number().int().positive(),
+  }).strict()).min(1).max(200),
+  createdAt: z.string(),
+}).strict()
+export type StoredApiImportBatchReceipt = z.infer<typeof apiImportBatchReceiptSchema>
+
 export const apiAssetRepairJournalRecordSchema = z.object({
   id: z.string().regex(/^api-repair-[a-f0-9-]{36}$/),
   projectId: z.string().regex(/^[a-z0-9-]{1,80}$/),
   status: z.enum(['needs_repair', 'repaired']),
   operations: z.array(z.object({
-    table: z.enum(['assets', 'history', 'workflow_assets', 'workflow_history']),
+    table: z.enum(['assets', 'history', 'workflow_assets', 'workflow_history', 'import_batches']),
     id: z.string().regex(/^[a-z0-9-]{1,120}$/),
     existed: z.boolean(),
     previous: z.json().optional(),
@@ -286,7 +299,7 @@ export const executionRecordSchema = z.object({
 export type StoredRun = z.infer<typeof executionRecordSchema>
 
 /**
-  * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.
+  * Version 15 adds durable API import batch idempotency receipts.\n * Version 14 adds durable repair journal entries for incomplete API asset batch rollback.
  * Version 13 adds project-scoped API findings plus correction draft and execution provenance.
  * Version 12 adds versioned API workflow assets and immutable workflow revisions.
  * Version 11 adds immutable API request asset revision snapshots.
@@ -317,7 +330,7 @@ export const apiTestStudioDomain = defineDomain({
     java_coverage_reports: domainTable<string, StoredJavaCoverageReport>(javaCoverageReportRecordSchema),
     api_request_assets: domainTable<string, StoredApiRequestAsset>(apiRequestAssetRecordSchema),
     api_request_asset_history: domainTable<string, StoredApiRequestAssetHistory>(apiRequestAssetHistoryRecordSchema),
-    api_asset_repair_journal: domainTable<string, StoredApiAssetRepairJournal>(apiAssetRepairJournalRecordSchema),
+    api_asset_repair_journal: domainTable<string, StoredApiAssetRepairJournal>(apiAssetRepairJournalRecordSchema),\n    api_import_batches: domainTable<string, StoredApiImportBatchReceipt>(apiImportBatchReceiptSchema),
     api_workflow_assets: domainTable<string, StoredApiWorkflowAsset>(apiWorkflowAssetRecordSchema),
     api_workflow_asset_history: domainTable<string, StoredApiWorkflowAssetHistory>(apiWorkflowAssetHistoryRecordSchema),
     api_test_findings: domainTable<string, StoredApiTestFinding>(apiTestFindingRecordSchema),
