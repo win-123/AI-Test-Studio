@@ -198,7 +198,7 @@ function canonicalJson(value: unknown): string {
     return '{' + Object.keys(record).sort().filter(key => record[key] !== undefined)
       .map(key => JSON.stringify(key) + ':' + canonicalJson(record[key])).join(',') + '}'
   }
-  return JSON.stringify(value)
+  return JSON.stringify(value) ?? 'null'
 }
 
 function jsonError(message: string, status = 400): Response { return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } }) }
