@@ -475,13 +475,14 @@ function inheritedMethodCandidates(
     }
   }
   discovered.sort((left, right) => left.depth - right.depth);
-  const signatures = new Set<string>();
-  const inherited = discovered.filter(({ method }) => {
+  const signatureDepth = new Map<string, number>();
+  const inherited = discovered.filter(({ method, depth }) => {
     const parameters = signatureParameterTypes(method.signature);
     if (!parameters) return true;
     const key = parameters.map(normalizeTypeName).join(',');
-    if (signatures.has(key)) return false;
-    signatures.add(key);
+    const previousDepth = signatureDepth.get(key);
+    if (previousDepth !== undefined && previousDepth < depth) return false;
+    if (previousDepth === undefined) signatureDepth.set(key, depth);
     return true;
   });
   const accessible = inherited.filter(({ method, owner }) => methodAccessible(method, owner, caller, source, sources, byId));
