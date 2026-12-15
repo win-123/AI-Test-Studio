@@ -295,6 +295,29 @@ describe('analyzeJavaFieldReferenceReads', () => {
     expect(result.unresolved).toEqual([])
   })
 
+  it('requires matching declaration identity when the read has a resolved field id', () => {
+    const result = analyzeJavaFieldReferenceReads([source()], [
+      write({ fieldDeclarationId: 'different-field-declaration' }),
+    ], [read({ fieldDeclarationId: 'field-audit' })])
+    expect(result.links).toEqual([])
+    expect(result.unresolved).toMatchObject([{
+      fieldDeclarationId: 'field-audit',
+      candidateWriteIds: [],
+      reason: 'no-candidate-writer',
+    }])
+  })
+
+  it('carries the resolved declaration identity into a read-write candidate link', () => {
+    const result = analyzeJavaFieldReferenceReads([source()], [
+      write({ fieldDeclarationId: 'field-audit' }),
+    ], [read({ fieldDeclarationId: 'field-audit' })])
+    expect(result.links).toMatchObject([{
+      fieldDeclarationId: 'field-audit',
+      writeId: 'write-audit-field',
+      readId: 'read-audit-field',
+    }])
+  })
+
   it('reports static field reads as unsupported', () => {
     const result = analyzeJavaFieldReferenceReads([source(['static'])], [write()], [read()])
     expect(result.unresolved).toMatchObject([{
