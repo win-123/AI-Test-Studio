@@ -807,7 +807,7 @@ describe('traceJavaObjectInstanceFacts', () => {
         expression: 'service = new Inner()', declaredType: 'Inner',
       }],
     }
-    const declaringSource = (modifiers: string[], packageName = 'com.other'): JavaParsedSource => ({
+    const declaringSource = (modifiers: string[], packageName = 'com.other', outerModifiers = ['public']): JavaParsedSource => ({
       ...source,
       path: 'src/com/other/Outer.java',
       packageName,
@@ -815,7 +815,7 @@ describe('traceJavaObjectInstanceFacts', () => {
       declarations: [
         {
           id: 'other-outer', kind: 'classDeclaration', name: 'Outer', ownerId: null,
-          qualifiedName: 'com.other.Outer', signature: null, type: null, modifiers: ['public'],
+          qualifiedName: 'com.other.Outer', signature: null, type: null, modifiers: outerModifiers,
           annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
           range: { startOffset: 1, endOffset: 200, startLine: 1, endLine: 12 },
         },
@@ -840,6 +840,11 @@ describe('traceJavaObjectInstanceFacts', () => {
     ])).toEqual([])
     expect(traceJavaObjectInstanceFacts([
       importingSource, declaringSource(['protected']),
+    ])).toEqual([])
+
+    // A public member type is still inaccessible through a package-private outer type.
+    expect(traceJavaObjectInstanceFacts([
+      importingSource, declaringSource(['public'], 'com.other', []),
     ])).toEqual([])
 
     // Same-package access is supported for package-private member types.
