@@ -201,6 +201,53 @@ describe('extractJavaFieldAccessFacts', () => {
 
 
 
+  it('resolves inherited fields using imports from each superclass source file', () => {
+    const child: JavaParsedSource = {
+      ...source,
+      path: 'src/Child.java',
+      imports: [{ name: 'com.middle.Middle', isStatic: false, isWildcard: false, range: source.declarations[0]!.range }],
+      declarations: source.declarations.filter(item => item.id !== 'field-status').map(item =>
+        item.id === 'class-order' ? { ...item, superClass: 'Middle' } : item),
+      dataFlowFacts: [{
+        id: 'multi-file-inherited-status', declarationId: 'method-update', kind: 'field-access',
+        syntaxType: 'field_access', expression: 'this.status',
+        range: { startOffset: 70, endOffset: 81, startLine: 7, endLine: 7 },
+      }],
+    }
+    const middle: JavaParsedSource = {
+      ...source, path: 'src/Middle.java', packageName: 'com.middle',
+      imports: [{ name: 'com.base.Base', isStatic: false, isWildcard: false, range: source.declarations[0]!.range }],
+      declarations: [{
+        id: 'middle-class', kind: 'classDeclaration', name: 'Middle', ownerId: null,
+        qualifiedName: 'com.middle.Middle', signature: null, type: null, modifiers: [],
+        annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+        superClass: 'Base',
+        range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 },
+      }],
+      dataFlowFacts: [],
+    }
+    const base: JavaParsedSource = {
+      ...source, path: 'src/Base.java', packageName: 'com.base',
+      declarations: [
+        { id: 'base-class', kind: 'classDeclaration', name: 'Base', ownerId: null,
+          qualifiedName: 'com.base.Base', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 0, endOffset: 100, startLine: 1, endLine: 8 } },
+        { id: 'base-status', kind: 'fieldDeclaration', name: 'status', ownerId: 'base-class',
+          qualifiedName: 'com.base.Base.status', signature: null, type: 'String', modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          range: { startOffset: 10, endOffset: 20, startLine: 2, endLine: 2 } },
+      ],
+      dataFlowFacts: [],
+    }
+    expect(extractJavaFieldAccessFacts([child, middle, base])).toMatchObject([{
+      id: 'multi-file-inherited-status',
+      ownerQualifiedName: 'com.base.Base',
+      fieldDeclarationId: 'base-status',
+      fieldName: 'status',
+    }])
+  })
+
   it('resolves explicit this.field access to an inherited declaration', () => {
     const base: JavaParsedSource = {
       path: 'src/BaseOrderService.java', parser: source.parser, packageName: 'com.acme', imports: [],
