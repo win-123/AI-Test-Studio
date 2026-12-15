@@ -198,6 +198,8 @@ function uiAssetIdentity(asset: { assetId?: string | undefined; id: string }): s
 
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open(apiTestStudioDomain)
+  // Register cleanup immediately: startup recovery can fail before routes exist.
+  ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const projects = domain.table('projects')
   const requirements = domain.table('requirements')
   const scenarios = domain.table('scenarios')
@@ -255,7 +257,6 @@ export async function apply(ctx: Context): Promise<void> {
     })
     apiAssetRepairJournalUnavailableProjects.delete(entry.projectId)
   }
-  ctx.effect(() => () => domain.close(), 'ai-test-studio: durable domain')
   const redactStoredValue = async <T>(value: T): Promise<T> => {
     const knownSecrets = new Set<string>()
     try {
