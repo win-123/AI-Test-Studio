@@ -544,6 +544,17 @@ describe('Java source-local call graph', () => {
     });
   });
 
+  it('does not treat primitive widening followed by boxing as a valid conversion', () => {
+    const parsed = source();
+    const owner = parsed.declarations[0]!;
+    const caller = { ...parsed.declarations[1]!, id: 'A#constructor:caller', kind: 'constructorDeclaration' as const, name: 'A', ownerId: owner.id, signature: 'A()' };
+    const boxedLong = { ...caller, id: 'A#constructor:Long', signature: 'A(Long)', modifiers: ['public'] };
+    const primitiveLong = { ...caller, id: 'A#constructor:long', signature: 'A(long)', modifiers: ['public'] };
+    parsed.declarations = [owner, caller, boxedLong, primitiveLong];
+    parsed.callSites = [{ ...parsed.callSites[0]!, id: 'this-int', kind: 'explicitConstructorInvocation', callerDeclarationId: caller.id, name: 'this', receiver: null, constructorInvocationKind: 'this-delegation', argumentCount: 1, argumentTypes: ['int'] }];
+    expect(buildJavaCallGraph([parsed]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: primitiveLong.id, reason: 'this-constructor-delegation-match' });
+  });
+
   it('selects the nearest primitive widening conversion', () => {
     const parsed = source();
     const type = parsed.declarations[0]!;
