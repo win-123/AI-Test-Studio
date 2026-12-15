@@ -2216,7 +2216,9 @@ export async function apply(ctx: Context): Promise<void> {
             selectedApiWorkflow.projectId, ref.id, ref.version,
           )
           if (revision.status !== 'available') return jsonError('A request asset revision referenced by this workflow is unavailable or ambiguous.', 409)
-          const safeSnapshot: unknown = sanitizeApiExecutionHistorySnapshot(revision.snapshot, knownSecrets)\n          if (!isStoredJsonValue(safeSnapshot)) throw new Error('A request snapshot contains unsupported or oversized data.')\n          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: safeSnapshot })
+          const safeSnapshot: unknown = sanitizeApiExecutionHistorySnapshot(revision.snapshot, knownSecrets)
+          if (!isStoredJsonValue(safeSnapshot)) throw new Error('A request snapshot contains unsupported or oversized data.')
+          selectedWorkflowRequestSnapshots.push({ id: ref.id, version: ref.version, snapshot: safeSnapshot })
           const referencedSteps = (value.steps as ApiReplayStep[]).filter(step => step.id === ref.id)
           if (referencedSteps.length === 0 || referencedSteps.some(step => !matchesApiRequestAssetStep(step, revision.snapshot as unknown as StoredApiRequestAsset))) {
             return jsonError('A workflow step does not match its referenced immutable request asset revision.', 409)
