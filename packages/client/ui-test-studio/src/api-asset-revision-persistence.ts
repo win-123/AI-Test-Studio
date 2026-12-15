@@ -16,6 +16,7 @@ export type ApiAssetRepairTable = 'assets' | 'history' | 'workflow_assets' | 'wo
 export interface ApiAssetRevisionOperation<T = unknown> {
   table: ApiAssetRevisionTable<T>
   repairTable?: ApiAssetRepairTable
+  action?: 'put' | 'delete'
   id: string
   value: T
 }
@@ -45,7 +46,8 @@ export async function persistApiAssetRevisionOperations(
           else await operation.table.put(operation.id, previous)
         },
       })
-      await operation.table.put(operation.id, operation.value)
+      if (operation.action === 'delete') await operation.table.delete(operation.id)
+      else await operation.table.put(operation.id, operation.value)
     }
   } catch (error) {
     const rollbackErrors: unknown[] = []
