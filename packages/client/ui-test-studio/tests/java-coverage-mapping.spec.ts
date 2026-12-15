@@ -210,4 +210,32 @@ describe('JaCoCo source declaration mapping', () => {
     expect(result?.methodCounter).toBeNull()
   })
 
+
+  it('does not infer zero parameters from an incomplete parser declaration', () => {
+    const incomplete = {
+      ...file,
+      declarations: [owner, {
+        ...method('refund-incomplete', 'refund', 'refund()', 45),
+        parameterTypes: [],
+        parameterTypesComplete: false,
+      }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('refund', '()V'), [incomplete])
+    expect(result).toMatchObject({ status: 'unmatched', declaration: null })
+    expect(result?.reason).toContain('complete parameter-type list')
+  })
+
+  it('uses parser parameter nodes as the source of truth rather than display signatures', () => {
+    const parsed = {
+      ...file,
+      declarations: [owner, {
+        ...method('refund-zero', 'refund', 'refund(java.lang.String)', 45),
+        parameterTypes: [],
+        parameterTypesComplete: true,
+      }],
+    }
+    const [result] = mapJavaCoverageToDeclarations(coverage('refund', '()V'), [parsed])
+    expect(result).toMatchObject({ status: 'matched', declaration: { id: 'refund-zero' } })
+  })
+
 })
