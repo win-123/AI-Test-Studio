@@ -560,6 +560,22 @@ describe('Java source-local call graph', () => {
     expect(buildJavaCallGraph([child, parent]).edges[0]).toMatchObject({ resolution: 'resolved', targetId: parentMethod.id, reason: 'inherited-method-match' });
   });
 
+  it('keeps same-depth interface declarations ambiguous instead of choosing by source order', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.interfaces = ['FirstContract', 'SecondContract'];
+    child.callSites[0]!.receiver = 'this';
+    const firstType = { ...childType, id: 'First#interface', kind: 'interfaceDeclaration' as const, name: 'FirstContract', qualifiedName: 'demo.FirstContract' };
+    const secondType = { ...firstType, id: 'Second#interface', name: 'SecondContract', qualifiedName: 'demo.SecondContract' };
+    const firstMethod = { ...child.declarations[2]!, id: 'First#method:work', ownerId: firstType.id, modifiers: ['public'] };
+    const secondMethod = { ...firstMethod, id: 'Second#method:work', ownerId: secondType.id };
+    const first = { ...source(), path: 'src/First.java', declarations: [firstType, firstMethod], callSites: [] };
+    const second = { ...source(), path: 'src/Second.java', declarations: [secondType, secondMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, first, second]).edges[0]).toMatchObject({
+      resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads',
+    });
+  });
+
   it('does not expose an inherited private method to a subclass', () => {
     const child = source();
     const childType = child.declarations[0]!;
