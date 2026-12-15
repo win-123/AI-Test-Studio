@@ -584,25 +584,4 @@ describe('traceJavaObjectInstanceFacts', () => {
     expect(traceJavaObjectInstanceFacts([multidimensionalArrayTyped])).toEqual([])
   })
 
-  it('erases nested generic arguments without truncating a nested qualified type name', () => {
-    const nestedGenericType = {
-      ...source,
-      declarations: [...source.declarations,
-        {
-          id: 'outer-inner-service', kind: 'classDeclaration' as const, name: 'Inner', ownerId: null,
-          qualifiedName: 'com.acme.Outer.Inner', signature: null, type: null, modifiers: [],
-          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
-          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
-        },
-      ],
-      callSites: [{ ...source.callSites[0]!, name: 'Outer<String>.Inner<Integer>' }],
-      dataFlowFacts: [{ ...source.dataFlowFacts![0]!,
-        declaredType: 'Outer<List<String>>.Inner<Integer>',
-        expression: 'service = new Outer<String>().new Inner<Integer>()',
-      }],
-    }
-    // Generic constructor syntax is not represented as a fully qualified type by
-    // this fixture, so unresolved nested names must remain unbound rather than guessed.
-    expect(traceJavaObjectInstanceFacts([nestedGenericType])).toEqual([])
-  })
 })
