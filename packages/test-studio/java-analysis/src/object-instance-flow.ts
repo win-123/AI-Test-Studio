@@ -33,14 +33,17 @@ export function traceJavaObjectInstanceFacts(
   const sourceByTypeId = new Map(sources.flatMap(item => item.declarations
     .filter(declaration => typeKinds.includes(declaration.kind)).map(declaration => [declaration.id, item] as const)))
   const isTypeAccessible = (type: typeof allTypes[number], source: JavaParsedSource): boolean => {
-    if (!type.ownerId) return true
+    const declaringSource = sourceByTypeId.get(type.id)
+    if (!declaringSource) return false
+    // Top-level package-private types are visible only inside their package.
+    if (!type.ownerId) {
+      return type.modifiers.includes('public') || declaringSource.packageName === source.packageName
+    }
     const modifiers = new Set(type.modifiers)
     // Private member types require enclosing/nest access information that this
     // resolver does not currently model. Protected cross-package access also
     // depends on the accessing subclass context, so neither is inferred here.
     if (modifiers.has('private')) return false
-    const declaringSource = sourceByTypeId.get(type.id)
-    if (!declaringSource) return false
     if (!modifiers.has('public') && declaringSource.packageName !== source.packageName) return false
 
     // A visible member type cannot be reached through an inaccessible enclosing
