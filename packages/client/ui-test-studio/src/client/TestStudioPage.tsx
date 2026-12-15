@@ -2811,6 +2811,7 @@ function JavaAnalysisWorkspace(): ReactNode {
                   <span>
                     <strong>{item.className}.{item.methodName}{item.descriptor} · {item.coverageState === 'uncovered' ? '未覆盖' : item.coverageState === 'partial' ? '部分覆盖' : item.coverageState === 'covered' ? '已覆盖' : '覆盖数据未知'} · {item.status === 'matched' ? '源码已匹配' : item.status === 'ambiguous' ? '源码匹配有歧义' : '源码未匹配'}</strong>
                     <small>{item.declaration ? item.declaration.qualifiedName + ' · ' + item.declaration.range.startLine + '–' + item.declaration.range.endLine + ' 行 · ' + (item.methodCounter ? '方法计数 ' + item.methodCounter.covered + '/' + item.methodCounter.total : '无运行时方法计数') : item.reason}</small>
+                    <small>JaCoCo class ID：{item.classId ?? '报告未提供'}（类身份线索，不代表源码构建已验证）</small>
                     <small>调用者：{item.callers.length ? item.callers.map(caller => caller.name + '（' + caller.callSite + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已解析入边（可能是入口 / 孤立方法）' : '无法建立可靠关联'}</small>
                     <small>被调用：{item.callees.length ? item.callees.map(callee => callee.name + '（' + callee.callSite + ' · ' + callee.resolution + '）').join('；') : item.graphState === 'entry-or-isolated' ? '无已识别出边' : '无法建立可靠关联'}</small>
                   </span>
