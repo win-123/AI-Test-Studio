@@ -357,6 +357,8 @@ function mapNode(node: TreeSitterJavaNode, utf8Offsets: Int32Array): JavaSyntaxN
         kind: 'explicitConstructorInvocation',
         name: constructor,
         receiver,
+        constructorInvocationKind: constructor === 'this' ? 'this-delegation' as const
+          : receiver ? 'qualified-super-initialization' as const : 'super-initialization' as const,
         ...(count === undefined ? {} : { argumentCount: count }),
         ...(hints === undefined ? {} : { argumentTypes: hints }),
         ...(expressions === undefined ? {} : { argumentExpressions: expressions }),
