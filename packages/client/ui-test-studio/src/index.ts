@@ -524,7 +524,7 @@ export async function apply(ctx: Context): Promise<void> {
         const current = api_request_assets.get(value.id)
         const referenced = current ? [...api_workflow_assets.entries()].some(([, workflow]) =>
           workflow.projectId === value.projectId && workflow.requestAssetRefs.some(ref => ref.id === current.id)) : false
-        const deletion = resolveApiRequestAssetDeletion(current, value.projectId, value.id, Number(value.expectedVersion), referenced)
+        const deletion = resolveApiRequestAssetDeletion(current, value.projectId as string, value.id, Number(value.expectedVersion), referenced)
         if (deletion.status === 'missing') return jsonError('API request asset was not found.', 404)
         if (deletion.status === 'conflict') return jsonError('The API request asset changed since it was loaded. Reload it before deleting.', 409)
         if (deletion.status === 'referenced') {
@@ -595,9 +595,9 @@ export async function apply(ctx: Context): Promise<void> {
         const nextRevision = resolveNextApiRequestAssetRevision(
           current,
           [...api_request_asset_history.entries()].map(([, item]) => item),
-          value.projectId,
+          value.projectId as string,
           id,
-          value.collectionId,
+          value.collectionId as string,
           candidate.expectedVersion as number | undefined,
         )
         if (nextRevision.status === 'conflict') {
@@ -714,7 +714,7 @@ export async function apply(ctx: Context): Promise<void> {
         if (repairBlock) return repairBlock
         const sourceResolution = resolveApiRequestAssetRevision(
           [...api_request_asset_history.entries()].map(([, item]) => item),
-          value.projectId, value.assetId, Number(value.version),
+          value.projectId as string, value.assetId as string, Number(value.version),
         )
         if (sourceResolution.status === 'missing') return jsonError('The requested historical API request revision is unavailable.', 404)
         if (sourceResolution.status === 'ambiguous') return jsonError('The requested historical API request revision is ambiguous; restoration was rejected.', 409)
@@ -724,7 +724,9 @@ export async function apply(ctx: Context): Promise<void> {
         const source = parsedSource.data
         const id = 'api-restore-' + randomUUID()
         const now = new Date().toISOString()
-        const record = buildApiRequestAssetRestoreDraft(source, id, now)
+        const sourceRequest = isRecord(source.request) ? source.request : undefined
+        if (!sourceRequest) return jsonError('The historical request snapshot body is invalid.', 422)
+        const record = buildApiRequestAssetRestoreDraft({ ...source, request: sourceRequest }, id, now)
         if (!record) return jsonError('The historical request snapshot cannot be converted into an independent restore draft.', 422)
         const parsed = apiRequestAssetRecordSchema.safeParse(record)
         if (!parsed.success) return jsonError('Restored API request failed durable record validation.', 422)
@@ -805,7 +807,7 @@ export async function apply(ctx: Context): Promise<void> {
         sourceWorkflow = workflowSnapshot?.snapshot ?? api_workflow_assets.get(run.apiWorkflowAssetId)
         if (!sourceWorkflow || sourceWorkflow.projectId !== run.projectId || sourceWorkflow.version !== run.apiWorkflowAssetVersion) return jsonError('The source workflow revision is unavailable.', 409)
       }
-      const source = resolveApiFindingSource(run, value.projectId, requestAssetId,
+      const source = resolveApiFindingSource(run, value.projectId as string, requestAssetId,
         typeof data.stepId === 'string' ? data.stepId : undefined, sourceWorkflow)
       if (!source) return jsonError('The failed step does not match its immutable workflow and request asset provenance.', 409)
       const requestAssetVersion = source.requestAssetVersion
@@ -955,7 +957,8 @@ export async function apply(ctx: Context): Promise<void> {
       const restoreResult = await withApiWorkflowRestoreMutationLock(() => withApiRequestAssetMutationLock(() => {
         const repairBlock = apiAssetRepairBlockResponse(value.projectId as string)
         if (repairBlock) return Promise.resolve(repairBlock)
-        return persistApiAssetRevisionOperations(restoreOperations, (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
+        await persistApiAssetRevisionOperations(restoreOperations, (snapshots, error) => recordApiAssetRepairJournal(value.projectId as string, snapshots, error))
+        return undefined
       }))
       if (restoreResult instanceof Response) return restoreResult
       return Response.json({
@@ -2247,9 +2250,19 @@ export async function apply(ctx: Context): Promise<void> {
         ? api_test_findings.get(selectedApiAsset.derivedFromFindingId)
         : undefined
       const correctionResolution = resolveApiCorrectionExecutionProvenance({
-        asset: selectedApiAsset,
-        finding: correctionSourceFinding,
-        comparisonExecution: comparisonRun,
+        asset: selectedApiAsset ? {
+          projectId: selectedApiAsset.projectId,
+          ...(selectedApiAsset.derivedFromFindingId !== undefined ? { derivedFromFindingId: selectedApiAsset.derivedFromFindingId } : {}),
+          ...(selectedApiAsset.derivedFromRequestAssetId !== undefined ? { derivedFromRequestAssetId: selectedApiAsset.derivedFromRequestAssetId } : {}),
+          ...(selectedApiAsset.derivedFromRequestAssetVersion !== undefined ? { derivedFromRequestAssetVersion: selectedApiAsset.derivedFromRequestAssetVersion } : {}),
+        } : undefined,
+        finding: correctionSourceFinding ? {
+          id: correctionSourceFinding.id, projectId: correctionSourceFinding.projectId,
+          requestAssetId: correctionSourceFinding.requestAssetId,
+          requestAssetVersion: correctionSourceFinding.requestAssetVersion,
+          executionId: correctionSourceFinding.executionId,
+        } : undefined,
+        comparisonExecution: comparisonRun ? { id: comparisonRun.id, ...(comparisonRun.projectId ? { projectId: comparisonRun.projectId } : {}) } : undefined,
       })
       if (!correctionResolution.valid) {
         const message = correctionResolution.reason === 'incomplete-source'
