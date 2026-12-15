@@ -311,15 +311,6 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
       parameterNames: [],
       modifiers: [...type.modifiers],
     }));
-  nodes.push(...implicitConstructors.map(constructor => ({
-    id: constructor.id,
-    path: sourceByDeclarationId.get(constructor.ownerId ?? '') ?? '',
-    kind: 'constructorDeclaration' as const,
-    name: constructor.name,
-    qualifiedName: constructor.qualifiedName,
-    signature: constructor.signature,
-    synthetic: true,
-  })));
   const edges: JavaCallGraphEdge[] = [];
 
   for (const source of sources) {
@@ -359,7 +350,18 @@ export function buildJavaCallGraph(sources: readonly JavaParsedSource[]): JavaCa
             && call.argumentCount === 0 && call.argumentTypes?.length === 0
             && hasCompleteArgumentTypeEvidence(call)) {
             const implicit = implicitConstructors.find(item => item.ownerId === targetType.id);
-            if (implicit) candidates = [implicit];
+            if (implicit) {
+              candidates = [implicit];
+              if (!nodes.some(node => node.id === implicit.id)) nodes.push({
+                id: implicit.id,
+                path: sourceByDeclarationId.get(implicit.ownerId ?? '') ?? '',
+                kind: 'constructorDeclaration',
+                name: implicit.name,
+                qualifiedName: implicit.qualifiedName,
+                signature: implicit.signature,
+                synthetic: true,
+              });
+            }
           }
           if (candidates.length > 1) reason = 'multiple-overloads';
           else if (candidates.length === 1) {
