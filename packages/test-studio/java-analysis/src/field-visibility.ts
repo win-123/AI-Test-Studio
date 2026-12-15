@@ -41,7 +41,7 @@ export function analyzeJavaFieldAccessVisibilityDiagnostics(
     while (current?.superClass) {
       const source = sourceByTypeId.get(current.id)
       if (!source) return false
-      const normalized = current.superClass.trim().replace(/<.*$/, '').replace(/\\[\\]$/, '')
+      const normalized = current.superClass.trim().replace(/<.*$/, '').replace(/\[\]$/, '')
       const simple = normalized.split('.').pop()!
       const candidates = normalized.includes('.')
         ? byQualifiedName(normalized)
@@ -52,7 +52,7 @@ export function analyzeJavaFieldAccessVisibilityDiagnostics(
             const samePackage = byQualifiedName((source.packageName ? source.packageName + '.' : '') + simple)
             if (samePackage.length) return samePackage
             const wildcard = source.imports.filter(item => !item.isStatic && item.isWildcard)
-              .map(item => item.name.replace(/\\.\\*$/, ''))
+              .map(item => item.name.replace(/\.\*$/, ''))
             const imported = types.filter(item => wildcard.some(pkg => item.qualifiedName === pkg + '.' + simple))
             return imported.length ? imported : types.filter(item => item.name === simple)
           })()
