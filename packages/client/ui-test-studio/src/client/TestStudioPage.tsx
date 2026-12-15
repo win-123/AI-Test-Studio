@@ -2463,7 +2463,9 @@ type JavaCoverageReportView = {
   }
 }
 type JavaCoverageReportRecord = {
-  id: string; projectId: string; reportName: string; importedAt: string; report: JavaCoverageReportView
+  id: string; projectId: string; reportName: string; importedAt: string
+  provenance: { format: 'jacoco-xml'; buildIdentity: 'unverified'; sourceIdentity: 'unverified' }
+  report: JavaCoverageReportView
 }
 type JavaAnalysisResult = {
   projectId: string
@@ -2642,7 +2644,7 @@ function JavaAnalysisWorkspace(): ReactNode {
       const record = payload.report as JavaCoverageReportRecord
       setCoverageReports(previous => [record, ...previous])
       setSelectedCoverage(record)
-      setCoverageStatus(`已导入真实运行时报告：${record.reportName} · ${record.report.totals.lines?.covered ?? 0}/${record.report.totals.lines?.total ?? 0} 行覆盖`)
+      setCoverageStatus(`已导入真实运行时报告：${record.reportName} · ${record.report.totals.lines?.covered ?? 0}/${record.report.totals.lines?.total ?? 0} 行覆盖；构建身份与源码身份未验证`)
     } catch (error) {
       setCoverageStatus(`导入失败：${error instanceof Error ? error.message : String(error)}`)
     } finally {
@@ -2751,13 +2753,14 @@ function JavaAnalysisWorkspace(): ReactNode {
     </section>
     <section className={css.panelCard}>
       <div className={css.panelTitle}><h2>JaCoCo 运行时覆盖率</h2><span>IMPORTED RUNTIME EVIDENCE</span></div>
-      <p>导入测试执行后生成的 JaCoCo XML。报告会关联到当前测试项目并保存在本地项目数据中；静态源码分析不等于运行覆盖率。</p>
+      <p>导入测试执行后生成的 JaCoCo XML。报告会关联到当前测试项目并保存在本地项目数据中；静态源码分析不等于运行覆盖率。注意：标准 XML 导入本身不能证明报告对应当前源码或构建产物，除非另有可验证的构建身份；当前版本会将这两项身份明确标记为未验证。</p>
       <div className={css.editorGrid}>
         <div className={css.editorField}><label>导入 JaCoCo XML（最大 20 MiB）</label><input type="file" aria-label="导入 JaCoCo XML（最大 20 MiB）" accept=".xml,application/xml,text/xml" disabled={busy || !projectId} onChange={event => void importCoverage(event)} /></div>
         <div className={css.editorField}><label>已关联报告</label><select value={selectedCoverage?.id ?? ''} onChange={event => setSelectedCoverage(coverageReports.find(item => item.id === event.target.value) ?? null)}><option value="">选择已导入报告</option>{coverageReports.map(item => <option key={item.id} value={item.id}>{item.reportName} · {new Date(item.importedAt).toLocaleString()}</option>)}</select></div>
       </div>
       <p className={css.apiStatus}>{coverageStatus}</p>
       {selectedCoverage && <>
+        <p className={css.apiStatus} role="note">来源边界：此报告确实来自导入的 JaCoCo XML，但未携带可验证的构建 / 源码身份。方法名、描述符和源码位置匹配仅表示结构性关联，不足以证明覆盖率是在当前这份源码上执行得到。生成的缺口建议必须人工核对构建版本。</p>
         <div className={css.performanceMetricGrid}>
           <article><small>行覆盖率</small><strong>{selectedCoverage.report.totals.lines?.percentage == null ? (selectedCoverage.report.totals.lines ? '—' : '未提供') : `${selectedCoverage.report.totals.lines.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.lines ? `覆盖 ${selectedCoverage.report.totals.lines.covered} / ${selectedCoverage.report.totals.lines.total}` : '报告未包含行计数器'}</small></article>
           <article><small>分支覆盖率</small><strong>{selectedCoverage.report.totals.branches?.percentage == null ? (selectedCoverage.report.totals.branches ? '—' : '未提供') : `${selectedCoverage.report.totals.branches.percentage.toFixed(1)}%`}</strong><small>{selectedCoverage.report.totals.branches ? `覆盖 ${selectedCoverage.report.totals.branches.covered} / ${selectedCoverage.report.totals.branches.total}` : '报告未包含分支计数器'}</small></article>
