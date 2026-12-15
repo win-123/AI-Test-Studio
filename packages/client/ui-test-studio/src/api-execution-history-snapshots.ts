@@ -30,8 +30,9 @@ export function resolveApiExecutionHistorySnapshots(
       && item.assetId === run.apiWorkflowAssetId && item.version === run.apiWorkflowAssetVersion)
     if (!matches.length) return { status: 'missing' }
     if (matches.length !== 1) return { status: 'ambiguous' }
-    if (!matches[0].snapshot || typeof matches[0].snapshot !== 'object' || Array.isArray(matches[0].snapshot)) return { status: 'invalid' }
-    const candidate = matches[0].snapshot as Record<string, unknown>
+    const match = matches[0]
+    if (!match || !match.snapshot || typeof match.snapshot !== 'object' || Array.isArray(match.snapshot)) return { status: 'invalid' }
+    const candidate = match.snapshot as Record<string, unknown>
     if (candidate.id !== run.apiWorkflowAssetId || candidate.projectId !== run.projectId || candidate.version !== run.apiWorkflowAssetVersion) return { status: 'invalid' }
     workflowSnapshot = structuredClone(candidate)
   }
@@ -47,7 +48,7 @@ export function resolveApiExecutionHistorySnapshots(
   for (const ref of refs) {
     if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return { status: 'invalid' }
     const item = ref as Record<string, unknown>
-    if (typeof item.id !== 'string' || !item.id || !Number.isInteger(item.version) || Number(item.version) < 1) return { status: 'invalid' }
+    if (typeof item.id !== 'string' || !item.id || typeof item.version !== 'number' || !Number.isInteger(item.version) || item.version < 1) return { status: 'invalid' }
     const previous = requestAssetSnapshots[item.id]
     if (previous) {
       if (previous.version !== item.version) return { status: 'ambiguous' }
@@ -57,8 +58,9 @@ export function resolveApiExecutionHistorySnapshots(
       && record.assetId === item.id && record.version === item.version)
     if (!matches.length) return { status: 'missing' }
     if (matches.length !== 1) return { status: 'ambiguous' }
-    if (!matches[0].snapshot || typeof matches[0].snapshot !== 'object' || Array.isArray(matches[0].snapshot)) return { status: 'invalid' }
-    const snapshot = matches[0].snapshot as Record<string, unknown>
+    const match = matches[0]
+    if (!match || !match.snapshot || typeof match.snapshot !== 'object' || Array.isArray(match.snapshot)) return { status: 'invalid' }
+    const snapshot = match.snapshot as Record<string, unknown>
     if (snapshot.id !== item.id || snapshot.projectId !== run.projectId || snapshot.version !== item.version) return { status: 'invalid' }
     requestAssetSnapshots[item.id] = { version: item.version, snapshot: structuredClone(snapshot) }
   }
