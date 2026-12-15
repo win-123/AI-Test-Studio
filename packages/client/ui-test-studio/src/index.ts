@@ -1700,12 +1700,13 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       const projectId = new URL(request.url).searchParams.get('projectId')
       if (!projectId || !projects.get(projectId)) return jsonError('A valid projectId is required.', 404)
-      const candidates = [...ui_automation_runs.entries()].map(([id, value]) => ({ id, parsed: uiAutomationRunSchema.safeParse(value) }))
-      const validRuns = candidates.flatMap(({ id, parsed }) => {
-        if (!parsed.success) return []
-        return parsed.data.projectId === projectId ? [parsed.data] : []
-      })
-      const runs = validRuns.sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
+      const candidates = [...ui_automation_runs.entries()].map(([id, value]) => ({
+        id,
+        projectId: isRecord(value) && typeof value.projectId === 'string' ? value.projectId : undefined,
+        parsed: uiAutomationRunSchema.safeParse(value),
+      })).filter(candidate => candidate.projectId === projectId)
+      const runs = candidates.flatMap(({ parsed }) => parsed.success ? [parsed.data] : [])
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100)
         .map(({ events: _events, ...summary }) => summary)
       const skippedCorruptRecords = candidates.filter(({ parsed }) => !parsed.success).length
       return Response.json({ runs: await redactStoredValue(runs), skippedCorruptRecords }, { headers: { 'cache-control': 'no-store' } })
