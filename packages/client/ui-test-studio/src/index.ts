@@ -508,6 +508,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (redactText(JSON.stringify(sourceMetadata)) !== JSON.stringify(sourceMetadata)) return jsonError('Sensitive values are not allowed in API import source metadata.')
       const now = new Date().toISOString()
       const saved = []
+      const changed = []
       const seen = new Set<string>()
       for (const candidate of value.requests) {
         if (!isRecord(candidate) || typeof candidate.id !== 'string' || !/^[a-z0-9-]{1,100}$/.test(candidate.id)
@@ -583,6 +584,26 @@ export async function apply(ctx: Context): Promise<void> {
         } else if (candidate.derivedFromRequestAssetId !== undefined || candidate.derivedFromRequestAssetVersion !== undefined) {
           return jsonError('Correction draft source metadata must be complete.')
         }
+        // Replaying an identical import without a stale explicit version is a
+        // no-op: do not create another immutable revision for the same payload.
+        // Explicit stale expectedVersion values remain conflicts, even if content matches.
+        if (current && (candidate.expectedVersion === undefined || candidate.expectedVersion === current.version)) {
+          const incomingRequest = { ...candidate }
+          delete incomingRequest.expectedVersion
+          const existingRequest = { ...(current.request as Record<string, unknown>) }
+          delete existingRequest.expectedVersion
+          const sameProvenance = current.derivedFromFindingId === draftProvenance?.derivedFromFindingId
+            && current.derivedFromRequestAssetId === draftProvenance?.derivedFromRequestAssetId
+            && current.derivedFromRequestAssetVersion === draftProvenance?.derivedFromRequestAssetVersion
+          if (current.name === candidate.name.trim()
+            && current.sourceType === value.sourceType
+            && JSON.stringify(current.sourceMetadata) === JSON.stringify(sourceMetadata)
+            && JSON.stringify(existingRequest) === JSON.stringify(incomingRequest)
+            && sameProvenance) {
+            saved.push(current)
+            continue
+          }
+        }
         const record = {
           id, collectionId: value.collectionId, projectId: value.projectId,
           name: candidate.name.trim(), request: candidate,
@@ -595,8 +616,9 @@ export async function apply(ctx: Context): Promise<void> {
         const parsed = apiRequestAssetRecordSchema.safeParse(record)
         if (!parsed.success) return jsonError('API request asset failed durable record validation.')
         saved.push(parsed.data)
+        changed.push(parsed.data)
       }
-      const revisionWrites = saved.map(item => {
+      const revisionWrites = changed.map(item => {
         const historyId = 'api-history-' + randomUUID()
         return {
           assetId: item.id,
