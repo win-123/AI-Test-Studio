@@ -919,4 +919,80 @@ describe('Java source-local call graph', () => {
     const graph = buildJavaCallGraph([parsed]);
     expect(graph.edges).toEqual([]);
   });
+
+  it('selects a single inherited interface default over matching abstract contracts', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.interfaces = ['DefaultContract', 'AbstractContract'];
+    child.callSites[0]!.receiver = 'this';
+    const makeInterface = (id: string, name: string) => ({
+      ...childType, id, kind: 'interfaceDeclaration' as const, name,
+      qualifiedName: 'demo.' + name,
+    });
+    const defaultType = makeInterface('Default#interface', 'DefaultContract');
+    const abstractType = makeInterface('Abstract#interface', 'AbstractContract');
+    const defaultMethod = {
+      ...child.declarations[2]!, id: 'Default#method:work', ownerId: defaultType.id,
+      modifiers: ['public'], isDefault: true,
+    };
+    const abstractMethod = {
+      ...defaultMethod, id: 'Abstract#method:work', ownerId: abstractType.id, isDefault: false,
+    };
+    const defaultSource = { ...source(), path: 'src/DefaultContract.java', declarations: [defaultType, defaultMethod], callSites: [] };
+    const abstractSource = { ...source(), path: 'src/AbstractContract.java', declarations: [abstractType, abstractMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, defaultSource, abstractSource]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: defaultMethod.id, reason: 'inherited-method-match',
+    });
+  });
+
+  it('keeps competing unrelated interface defaults ambiguous', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.interfaces = ['FirstDefault', 'SecondDefault'];
+    child.callSites[0]!.receiver = 'this';
+    const makeDefault = (id: string, name: string) => {
+      const type = { ...childType, id: id + '#type', kind: 'interfaceDeclaration' as const, name, qualifiedName: 'demo.' + name };
+      const method = { ...child.declarations[2]!, id: id + '#method', ownerId: type.id, modifiers: ['public'], isDefault: true };
+      return { type, method, source: { ...source(), path: 'src/' + name + '.java', declarations: [type, method], callSites: [] } };
+    };
+    const first = makeDefault('First', 'FirstDefault');
+    const second = makeDefault('Second', 'SecondDefault');
+    expect(buildJavaCallGraph([child, first.source, second.source]).edges[0]).toMatchObject({
+      resolution: 'ambiguous', targetId: null, reason: 'multiple-overloads',
+    });
+  });
+
+  it('uses erased generic parameter signatures when hiding inherited methods', () => {
+    const child = source();
+    child.declarations[0]!.superClass = 'Base';
+    child.callSites[0]!.receiver = 'this';
+    const local = child.declarations[2]!;
+    local.signature = 'work(java.util.List<String>)';
+    const baseType = { ...child.declarations[0]!, id: 'Base#type', name: 'Base', qualifiedName: 'demo.Base' };
+    const baseMethod = { ...local, id: 'Base#method', ownerId: baseType.id, signature: 'work(java.util.List<Integer>)', modifiers: ['public'] };
+    const base = { ...source(), path: 'src/Base.java', declarations: [baseType, baseMethod], callSites: [] };
+    expect(buildJavaCallGraph([child, base]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: local.id, reason: 'same-type-match',
+    });
+  });
+
+  it('selects a covariant narrowest return declaration across same-depth interfaces', () => {
+    const child = source();
+    const childType = child.declarations[0]!;
+    childType.interfaces = ['BroadContract', 'NarrowContract'];
+    child.callSites[0]!.receiver = 'this';
+    const objectType = { ...childType, id: 'Object#type', name: 'Object', qualifiedName: 'java.lang.Object', superClass: undefined };
+    const stringType = { ...childType, id: 'String#type', name: 'String', qualifiedName: 'java.lang.String', superClass: 'Object' };
+    const broadType = { ...childType, id: 'Broad#interface', kind: 'interfaceDeclaration' as const, name: 'BroadContract', qualifiedName: 'demo.BroadContract' };
+    const narrowType = { ...broadType, id: 'Narrow#interface', name: 'NarrowContract', qualifiedName: 'demo.NarrowContract' };
+    const broadMethod = { ...child.declarations[2]!, id: 'Broad#method', ownerId: broadType.id, type: 'Object', modifiers: ['public'] };
+    const narrowMethod = { ...broadMethod, id: 'Narrow#method', ownerId: narrowType.id, type: 'String' };
+    const broad = { ...source(), path: 'src/Broad.java', declarations: [broadType, broadMethod], callSites: [] };
+    const narrow = { ...source(), path: 'src/Narrow.java', declarations: [narrowType, narrowMethod], callSites: [] };
+    const types = { ...source(), path: 'src/Types.java', declarations: [objectType, stringType], callSites: [] };
+    expect(buildJavaCallGraph([child, broad, narrow, types]).edges[0]).toMatchObject({
+      resolution: 'resolved', targetId: narrowMethod.id, reason: 'inherited-method-match',
+    });
+  });
+
 });
