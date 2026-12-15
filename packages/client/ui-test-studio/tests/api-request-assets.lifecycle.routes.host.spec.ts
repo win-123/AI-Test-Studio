@@ -727,6 +727,45 @@ describe('API request asset lifecycle HTTP routes', () => {
     expect(acceptedAfterRecovery.status).toBe(200)
   })
 
+  it('journals a partial workflow revision write and restores current plus history after Host restart', async () => {
+    const pool = new MemoryMediaPool()
+    const { call, close } = await mountedRoutes(pool)
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Workflow repair journal project' })).status).toBe(200)
+    const requestUrlV1 = 'https://example.test/workflow-repair?v=1'
+    expect((await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, requestUrlV1)],
+    })).status).toBe(200)
+    const stepV1 = { id: assetId, method: 'GET', url: requestUrlV1 }
+    const created = await call('/api/test-studio/api-workflows', {
+      projectId, name: 'Workflow revision v1', steps: [stepV1], expectedVersion: 0,
+    })
+    expect(created.status).toBe(200)
+    const workflowId = (await created.json() as { workflow: { id: string; version: number } }).workflow.id
+
+    // The v2 history row is written first, then publishing the current workflow
+    // fails. Both compensating writes fail, so the journal retains the v1 before-image.
+    const firstMutation = pool.mutationCount
+    for (const offset of [2, 3, 4]) pool.failOnMutationNumbers.add(firstMutation + offset)
+    const failedSave = await call('/api/test-studio/api-workflows', {
+      projectId, id: workflowId, name: 'Workflow revision v2',
+      steps: [{ ...stepV1, url: 'https://example.test/workflow-repair?v=2' }], expectedVersion: 1,
+    })
+    expect(failedSave.status).not.toBe(200)
+    expect(await failedSave.json()).toMatchObject({ error: expect.stringContaining('rollback was incomplete') })
+
+    await close()
+    const reopened = await mountedRoutes(pool)
+    const current = await reopened.call(`/api/test-studio/api-workflows?projectId=${projectId}`, undefined, 'GET')
+    expect(current.status).toBe(200)
+    expect((await current.json() as { workflows: Array<{ id: string; version: number; name: string }> }).workflows)
+      .toEqual([expect.objectContaining({ id: workflowId, version: 1, name: 'Workflow revision v1' })])
+    const history = await reopened.call(
+      `/api/test-studio/api-workflows?projectId=${projectId}&assetId=${workflowId}`, undefined, 'GET',
+    )
+    expect(history.status).toBe(200)
+    expect((await history.json() as { revisions: Array<{ version: number; snapshot: { name: string } }> }).revisions)
+      .toEqual([expect.objectContaining({ version: 1, snapshot: expect.objectContaining({ name: 'Workflow revision v1' }) })])
+  })
   it('blocks further mutations when both durable repair-journal writes fail', async () => {
     const pool = new MemoryMediaPool()
     const { call } = await mountedRoutes(pool)
