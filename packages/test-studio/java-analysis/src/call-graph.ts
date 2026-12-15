@@ -87,6 +87,21 @@ function signatureArity(signature: string | null): number | null {
   return count;
 }
 
+function eraseGenericTypeArguments(type: string): string {
+  let depth = 0;
+  let result = '';
+  for (const character of type.trim()) {
+    if (character === '<') { depth += 1; continue; }
+    if (character === '>') { depth = Math.max(0, depth - 1); continue; }
+    if (depth === 0) result += character;
+  }
+  return result.replace(/\\s+/g, '');
+}
+
+function erasedParameterKey(parameters: readonly string[]): string {
+  return parameters.map(parameter => normalizeTypeName(eraseGenericTypeArguments(parameter))).join(',');
+}
+
 function normalizeTypeName(type: string): string {
   return type.trim().replace(/\s+/g, '').replace(/<.*>$/, '').replace(/\[\]$/, '[]');
 }
@@ -476,14 +491,39 @@ function inheritedMethodCandidates(
   }
   discovered.sort((left, right) => left.depth - right.depth);
   const signatureDepth = new Map<string, number>();
-  const inherited = discovered.filter(({ method, depth }) => {
-    const parameters = signatureParameterTypes(method.signature);
-    if (!parameters) return true;
-    const key = parameters.map(normalizeTypeName).join(',');
+  const nearestBySignature = new Map<string, Array<{ method: JavaDeclaration; depth: number; owner: JavaDeclaration }>>();
+  for (const item of discovered) {
+    const parameters = signatureParameterTypes(item.method.signature);
+    if (!parameters) {
+      const key = 'unknown:' + item.method.id;
+      nearestBySignature.set(key, [item]);
+      continue;
+    }
+    const key = erasedParameterKey(parameters);
     const previousDepth = signatureDepth.get(key);
-    if (previousDepth !== undefined && previousDepth < depth) return false;
-    if (previousDepth === undefined) signatureDepth.set(key, depth);
-    return true;
+    if (previousDepth !== undefined && previousDepth < item.depth) continue;
+    if (previousDepth === undefined || item.depth < previousDepth) {
+      signatureDepth.set(key, item.depth);
+      nearestBySignature.set(key, [item]);
+    } else {
+      nearestBySignature.get(key)?.push(item);
+    }
+  }
+  const inherited = [...nearestBySignature.values()].flatMap(group => {
+    if (group.length < 2) return group;
+    // A single inherited default implementation satisfies matching abstract
+    // interface contracts. Competing unrelated defaults remain ambiguous.
+    const defaults = group.filter(item => item.owner.kind === 'interfaceDeclaration' && item.method.isDefault);
+    if (defaults.length === 1) return defaults;
+    // Covariant returns can make same-depth interface declarations compatible:
+    // select a unique return type that is a subtype of every other known return.
+    const withReturns = group.filter(item => typeof item.method.type === 'string' && item.method.type.length > 0);
+    if (withReturns.length === group.length) {
+      const narrowest = withReturns.filter(candidate => withReturns.every(other =>
+        candidate === other || referenceDistance(source, candidate.method.type!, other.method.type!, sources) !== null));
+      if (narrowest.length === 1) return narrowest;
+    }
+    return group;
   });
   const accessible = inherited.filter(({ method, owner }) => methodAccessible(method, owner, caller, source, sources, byId));
   const staticCompatible = accessible.filter(({ method }) => {
