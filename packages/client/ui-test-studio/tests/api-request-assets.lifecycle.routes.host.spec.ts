@@ -556,6 +556,30 @@ describe('API request asset lifecycle HTTP routes', () => {
     const history = await call(`/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET')
     expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version)).toEqual([1])
   })
+  it('allows only one concurrent update from the same expected asset version', async () => {
+    const { call } = await mountedRoutes()
+    expect((await call('/api/test-studio/projects', { id: projectId, name: 'Concurrent API import project' })).status).toBe(200)
+    const initial = await call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(0, 'https://example.test/concurrent?v=1')],
+    })
+    expect(initial.status).toBe(200)
+    const update = (url: string) => call('/api/test-studio/api-request-assets', {
+      projectId, collectionId, sourceType: 'manual', requests: [requestAsset(1, url)],
+    })
+    const results = await Promise.all([
+      update('https://example.test/concurrent?v=2a'),
+      update('https://example.test/concurrent?v=2b'),
+    ])
+    expect(results.map(result => result.status).sort()).toEqual([200, 409])
+    const current = await call(`/api/test-studio/api-request-assets?projectId=${projectId}`, undefined, 'GET')
+    const currentAssets = (await current.json() as { assets: Array<{ id: string; version: number; request: { url: string } }> }).assets
+    expect(currentAssets).toHaveLength(1)
+    expect(currentAssets[0].id).toBe(assetId)
+    expect(currentAssets[0].version).toBe(2)
+    expect(['https://example.test/concurrent?v=2a', 'https://example.test/concurrent?v=2b']).toContain(currentAssets[0].request.url)
+    const history = await call(`/api/test-studio/api-request-assets?projectId=${projectId}&assetId=${assetId}`, undefined, 'GET')
+    expect((await history.json() as { revisions: Array<{ version: number }> }).revisions.map(item => item.version).sort()).toEqual([1, 2])
+  })
   it('compensates a real Host batch import when the storage backend fails on a later current-asset write', async () => {
     const pool = new MemoryMediaPool()
     const { call, close } = await mountedRoutes(pool)
