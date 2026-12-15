@@ -616,3 +616,60 @@ describe('Java method reference extraction', () => {
     ])
   })
 })
+
+describe('Java qualified and generic method references', () => {
+  it('preserves super, enclosing-instance, static-type and parameterized receivers verbatim', () => {
+    const sourceText = 'class Child extends Base { void register() { super::work; Outer.this::work; Type::staticWork; Type<String>::convert; } }'
+    const at = (value: string, from = 0): number => {
+      const index = sourceText.indexOf(value, from)
+      if (index < 0) throw new Error('Missing fixture text: ' + value)
+      return index
+    }
+    const specs = [
+      { receiverText: 'super', receiverType: 'super', target: 'work' },
+      { receiverText: 'Outer.this', receiverType: 'field_access', target: 'work' },
+      { receiverText: 'Type', receiverType: 'type_identifier', target: 'staticWork' },
+      { receiverText: 'Type<String>', receiverType: 'generic_type', target: 'convert' },
+    ]
+    const references = specs.map(spec => {
+      const start = at(spec.receiverText, sourceText.indexOf('void register'))
+      const targetStart = at(spec.target, start + spec.receiverText.length + 2)
+      const receiver = node(spec.receiverType, spec.receiverText, start, start + spec.receiverText.length)
+      const target = node('identifier', spec.target, targetStart, targetStart + spec.target.length)
+      return node('method_reference', sourceText.slice(start, targetStart + spec.target.length),
+        start, targetStart + spec.target.length, [receiver, target], { object: receiver, name: target })
+    })
+    const methodNameAt = at('register')
+    const methodName = node('identifier', 'register', methodNameAt, methodNameAt + 8)
+    const voidAt = at('void')
+    const returnType = node('void_type', 'void', voidAt, voidAt + 4)
+    const paramsAt = at('()', methodNameAt)
+    const params = node('formal_parameters', '()', paramsAt, paramsAt + 2)
+    const bodyAt = at('{', paramsAt)
+    const bodyEnd = sourceText.lastIndexOf('}')
+    const body = node('block', sourceText.slice(bodyAt, bodyEnd), bodyAt, bodyEnd, references)
+    const method = node('method_declaration', sourceText.slice(voidAt, bodyEnd), voidAt, bodyEnd,
+      [returnType, methodName, params, body], { name: methodName, type: returnType, parameters: params, body })
+    const classNameAt = at('Child')
+    const className = node('identifier', 'Child', classNameAt, classNameAt + 5)
+    const classBodyAt = sourceText.indexOf('{')
+    const classBody = node('class_body', sourceText.slice(classBodyAt), classBodyAt, sourceText.length, [method])
+    const declaration = node('class_declaration', sourceText, 0, sourceText.length,
+      [className, classBody], { name: className, body: classBody })
+    const parsed = parseJavaSource({ path: 'src/Child.java', content: sourceText,
+      byteLength: Buffer.byteLength(sourceText) }, createTreeSitterJavaBackend(parser(
+      node('program', sourceText, 0, sourceText.length, [declaration]))))
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.callSites).toEqual([])
+    expect(parsed.methodReferences?.map(reference => ({
+      receiver: reference.receiver, name: reference.name, kind: reference.kind,
+    }))).toEqual([
+      { receiver: 'super', name: 'work', kind: 'method' },
+      { receiver: 'Outer.this', name: 'work', kind: 'method' },
+      { receiver: 'Type', name: 'staticWork', kind: 'method' },
+      { receiver: 'Type<String>', name: 'convert', kind: 'method' },
+    ])
+    expect(parsed.methodReferences?.every(reference => reference.callerDeclarationId !== null)).toBe(true)
+  })
+})
+
