@@ -318,7 +318,7 @@ function ReportsWorkspace(): ReactNode {
   const detailStepTitles = new Map((detailRun.assetSnapshot && typeof detailRun.assetSnapshot === 'object'
     && Array.isArray((detailRun.assetSnapshot as Record<string, unknown>).steps)
     ? (detailRun.assetSnapshot as { steps: Array<Record<string, unknown>> }).steps : [])
-    .map(step => [String(step.id ?? ''), String(step.title ?? step.kind ?? step.id ?? '步骤')]))
+    .map(step => [String(step.id ?? ''), String(step.title ?? step.kind ?? step.id ?? '步骤')] as const))
   const performanceMetrics = detail?.category === 'performance' && detailRoot.metrics && typeof detailRoot.metrics === 'object'
     ? Object.entries(detailRoot.metrics as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])) : []
   const detailAssertions = detailEvents.flatMap((event: unknown) => {
