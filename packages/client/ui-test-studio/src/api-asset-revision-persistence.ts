@@ -11,8 +11,11 @@ export interface ApiAssetRevisionTable<T> {
   delete(id: string): Promise<unknown>
 }
 
+export type ApiAssetRepairTable = 'assets' | 'history' | 'workflow_assets' | 'workflow_history'
+
 export interface ApiAssetRevisionOperation<T = unknown> {
   table: ApiAssetRevisionTable<T>
+  repairTable?: ApiAssetRepairTable
   id: string
   value: T
 }
@@ -24,7 +27,13 @@ export interface ApiAssetRevisionOperation<T = unknown> {
  */
 export async function persistApiAssetRevisionOperations(
   operations: readonly ApiAssetRevisionOperation[],
+  recordIncompleteRollback?: (snapshots: ApiAssetRepairSnapshot[], error: unknown) => Promise<void>,
 ): Promise<void> {
+  const snapshots: ApiAssetRepairSnapshot[] = operations.flatMap(operation => {
+    if (!operation.repairTable) return []
+    const previous = operation.table.get(operation.id)
+    return [{ table: operation.repairTable, id: operation.id, existed: previous !== undefined, ...(previous === undefined ? {} : { previous }) }]
+  })
   const rollback: Array<{ id: string; restore: () => Promise<unknown> }> = []
   try {
     for (const operation of operations) {
@@ -55,6 +64,7 @@ export async function persistApiAssetRevisionOperations(
       Object.defineProperty(failure, 'cause', {
         value: { operationError: error, rollbackErrors, rollbackOperationIds },
       })
+      if (recordIncompleteRollback) await recordIncompleteRollback(snapshots, failure)
       throw failure
     }
     throw error
@@ -83,10 +93,10 @@ export async function persistApiAssetRevisionBatch<TAsset, THistory>(
   // This ensures no current asset can point to a revision that has not yet been
   // written; compensating rollback handles failures during the publish phase.
   for (const item of writes) {
-    operations.push({ table: history, id: item.historyId, value: item.history })
+    operations.push({ table: history, repairTable: 'history', id: item.historyId, value: item.history })
   }
   for (const item of writes) {
-    operations.push({ table: assets, id: item.assetId, value: item.asset })
+    operations.push({ table: assets, repairTable: 'assets', id: item.assetId, value: item.asset })
   }
   const snapshots: ApiAssetRepairSnapshot[] = [
     ...writes.map(item => {
