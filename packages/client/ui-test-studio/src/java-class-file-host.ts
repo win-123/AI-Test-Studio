@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { inspectJavaClassFile } from '@ai-test-studio/java-coverage'
+import type { JavaCoverageReport } from '@ai-test-studio/java-coverage'
 import type { JavaClassFileIdentity } from '@ai-test-studio/java-coverage'
 import { resolveAuthorizedJavaWorkspace, JavaWorkspaceAuthorizationError } from './java-analysis-host.js'
 
@@ -159,6 +160,104 @@ export async function handleJavaClassFileScanRequest(
   } catch (error) {
     const status = error instanceof JavaWorkspaceAuthorizationError ? 409 : 422
     return Response.json({ error: error instanceof Error ? error.message : 'Unable to scan Java class files.' }, {
+      status, headers: { 'cache-control': 'no-store' },
+    })
+  }
+}
+
+type ClassVerificationReport = {
+  id: string
+  projectId: string
+  reportFingerprint?: string | null
+  report: JavaCoverageReport
+}
+
+/** Correlate one persisted JaCoCo report with a fresh, authorized class-directory scan. */
+export async function handleJavaClassFileVerificationRequest(
+  request: Request,
+  dependencies: {
+    getProject: (id: string) => ClassScanProject | undefined
+    getReport: (id: string) => ClassVerificationReport | undefined
+  },
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed.' }, {
+      status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' },
+    })
+  }
+  try {
+    if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
+      return Response.json({ error: 'Expected application/json.' }, { status: 400, headers: { 'cache-control': 'no-store' } })
+    }
+    const body = await request.text()
+    if (Buffer.byteLength(body, 'utf8') > 16 * 1024) {
+      return Response.json({ error: 'Class verification request exceeds the 16 KiB limit.' }, { status: 413, headers: { 'cache-control': 'no-store' } })
+    }
+    const value: unknown = JSON.parse(body)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return Response.json({ error: 'Project id, report id and workspace-relative build directory are required.' }, { status: 400, headers: { 'cache-control': 'no-store' } })
+    }
+    const input = value as Record<string, unknown>
+    if (typeof input.projectId !== 'string' || !/^[a-z0-9-]{1,80}$/.test(input.projectId)
+      || typeof input.reportId !== 'string' || !/^coverage-[a-f0-9-]{36}$/.test(input.reportId)
+      || typeof input.relativeDirectory !== 'string') {
+      return Response.json({ error: 'Invalid project id, report id or build directory.' }, { status: 400, headers: { 'cache-control': 'no-store' } })
+    }
+    const project = dependencies.getProject(input.projectId)
+    if (!project) return Response.json({ error: 'Project was not found.' }, { status: 404, headers: { 'cache-control': 'no-store' } })
+    const report = dependencies.getReport(input.reportId)
+    if (!report || report.projectId !== project.id) {
+      return Response.json({ error: 'JaCoCo report was not found in this project.' }, { status: 404, headers: { 'cache-control': 'no-store' } })
+    }
+    const scan = await scanAuthorizedJavaClassDirectory(project.workspacePath, input.relativeDirectory)
+    const reportClasses = report.report.packages.flatMap(pkg => pkg.classes)
+    // The scan has already parsed bytes; correlate by the verified class IDs without
+    // retaining or re-reading bytecode in the report response.
+    const byName = new Map<string, ScannedJavaClassFile[]>()
+    for (const item of scan.classes) {
+      const entries = byName.get(item.internalName) ?? []
+      entries.push(item)
+      byName.set(item.internalName, entries)
+    }
+    const matches = reportClasses.map(item => {
+      const entries = byName.get(item.name) ?? []
+      const reportClassId = typeof item.classId === 'string' ? item.classId.toLowerCase() : null
+      const status = !reportClassId ? 'missing-class-id'
+        : entries.length === 0 ? 'missing-class-file'
+        : entries.length > 1 ? 'ambiguous-class-file'
+        : entries[0]!.classId === reportClassId ? 'matched' : 'class-id-mismatch'
+      return {
+        className: item.name,
+        reportClassId,
+        classFileId: entries.length === 1 ? entries[0]!.classId : null,
+        classFileSha256: entries.length === 1 ? entries[0]!.sha256 : null,
+        status,
+        paths: entries.map(entry => entry.path),
+      }
+    })
+    return Response.json({
+      projectId: project.id,
+      reportId: report.id,
+      reportFingerprint: report.reportFingerprint ?? null,
+      buildDirectory: input.relativeDirectory,
+      classFileCount: scan.classes.length,
+      totalBytes: scan.totalBytes,
+      diagnostics: scan.diagnostics,
+      matches,
+      summary: {
+        matched: matches.filter(item => item.status === 'matched').length,
+        missingClassId: matches.filter(item => item.status === 'missing-class-id').length,
+        missingClassFile: matches.filter(item => item.status === 'missing-class-file').length,
+        ambiguous: matches.filter(item => item.status === 'ambiguous-class-file').length,
+        mismatched: matches.filter(item => item.status === 'class-id-mismatch').length,
+      },
+      verificationLevel: 'bytecode-identity-only',
+      sourceIdentity: 'unverified',
+      buildIdentity: 'unverified',
+    }, { headers: { 'cache-control': 'no-store' } })
+  } catch (error) {
+    const status = error instanceof JavaWorkspaceAuthorizationError ? 409 : 422
+    return Response.json({ error: error instanceof Error ? error.message : 'Unable to verify Java class files.' }, {
       status, headers: { 'cache-control': 'no-store' },
     })
   }
