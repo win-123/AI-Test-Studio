@@ -119,6 +119,51 @@ describe('traceJavaObjectInstanceFacts', () => {
     }])
   })
 
+
+  it('accepts a constructor allocation assignable to a resolved implemented interface', () => {
+    const withInterface = {
+      ...source,
+      declarations: [...source.declarations,
+        {
+          id: 'service-contract', kind: 'interfaceDeclaration' as const, name: 'ServiceContract', ownerId: null,
+          qualifiedName: 'com.acme.ServiceContract', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: true, isDefault: false, isVarargs: false,
+          range: { startOffset: 210, endOffset: 300, startLine: 14, endLine: 20 },
+        },
+        {
+          id: 'child-service', kind: 'classDeclaration' as const, name: 'ChildService', ownerId: null,
+          qualifiedName: 'com.acme.ChildService', signature: null, type: null, modifiers: [],
+          annotations: [], isStatic: false, isAbstract: false, isDefault: false, isVarargs: false,
+          interfaces: ['ServiceContract'],
+          range: { startOffset: 310, endOffset: 400, startLine: 21, endLine: 27 },
+        },
+      ],
+      callSites: [{ ...source.callSites[0]!, name: 'ChildService' }],
+      dataFlowFacts: [{
+        ...source.dataFlowFacts![0]!,
+        expression: 'service = new ChildService()',
+        declaredType: 'ServiceContract',
+      }],
+    }
+    expect(traceJavaObjectInstanceFacts([withInterface])).toMatchObject([{
+      variableName: 'service',
+      declaredType: 'ServiceContract',
+      allocatedType: 'ChildService',
+      bindingKind: 'allocation',
+    }])
+  })
+
+  it('does not accept a type merely because its simple name matches an unresolved interface', () => {
+    const unresolved = {
+      ...source,
+      declarations: source.declarations.map(item => item.id === 'controller-class'
+        ? { ...item, interfaces: ['ServiceContract'] } : item),
+      callSites: [{ ...source.callSites[0]!, name: 'OrderService' }],
+      dataFlowFacts: [{ ...source.dataFlowFacts![0]!, declaredType: 'ServiceContract' }],
+    }
+    expect(traceJavaObjectInstanceFacts([unresolved])).toEqual([])
+  })
+
   it('tracks a simple local alias and expires it when the target is reassigned', () => {
     const withAliasAndReassignment = {
       ...source,
