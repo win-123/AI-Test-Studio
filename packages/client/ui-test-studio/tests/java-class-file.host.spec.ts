@@ -27,23 +27,30 @@ function minimalClassFile(): Uint8Array {
   ])
 }
 
+function classFileWithMethods(methods: Array<{ name: string; descriptor: string; accessFlags: number }>): Uint8Array {
+  const bytes: number[] = [0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34]
+  const pool: number[] = []
+  const utf8 = (value: string) => {
+    const encoded = Array.from(new TextEncoder().encode(value))
+    pool.push(1, (encoded.length >>> 8) & 0xff, encoded.length & 0xff, ...encoded)
+  }
+  utf8('A')
+  pool.push(7, 0x00, 0x01)
+  utf8('java/lang/Object')
+  pool.push(7, 0x00, 0x03)
+  methods.forEach(method => { utf8(method.name); utf8(method.descriptor) })
+  const u2 = (value: number) => [(value >>> 8) & 0xff, value & 0xff]
+  bytes.push(...u2(5 + methods.length * 2), ...pool)
+  bytes.push(...u2(0x0021), ...u2(2), ...u2(4), ...u2(0), ...u2(0), ...u2(methods.length))
+  methods.forEach((method, index) => {
+    bytes.push(...u2(method.accessFlags), ...u2(5 + index * 2), ...u2(6 + index * 2), ...u2(0))
+  })
+  bytes.push(...u2(0))
+  return Uint8Array.from(bytes)
+}
+
 function classFileWithRunMethod(): Uint8Array {
-  return Uint8Array.from([
-    0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34,
-    0x00, 0x07,
-    0x01, 0x00, 0x01, 0x41,
-    0x07, 0x00, 0x01,
-    0x01, 0x00, 0x10,
-    0x6a, 0x61, 0x76, 0x61, 0x2f, 0x6c, 0x61, 0x6e,
-    0x67, 0x2f, 0x4f, 0x62, 0x6a, 0x65, 0x63, 0x74,
-    0x07, 0x00, 0x03,
-    0x01, 0x00, 0x03, 0x72, 0x75, 0x6e,
-    0x01, 0x00, 0x03, 0x28, 0x29, 0x56,
-    0x00, 0x21, 0x00, 0x02, 0x00, 0x04,
-    0x00, 0x00, 0x00, 0x00,
-    0x00, 0x01, 0x00, 0x01, 0x00, 0x05, 0x00, 0x06, 0x00, 0x00,
-    0x00, 0x00,
-  ])
+  return classFileWithMethods([{ name: 'run', descriptor: '()V', accessFlags: 0x0001 }])
 }
 
 describe('scanAuthorizedJavaClassDirectory', () => {
@@ -178,6 +185,52 @@ describe('Java class-file verification HTTP route', () => {
     expect(payload.matches[0]?.methods).toEqual([
       { name: 'run', descriptor: '()V', firstLine: 12, status: 'matched', accessFlags: 0x0001, kind: 'method', isBridge: false, isSynthetic: false },
       { name: 'missing', descriptor: '()V', firstLine: 20, status: 'missing-method', accessFlags: null, kind: null, isBridge: null, isSynthetic: null },
+    ])
+  })
+
+  it('keeps overloaded signatures distinct and reports constructor and compiler-generated method metadata', async () => {
+    const root = await workspace()
+    await mkdir(path.join(root, 'build/classes'), { recursive: true })
+    const bytes = classFileWithMethods([
+      { name: '<init>', descriptor: '()V', accessFlags: 0x0001 },
+      { name: '<clinit>', descriptor: '()V', accessFlags: 0x0008 },
+      { name: 'convert', descriptor: '(Ljava/lang/Object;)Ljava/lang/Object;', accessFlags: 0x1041 },
+      { name: 'run', descriptor: '()V', accessFlags: 0x0001 },
+      { name: 'run', descriptor: '(I)V', accessFlags: 0x0001 },
+    ])
+    await writeFile(path.join(root, 'build/classes/A.class'), bytes)
+    const reportId = 'coverage-12345678-1234-1234-1234-123456789abc'
+    const response = await handleJavaClassFileVerificationRequest(new Request('http://localhost/verify', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: 'payments', reportId, relativeDirectory: 'build/classes' }),
+    }), {
+      getProject: id => ({ id, workspacePath: root }),
+      getReport: id => id === reportId ? {
+        id, projectId: 'payments', reportFingerprint: 'd'.repeat(64),
+        report: { reportName: 'test', packages: [{ name: 'java/lang', classes: [{
+          name: 'java/lang/Object', classId: inspectJavaClassFile(bytes).classId, sourceFile: 'Object.java',
+          methods: [
+            { name: 'run', descriptor: '(I)V', firstLine: 31, counters: [] },
+            { name: 'run', descriptor: '()V', firstLine: 12, counters: [] },
+            { name: '<init>', descriptor: '()V', firstLine: 4, counters: [] },
+            { name: '<clinit>', descriptor: '()V', firstLine: null, counters: [] },
+            { name: 'convert', descriptor: '(Ljava/lang/Object;)Ljava/lang/Object;', firstLine: 40, counters: [] },
+          ],
+          lines: [], counters: [],
+        }] }] },
+      } as never : undefined,
+    })
+    expect(response.status).toBe(200)
+    const payload = await response.json() as { matches: Array<{ methods: Array<{
+      name: string; descriptor: string; status: string; kind: string | null
+      isBridge: boolean | null; isSynthetic: boolean | null
+    }> }> }
+    expect(payload.matches[0]?.methods).toEqual([
+      { name: 'run', descriptor: '(I)V', firstLine: 31, status: 'matched', accessFlags: 1, kind: 'method', isBridge: false, isSynthetic: false },
+      { name: 'run', descriptor: '()V', firstLine: 12, status: 'matched', accessFlags: 1, kind: 'method', isBridge: false, isSynthetic: false },
+      { name: '<init>', descriptor: '()V', firstLine: 4, status: 'matched', accessFlags: 1, kind: 'constructor', isBridge: false, isSynthetic: false },
+      { name: '<clinit>', descriptor: '()V', firstLine: null, status: 'matched', accessFlags: 8, kind: 'static-initializer', isBridge: false, isSynthetic: false },
+      { name: 'convert', descriptor: '(Ljava/lang/Object;)Ljava/lang/Object;', firstLine: 40, status: 'matched', accessFlags: 0x1041, kind: 'method', isBridge: true, isSynthetic: true },
     ])
   })
 
