@@ -501,8 +501,11 @@ export async function executeUiAutomationAsset(
   let traceStarted = false
   const containsSecretSteps = asset.steps.some(step => Boolean(step.secretRef))
 
-  const emit = (event: Record<string, unknown>) => {
-    if (events.length < 200) events.push(event)
+  const emit = (event: Record<string, unknown>, terminal = false) => {
+    // Reserve one slot for the terminal summary so long (up to 500-step) runs
+    // never lose their final status when the evidence event cap is reached.
+    if (events.length < (terminal ? 200 : 199)) events.push(event)
+    else if (terminal) { events.pop(); events.push(event) }
     try { options.onEvent?.(event) } catch { /* Observers must not break browser execution. */ }
   }
 
@@ -559,8 +562,9 @@ export async function executeUiAutomationAsset(
         const step = asset.steps[index]
         if (!step) throw new Error(`UI automation step is missing at index ${index}.`)
         const stepStarted = Date.now()
+        const stepStartedAt = new Date(stepStarted).toISOString()
         const stepTimeout = step.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS
-        emit({ type: 'step_started', stepId: step.id, kind: step.kind, index })
+        emit({ type: 'step_started', stepId: step.id, kind: step.kind, index, startedAt: stepStartedAt })
         try {
           switch (step.kind) {
             case 'navigate':
@@ -595,17 +599,22 @@ export async function executeUiAutomationAsset(
             }
           }
           passed += 1
-          emit({ type: 'step_passed', stepId: step.id, kind: step.kind, durationMs: Date.now() - stepStarted })
+          const completedAt = new Date().toISOString()
+          emit({ type: 'step_passed', stepId: step.id, kind: step.kind, index, startedAt: stepStartedAt, completedAt, durationMs: Date.now() - stepStarted })
         } catch (error) {
-          failed += 1
-          status = signal.aborted || (error instanceof Error && error.name === 'AbortError') ? 'cancelled' : 'failed'
+          const cancelled = signal.aborted || (error instanceof Error && error.name === 'AbortError')
+          status = cancelled ? 'cancelled' : 'failed'
+          if (!cancelled) failed += 1
           message = safeMessage(error, secretValues)
-          emit({ type: 'step_failed', stepId: step.id, kind: step.kind, durationMs: Date.now() - stepStarted, message })
-          try {
-            const filePath = resolve(directory, 'failure.png')
-            await page.screenshot({ path: filePath, fullPage: true, animations: 'disabled', mask: screenshotMasks, timeout: 5_000 })
-            evidence.push({ kind: 'screenshot', path: relativeArtifactPath(root, filePath), createdAt: new Date().toISOString() })
-          } catch { /* A failed browser must not hide the original step failure. */ }
+          const completedAt = new Date().toISOString()
+          emit({ type: cancelled ? 'step_cancelled' : 'step_failed', stepId: step.id, kind: step.kind, index, startedAt: stepStartedAt, completedAt, durationMs: Date.now() - stepStarted, message })
+          if (!cancelled) {
+            try {
+              const filePath = resolve(directory, 'failure.png')
+              await page.screenshot({ path: filePath, fullPage: true, animations: 'disabled', mask: screenshotMasks, timeout: 5_000 })
+              evidence.push({ kind: 'screenshot', path: relativeArtifactPath(root, filePath), createdAt: new Date().toISOString() })
+            } catch { /* A failed browser must not hide the original step failure. */ }
+          }
           break
         }
       }
@@ -631,6 +640,7 @@ export async function executeUiAutomationAsset(
   }
 
   const finishedAt = new Date().toISOString()
+  emit({ type: 'run_finished', status, startedAt, finishedAt, durationMs: Date.now() - started, total: asset.steps.length, passed, failed, cancelled: status === 'cancelled', evidenceCount: evidence.length, message }, true)
   return {
     id, status, startedAt, finishedAt, durationMs: Date.now() - started,
     total: asset.steps.length, passed, failed, message, evidence, events,
